@@ -411,6 +411,40 @@ class TriggerTest {
     }
 
     @Test
+    void testMatches_catalogAndSchemaIgnoreCaseWhenEnabled() {
+        Trigger trigger = new Trigger();
+        trigger.setSourceCatalogName("sales");
+        trigger.setSourceSchemaName("dbo");
+        trigger.setSourceTableName("orders");
+        assertTrue(trigger.matches(newTable("SALES", "DBO", "ORDERS"), "master", "public", true));
+        assertFalse(trigger.matches(newTable("SALES", "DBO", "ORDERS"), "master", "public", false));
+    }
+
+    @Test
+    void testMatches_defaultCatalogAndSchemaIgnoreCaseWhenEnabled() {
+        Trigger trigger = new Trigger();
+        trigger.setSourceTableName("orders");
+        assertTrue(trigger.matches(newTable("MASTER", "PUBLIC", "orders"), "master", "public", true));
+        assertFalse(trigger.matches(newTable("MASTER", "PUBLIC", "orders"), "master", "public", false));
+    }
+
+    @Test
+    void testMatches_differentSchemaDoesNotMatchWhenIgnoringCase() {
+        Trigger trigger = new Trigger();
+        trigger.setSourceSchemaName("dbo");
+        trigger.setSourceTableName("orders");
+        assertFalse(trigger.matches(newTable(null, "audit", "orders"), null, "public", true));
+    }
+
+    private static Table newTable(String catalogName, String schemaName, String tableName) {
+        Table table = new Table();
+        table.setCatalog(catalogName);
+        table.setSchema(schemaName);
+        table.setName(tableName);
+        return table;
+    }
+
+    @Test
     void testWildCardMatches() throws Exception {
         Trigger trigger = new Trigger();
         Table testTable = new Table();

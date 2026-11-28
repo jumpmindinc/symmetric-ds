@@ -31,6 +31,11 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Method;
 import java.sql.Types;
 import java.sql.SQLException;
+import java.util.Arrays;
+import org.jumpmind.db.platform.IDdlReader;
+import org.jumpmind.db.model.Database;
+import java.util.Set;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -756,6 +761,106 @@ class TriggerRouterServiceTest {
         when(symmetricDialect.getTargetPlatform()).thenReturn(platform);
         service.resetCachedRelationModels();
         verify(platform, times(1)).resetCachedRelationModel();
+    }
+
+    @Test
+    void testFindTriggerHistories_catalogAndSchemaIgnoreCaseWhenEnabled() {
+        TriggerHistory hist = newTriggerHistory("SALES", "DBO", "ORDERS");
+        TriggerRouterService service = buildServiceWithActiveTriggerHistories(true, hist);
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("sales", "dbo", "orders"));
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("SALES", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("Sales", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("SALES", "Dbo", "ORDERS"));
+    }
+
+    @Test
+    void testFindTriggerHistories_catalogAndSchemaAreCaseSensitiveWhenIgnoreCaseDisabled() {
+        TriggerHistory hist = newTriggerHistory("SALES", "DBO", "ORDERS");
+        TriggerRouterService service = buildServiceWithActiveTriggerHistories(false, hist);
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("SALES", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("sales", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("SALES", "dbo", "ORDERS"));
+    }
+
+    @Test
+    void testFindTriggerHistories_defaultSchemaIgnoresCaseWhenEnabled() {
+        TriggerHistory hist = newTriggerHistory(null, null, "ORDERS");
+        TriggerRouterService service = buildServiceWithActiveTriggerHistories(true, hist);
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("CAT", "SCHEM", "orders"));
+    }
+
+    @Test
+    void testGetRelationsForTrigger_wildcardTableResolvesSchemaCaseWhenIgnoreCaseEnabled() {
+        Table table = new Table(null, "symds", "t710_item");
+        TriggerRouterService service = buildServiceWithSchemaTables(true, "symds", table);
+        Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
+        Set<Relation> relations = service.getRelationsForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.singleton(table), relations);
+    }
+
+    @Test
+    void testGetRelationsForTrigger_wildcardTableKeepsSchemaCaseWhenIgnoreCaseDisabled() {
+        Table table = new Table(null, "symds", "t710_item");
+        TriggerRouterService service = buildServiceWithSchemaTables(false, "symds", table);
+        Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
+        Set<Relation> relations = service.getRelationsForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.emptySet(), relations);
+    }
+
+    @Test
+    void testFindNameIgnoringCase_prefersExactMatch() {
+        assertEquals("Sales", TriggerRouterService.findNameIgnoringCase(Arrays.asList("SALES", "Sales"), "Sales"));
+    }
+
+    @Test
+    void testFindNameIgnoringCase_returnsExistingNameWithDifferentCase() {
+        assertEquals("symds", TriggerRouterService.findNameIgnoringCase(Arrays.asList("public", "symds"), "SYMDS"));
+    }
+
+    @Test
+    void testFindNameIgnoringCase_returnsNameWhenNotFound() {
+        assertEquals("SYMDS", TriggerRouterService.findNameIgnoringCase(Arrays.asList("public"), "SYMDS"));
+        assertEquals("SYMDS", TriggerRouterService.findNameIgnoringCase(null, "SYMDS"));
+    }
+
+    private Trigger newWildcardTableTrigger(String schemaName, String tableName) {
+        Trigger trigger = new Trigger();
+        trigger.setTriggerId("wildcard");
+        trigger.setSourceSchemaName(schemaName);
+        trigger.setSourceTableName(tableName);
+        return trigger;
+    }
+
+    private TriggerRouterService buildServiceWithSchemaTables(boolean isIgnoreCaseEnabled, String schemaName, Table... tables) {
+        TriggerRouterService service = buildService();
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
+        when(symmetricDialect.getTargetDialect()).thenReturn(symmetricDialect);
+        IDdlReader ddlReader = mock(IDdlReader.class);
+        when(platform.getDdlReader()).thenReturn(ddlReader);
+        when(ddlReader.getSchemaNames(null)).thenReturn(Arrays.asList("public", schemaName));
+        when(platform.readDatabase(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any())).thenReturn(new Database());
+        Database database = new Database();
+        database.addTables(Arrays.asList(tables));
+        when(platform.readDatabase(null, schemaName, new String[] { "TABLE" })).thenReturn(database);
+        return service;
+    }
+
+    private TriggerHistory newTriggerHistory(String catalogName, String schemaName, String tableName) {
+        TriggerHistory hist = new TriggerHistory();
+        hist.setSourceCatalogName(catalogName);
+        hist.setSourceSchemaName(schemaName);
+        hist.setSourceTableName(tableName);
+        return hist;
+    }
+
+    private TriggerRouterService buildServiceWithActiveTriggerHistories(boolean isIgnoreCaseEnabled, TriggerHistory... histories) {
+        TriggerRouterService service = buildService();
+        when(platform.getDefaultCatalog()).thenReturn("cat");
+        when(platform.getDefaultSchema()).thenReturn("schem");
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
+        TriggerRouterService spyService = spy(service);
+        doReturn(Arrays.asList(histories)).when(spyService).getActiveTriggerHistories();
+        return spyService;
     }
 
     @Test
