@@ -20,16 +20,10 @@
  */
 package org.jumpmind.symmetric.model;
 
-<<<<<<< HEAD
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-=======
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
->>>>>>> 7492bbf930 (SYM-7660: Triggers don't get rebuilt when updating sym_trigger and only changing capture_changes_only and/or stream_row (#1382))
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Types;
