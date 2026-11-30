@@ -35,7 +35,7 @@ public final class H2UrlDetector {
         return url != null && url.startsWith(H2_ASYNC_URL_PREFIX);
     }
 
-    public static boolean isH2Url(String url) {
+    public static boolean isH2DbUrl(String url) {
         return isH2FileUrl(url) || isH2AsyncUrl(url);
     }
 }

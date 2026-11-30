@@ -20,6 +20,11 @@
  */
 package org.jumpmind.db.platform.h2;
 
+import static org.jumpmind.db.platform.h2.H2UrlDetector.H2_ASYNC_URL_PREFIX;
+import static org.jumpmind.db.platform.h2.H2UrlDetector.H2_FILE_URL_PREFIX;
+import static org.jumpmind.db.platform.h2.H2UrlDetector.isH2AsyncUrl;
+import static org.jumpmind.db.platform.h2.H2UrlDetector.isH2FileUrl;
+import static org.jumpmind.db.platform.h2.H2UrlDetector.isH2DbUrl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,34 +39,34 @@ class H2UrlDetectorTest {
 
     @Test
     void testPrefixes() {
-        assertEquals("jdbc:h2:file:", H2UrlDetector.H2_FILE_URL_PREFIX);
-        assertEquals("jdbc:h2:async:", H2UrlDetector.H2_ASYNC_URL_PREFIX);
+        assertEquals("jdbc:h2:file:", H2_FILE_URL_PREFIX);
+        assertEquals("jdbc:h2:async:", H2_ASYNC_URL_PREFIX);
     }
 
     @Test
     void testIsH2FileUrl_matchesFileUrlOnly() {
-        assertTrue(H2UrlDetector.isH2FileUrl(FILE_URL));
-        assertFalse(H2UrlDetector.isH2FileUrl(ASYNC_URL));
-        assertFalse(H2UrlDetector.isH2FileUrl(MEM_URL));
-        assertFalse(H2UrlDetector.isH2FileUrl(POSTGRES_URL));
-        assertFalse(H2UrlDetector.isH2FileUrl(null));
+        assertTrue(isH2FileUrl(FILE_URL));
+        assertFalse(isH2FileUrl(ASYNC_URL));
+        assertFalse(isH2FileUrl(MEM_URL));
+        assertFalse(isH2FileUrl(POSTGRES_URL));
+        assertFalse(isH2FileUrl(null));
     }
 
     @Test
     void testIsH2AsyncUrl_matchesAsyncUrlOnly() {
-        assertTrue(H2UrlDetector.isH2AsyncUrl(ASYNC_URL));
-        assertFalse(H2UrlDetector.isH2AsyncUrl(FILE_URL));
-        assertFalse(H2UrlDetector.isH2AsyncUrl(MEM_URL));
-        assertFalse(H2UrlDetector.isH2AsyncUrl(POSTGRES_URL));
-        assertFalse(H2UrlDetector.isH2AsyncUrl(null));
+        assertTrue(isH2AsyncUrl(ASYNC_URL));
+        assertFalse(isH2AsyncUrl(FILE_URL));
+        assertFalse(isH2AsyncUrl(MEM_URL));
+        assertFalse(isH2AsyncUrl(POSTGRES_URL));
+        assertFalse(isH2AsyncUrl(null));
     }
 
     @Test
-    void testIsH2Url_matchesFileAndAsyncUrls() {
-        assertTrue(H2UrlDetector.isH2Url(FILE_URL));
-        assertTrue(H2UrlDetector.isH2Url(ASYNC_URL));
-        assertFalse(H2UrlDetector.isH2Url(MEM_URL));
-        assertFalse(H2UrlDetector.isH2Url(POSTGRES_URL));
-        assertFalse(H2UrlDetector.isH2Url(null));
+    void testIsH2DbUrl_matchesFileAndAsyncUrls() {
+        assertTrue(isH2DbUrl(FILE_URL));
+        assertTrue(isH2DbUrl(ASYNC_URL));
+        assertFalse(isH2DbUrl(MEM_URL));
+        assertFalse(isH2DbUrl(POSTGRES_URL));
+        assertFalse(isH2DbUrl(null));
     }
 }
