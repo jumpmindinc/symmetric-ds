@@ -254,4 +254,11 @@ class NodeConcurrencyInterceptorTest {
         assertFalse(NodeConcurrencyInterceptor.hasPathSegment("/corp-000/pushstatus/", "push"));
         assertFalse(NodeConcurrencyInterceptor.hasPathSegment("/pushers/pull", "push"));
     }
+
+    @Test
+    void hasPathSegment_returnsFalseForNullArguments() {
+        assertFalse(NodeConcurrencyInterceptor.hasPathSegment(null, "push"));
+        assertFalse(NodeConcurrencyInterceptor.hasPathSegment("/corp-000/push", null));
+        assertFalse(NodeConcurrencyInterceptor.hasPathSegment(null, null));
+    }
 }

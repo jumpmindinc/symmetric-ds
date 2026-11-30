@@ -222,6 +222,9 @@ public class NodeConcurrencyInterceptor implements IInterceptor {
     }
 
     static boolean hasPathSegment(String requestUri, String segment) {
+        if (requestUri == null || segment == null) {
+            return false;
+        }
         for (String pathSegment : requestUri.split("/")) {
             if (pathSegment.equals(segment)) {
                 return true;
