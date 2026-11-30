@@ -22,14 +22,15 @@ package org.jumpmind.symmetric.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.security.ISecurityService;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
@@ -38,7 +39,6 @@ import org.jumpmind.symmetric.model.ProcessInfoKey;
 import org.jumpmind.symmetric.model.ProcessType;
 import org.jumpmind.symmetric.service.IExtensionService;
 import org.jumpmind.symmetric.service.IParameterService;
-import org.jumpmind.security.ISecurityService;
 import org.jumpmind.symmetric.statistic.IStatisticManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,9 +47,7 @@ import org.junit.jupiter.api.Test;
 class NodeServiceTest {
     private static final String DELETED_NODE_ID = "deleted";
     private static final String OTHER_NODE_ID = "other";
-    private static final long WORKER_TIMEOUT_SECONDS = 10;
     private final List<ProcessInfo> processInfos = new ArrayList<>();
-    private final List<Thread> workers = new ArrayList<>();
     private NodeService nodeService;
 
     @BeforeEach
@@ -57,26 +55,26 @@ class NodeServiceTest {
         ISymmetricEngine engine = mock(ISymmetricEngine.class);
         IParameterService parameterService = mock(IParameterService.class);
         ISymmetricDialect dialect = mock(ISymmetricDialect.class);
+        IDatabasePlatform platform = mock(IDatabasePlatform.class);
+        ICacheManager cacheManager = mock(ICacheManager.class);
+        IExtensionService extensionService = mock(IExtensionService.class);
+        ISecurityService securityService = mock(ISecurityService.class);
         IStatisticManager statisticManager = mock(IStatisticManager.class);
-        when(dialect.getPlatform()).thenReturn(mock(IDatabasePlatform.class));
+        when(dialect.getPlatform()).thenReturn(platform);
         when(parameterService.getTablePrefix()).thenReturn("sym");
         when(engine.getParameterService()).thenReturn(parameterService);
         when(engine.getSymmetricDialect()).thenReturn(dialect);
-        when(engine.getCacheManager()).thenReturn(mock(ICacheManager.class));
-        when(engine.getExtensionService()).thenReturn(mock(IExtensionService.class));
-        when(engine.getSecurityService()).thenReturn(mock(ISecurityService.class));
+        when(engine.getCacheManager()).thenReturn(cacheManager);
+        when(engine.getExtensionService()).thenReturn(extensionService);
+        when(engine.getSecurityService()).thenReturn(securityService);
         when(engine.getStatisticManager()).thenReturn(statisticManager);
         when(statisticManager.getProcessInfos()).thenReturn(processInfos);
         nodeService = new NodeService(engine);
     }
 
     @AfterEach
-    void tearDown() throws InterruptedException {
+    void tearDown() {
         Thread.interrupted();
-        for (Thread worker : workers) {
-            worker.interrupt();
-            worker.join(TimeUnit.SECONDS.toMillis(WORKER_TIMEOUT_SECONDS));
-        }
     }
 
     @Test
@@ -87,43 +85,31 @@ class NodeServiceTest {
     }
 
     @Test
-    void testInterruptThreadsInterruptsOtherThreadOfTargetNode() throws InterruptedException {
-        CountDownLatch interrupted = startWorkerFor(new ProcessInfoKey("source", DELETED_NODE_ID, ProcessType.PUSH_JOB_EXTRACT));
+    void testInterruptThreadsInterruptsOtherThreadOfTargetNode() {
+        Thread worker = addProcessOnOtherThread(new ProcessInfoKey("source", DELETED_NODE_ID, ProcessType.PUSH_JOB_EXTRACT));
         nodeService.interruptThreads(DELETED_NODE_ID);
-        assertEquals(true, interrupted.await(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        verify(worker).interrupt();
     }
 
     @Test
-    void testInterruptThreadsInterruptsOtherThreadOfSourceNode() throws InterruptedException {
-        CountDownLatch interrupted = startWorkerFor(new ProcessInfoKey(DELETED_NODE_ID, "target", ProcessType.PULL_HANDLER_EXTRACT));
+    void testInterruptThreadsInterruptsOtherThreadOfSourceNode() {
+        Thread worker = addProcessOnOtherThread(new ProcessInfoKey(DELETED_NODE_ID, "target", ProcessType.PULL_HANDLER_EXTRACT));
         nodeService.interruptThreads(DELETED_NODE_ID);
-        assertEquals(true, interrupted.await(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        verify(worker).interrupt();
     }
 
     @Test
-    void testInterruptThreadsLeavesOtherNodesAlone() throws InterruptedException {
-        CountDownLatch interrupted = startWorkerFor(new ProcessInfoKey("source", OTHER_NODE_ID, ProcessType.PUSH_JOB_EXTRACT));
+    void testInterruptThreadsLeavesOtherNodesAlone() {
+        Thread worker = addProcessOnOtherThread(new ProcessInfoKey("source", OTHER_NODE_ID, ProcessType.PUSH_JOB_EXTRACT));
         nodeService.interruptThreads(DELETED_NODE_ID);
-        assertEquals(false, interrupted.await(200, TimeUnit.MILLISECONDS));
+        verify(worker, never()).interrupt();
     }
 
-    private CountDownLatch startWorkerFor(ProcessInfoKey key) throws InterruptedException {
-        CountDownLatch started = new CountDownLatch(1);
-        CountDownLatch interrupted = new CountDownLatch(1);
-        Thread worker = new Thread(() -> {
-            started.countDown();
-            try {
-                Thread.sleep(TimeUnit.SECONDS.toMillis(WORKER_TIMEOUT_SECONDS * 3));
-            } catch (InterruptedException e) {
-                interrupted.countDown();
-            }
-        }, "node-service-test-worker");
-        workers.add(worker);
+    private Thread addProcessOnOtherThread(ProcessInfoKey key) {
+        Thread worker = mock(Thread.class);
         ProcessInfo info = new ProcessInfo(key);
         info.setThread(worker);
         processInfos.add(info);
-        worker.start();
-        started.await(WORKER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        return interrupted;
+        return worker;
     }
 }
