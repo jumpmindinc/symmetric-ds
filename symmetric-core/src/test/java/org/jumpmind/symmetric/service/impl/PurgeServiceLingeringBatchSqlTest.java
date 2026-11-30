@@ -33,6 +33,7 @@ import org.jumpmind.db.platform.JdbcDatabasePlatformFactory;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.SqlTemplateSettings;
 import org.jumpmind.db.sql.mapper.LongMapper;
+import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.model.AbstractBatch.Status;
 import org.junit.jupiter.api.AfterEach;
@@ -46,7 +47,8 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
  * (routing.use.non.common.for.incoming) or as rows of the same common batch.
  */
 class PurgeServiceLingeringBatchSqlTest {
-    private static final String TABLE_PREFIX = "sym";
+    private static final String TABLE_PREFIX = ParameterConstants.getParameterMetaData().get(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX)
+            .getDefaultValue();
     private static final String DATA_TABLE = TableConstants.getTableName(TABLE_PREFIX, TableConstants.SYM_DATA);
     private static final String DATA_EVENT_TABLE = TableConstants.getTableName(TABLE_PREFIX, TableConstants.SYM_DATA_EVENT);
     private static final String OUTGOING_BATCH_TABLE = TableConstants.getTableName(TABLE_PREFIX, TableConstants.SYM_OUTGOING_BATCH);
