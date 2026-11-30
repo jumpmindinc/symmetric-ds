@@ -46,6 +46,7 @@ import javax.net.ssl.X509TrustManager;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.model.Transaction;
+import org.jumpmind.db.platform.h2.H2UrlDetector;
 import org.jumpmind.symmetric.Version;
 import org.jumpmind.symmetric.common.Constants;
 import org.jumpmind.symmetric.common.ParameterConstants;
@@ -247,7 +248,7 @@ final public class SymmetricUtils {
                     return Constants.DEPLOYMENT_SUB_TYPE_LOG_BASED;
                 }
                 String dbUrl = properties.getProperty("db.url");
-                if (dbUrl != null && dbUrl.startsWith("jdbc:h2:file:") && dbUrl.contains("extract-only")) {
+                if (H2UrlDetector.isH2Url(dbUrl) && dbUrl.contains("extract-only")) {
                     return Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY;
                 } else {
                     return Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY;

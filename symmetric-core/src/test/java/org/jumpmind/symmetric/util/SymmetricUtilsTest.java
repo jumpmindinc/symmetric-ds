@@ -182,6 +182,24 @@ class SymmetricUtilsTest {
     }
 
     @Test
+    void testGetDeploymentSubTypeExtractOnlyAsync() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty("db.url", "jdbc:h2:async:/some/path/extract-only");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
+    void testGetDeploymentSubTypeLoadOnlyForInMemoryExtractOnlyName() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty("db.url", "jdbc:h2:mem:extract-only");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
     void testGetDeploymentSubTypeLogBased() {
         Properties props = new Properties();
         props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
