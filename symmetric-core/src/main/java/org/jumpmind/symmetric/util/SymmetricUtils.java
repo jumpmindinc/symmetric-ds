@@ -238,8 +238,12 @@ final public class SymmetricUtils {
         if (properties != null) {
             boolean isLoadOnly = Boolean.valueOf(properties.getProperty(ParameterConstants.NODE_LOAD_ONLY, "false"));
             boolean isLogBased = Boolean.valueOf(properties.getProperty(ParameterConstants.START_LOG_MINER_JOB, "false"));
+            boolean isRestBased = Boolean.valueOf(properties.getProperty(ParameterConstants.START_REST_MINER_JOB, "false"));
             boolean isTimeBased = Boolean.valueOf(properties.getProperty(ParameterConstants.CAPTURE_TYPE_TIME_BASED, "false"));
             if (isLoadOnly) {
+                if (isRestBased) {
+                    return Constants.DEPLOYMENT_SUB_TYPE_REST;
+                }
                 if (isLogBased) {
                     if (isTimeBased) {
                         return Constants.DEPLOYMENT_SUB_TYPE_TIME_BASED;

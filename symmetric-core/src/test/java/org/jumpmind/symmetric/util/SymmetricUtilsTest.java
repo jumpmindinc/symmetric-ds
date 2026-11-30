@@ -199,6 +199,33 @@ class SymmetricUtilsTest {
         assertEquals(Constants.DEPLOYMENT_SUB_TYPE_TIME_BASED,
                 SymmetricUtils.getDeploymentSubType(props));
     }
+
+    @Test
+    void testGetDeploymentSubTypeRestSource() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
+    void testGetDeploymentSubTypeRestMinerWithoutLoadOnlyIsTriggerBased() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_TRIGGER_BASED,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
+    void testGetDeploymentSubTypeRestWinsOverExtractOnlyUrl() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
+        props.setProperty("db.url", "jdbc:h2:file:/some/path/extract-only");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
     // --- filterTransactions ---
 
     @Test
