@@ -33,6 +33,7 @@ import org.jumpmind.db.platform.JdbcDatabasePlatformFactory;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.SqlTemplateSettings;
 import org.jumpmind.db.sql.mapper.LongMapper;
+import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.model.AbstractBatch.Status;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,8 +45,11 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
  * passed while it was still outstanding. Its sym_data rows can also be routed to batches for other nodes that are still outstanding, either as separate batches
  * (routing.use.non.common.for.incoming) or as rows of the same common batch.
  */
-public class PurgeServiceLingeringBatchSqlTest {
+class PurgeServiceLingeringBatchSqlTest {
     private static final String TABLE_PREFIX = "sym";
+    private static final String DATA_TABLE = TableConstants.getTableName(TABLE_PREFIX, TableConstants.SYM_DATA);
+    private static final String DATA_EVENT_TABLE = TableConstants.getTableName(TABLE_PREFIX, TableConstants.SYM_DATA_EVENT);
+    private static final String OUTGOING_BATCH_TABLE = TableConstants.getTableName(TABLE_PREFIX, TableConstants.SYM_OUTGOING_BATCH);
     private static final String NODE_LOADED = "dealer-loaded";
     private static final String NODE_OFFLINE = "dealer-offline";
     private static final long ITEM_DATA_ID = 1;
@@ -60,26 +64,26 @@ public class PurgeServiceLingeringBatchSqlTest {
     private PurgeServiceSqlMap sqlMap;
 
     @BeforeEach
-    public void setUp() throws Exception {
+    void setUp() throws Exception {
         Class.forName("org.h2.Driver");
         Connection connection = DriverManager.getConnection("jdbc:h2:mem:lingering" + UUID.randomUUID().toString().replace("-", ""));
         dataSource = new SingleConnectionDataSource(connection, true);
         IDatabasePlatform platform = JdbcDatabasePlatformFactory.getInstance().create(dataSource, new SqlTemplateSettings(), true, false);
         sqlTemplate = platform.getSqlTemplate();
         sqlMap = new PurgeServiceSqlMap(platform, AbstractSqlMap.mergeSqlReplacementTokens(null, TABLE_PREFIX));
-        sqlTemplate.update("create table sym_data (data_id bigint not null primary key, table_name varchar(255))");
-        sqlTemplate.update("create table sym_data_event (data_id bigint not null, batch_id bigint not null, primary key (data_id, batch_id))");
-        sqlTemplate.update("create table sym_outgoing_batch (batch_id bigint not null, node_id varchar(50) not null, status char(2), "
+        sqlTemplate.update("create table " + DATA_TABLE + " (data_id bigint not null primary key, table_name varchar(255))");
+        sqlTemplate.update("create table " + DATA_EVENT_TABLE + " (data_id bigint not null, batch_id bigint not null, primary key (data_id, batch_id))");
+        sqlTemplate.update("create table " + OUTGOING_BATCH_TABLE + " (batch_id bigint not null, node_id varchar(50) not null, status char(2), "
                 + "primary key (batch_id, node_id))");
     }
 
     @AfterEach
-    public void tearDown() {
+    void tearDown() {
         dataSource.destroy();
     }
 
     @Test
-    public void testDeleteDataByBatchIdKeepsRowsSharedWithOutstandingBatchForAnotherNode() {
+    void testDeleteDataByBatchIdKeepsRowsSharedWithOutstandingBatchForAnotherNode() {
         insertData(ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID, INVENTORY_TRUCK_DATA_ID);
         insertBatch(LINGERING_BATCH_ID, NODE_LOADED, Status.OK, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID);
         insertBatch(OUTSTANDING_BATCH_ID, NODE_OFFLINE, Status.NE, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID, INVENTORY_TRUCK_DATA_ID);
@@ -89,7 +93,7 @@ public class PurgeServiceLingeringBatchSqlTest {
     }
 
     @Test
-    public void testDeleteDataByBatchIdDeletesOnlyRowsWithoutOutstandingBatch() {
+    void testDeleteDataByBatchIdDeletesOnlyRowsWithoutOutstandingBatch() {
         insertData(ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID, INVENTORY_TRUCK_DATA_ID, UNSHARED_DATA_ID);
         insertBatch(LINGERING_BATCH_ID, NODE_LOADED, Status.OK, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID, UNSHARED_DATA_ID);
         insertBatch(OUTSTANDING_BATCH_ID, NODE_OFFLINE, Status.NE, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID, INVENTORY_TRUCK_DATA_ID);
@@ -99,7 +103,7 @@ public class PurgeServiceLingeringBatchSqlTest {
     }
 
     @Test
-    public void testDeleteDataByBatchIdDeletesRowsWhenEveryBatchIsOk() {
+    void testDeleteDataByBatchIdDeletesRowsWhenEveryBatchIsOk() {
         insertData(ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID, INVENTORY_TRUCK_DATA_ID);
         insertBatch(LINGERING_BATCH_ID, NODE_LOADED, Status.OK, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID);
         insertBatch(OUTSTANDING_BATCH_ID, NODE_OFFLINE, Status.OK, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID, INVENTORY_TRUCK_DATA_ID);
@@ -109,7 +113,7 @@ public class PurgeServiceLingeringBatchSqlTest {
     }
 
     @Test
-    public void testDeleteDataByBatchIdKeepsRowsOfCommonBatchWithOutstandingNode() {
+    void testDeleteDataByBatchIdKeepsRowsOfCommonBatchWithOutstandingNode() {
         insertData(ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID);
         insertBatch(COMMON_BATCH_ID, NODE_LOADED, Status.OK, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID);
         insertBatchStatus(COMMON_BATCH_ID, NODE_OFFLINE, Status.NE);
@@ -119,7 +123,7 @@ public class PurgeServiceLingeringBatchSqlTest {
     }
 
     @Test
-    public void testDeleteDataByBatchIdDeletesRowsOfCommonBatchWhenEveryNodeIsOk() {
+    void testDeleteDataByBatchIdDeletesRowsOfCommonBatchWhenEveryNodeIsOk() {
         insertData(ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID);
         insertBatch(COMMON_BATCH_ID, NODE_LOADED, Status.OK, ITEM_DATA_ID, ITEM_DESCRIPTION_DATA_ID);
         insertBatchStatus(COMMON_BATCH_ID, NODE_OFFLINE, Status.OK);
@@ -129,7 +133,7 @@ public class PurgeServiceLingeringBatchSqlTest {
     }
 
     @Test
-    public void testCountCommonBatchNotStatusForBatchIdCountsOutstandingNodes() {
+    void testCountCommonBatchNotStatusForBatchIdCountsOutstandingNodes() {
         insertBatch(COMMON_BATCH_ID, NODE_LOADED, Status.OK);
         insertBatchStatus(COMMON_BATCH_ID, NODE_OFFLINE, Status.NE);
         insertBatch(LINGERING_BATCH_ID, NODE_LOADED, Status.OK);
@@ -147,22 +151,22 @@ public class PurgeServiceLingeringBatchSqlTest {
 
     private void insertData(long... dataIds) {
         for (long dataId : dataIds) {
-            sqlTemplate.update("insert into sym_data (data_id, table_name) values (?, ?)", dataId, "table_" + dataId);
+            sqlTemplate.update("insert into " + DATA_TABLE + " (data_id, table_name) values (?, ?)", dataId, "table_" + dataId);
         }
     }
 
     private void insertBatch(long batchId, String nodeId, Status status, long... dataIds) {
         insertBatchStatus(batchId, nodeId, status);
         for (long dataId : dataIds) {
-            sqlTemplate.update("insert into sym_data_event (data_id, batch_id) values (?, ?)", dataId, batchId);
+            sqlTemplate.update("insert into " + DATA_EVENT_TABLE + " (data_id, batch_id) values (?, ?)", dataId, batchId);
         }
     }
 
     private void insertBatchStatus(long batchId, String nodeId, Status status) {
-        sqlTemplate.update("insert into sym_outgoing_batch (batch_id, node_id, status) values (?, ?, ?)", batchId, nodeId, status.name());
+        sqlTemplate.update("insert into " + OUTGOING_BATCH_TABLE + " (batch_id, node_id, status) values (?, ?, ?)", batchId, nodeId, status.name());
     }
 
     private List<Long> findDataIds() {
-        return sqlTemplate.query("select data_id from sym_data order by data_id", new LongMapper());
+        return sqlTemplate.query("select data_id from " + DATA_TABLE + " order by data_id", new LongMapper());
     }
 }
