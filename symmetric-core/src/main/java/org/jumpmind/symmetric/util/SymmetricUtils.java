@@ -248,7 +248,7 @@ final public class SymmetricUtils {
                     return Constants.DEPLOYMENT_SUB_TYPE_LOG_BASED;
                 }
                 String dbUrl = properties.getProperty("db.url");
-                if (H2UrlDetector.isH2Url(dbUrl) && dbUrl.contains("extract-only")) {
+                if (H2UrlDetector.isH2Url(dbUrl) && isExtractOnlyDbUrl(dbUrl)) {
                     return Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY;
                 } else {
                     return Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY;
@@ -256,6 +256,10 @@ final public class SymmetricUtils {
             }
         }
         return Constants.DEPLOYMENT_SUB_TYPE_TRIGGER_BASED;
+    }
+
+    public static boolean isExtractOnlyDbUrl(String dbUrl) {
+        return dbUrl != null && dbUrl.contains(Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY);
     }
 
     public static Certificate[] getCertificates(String urlString)
