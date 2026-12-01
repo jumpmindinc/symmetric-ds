@@ -43,6 +43,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * An intercepter that controls access to this node for pushes and pulls. It is configured within symmetric-web.xml
  */
 public class NodeConcurrencyInterceptor implements IInterceptor {
+    private static final String FILE_SYNC_PATH_SEGMENT = "filesync";
     private static Logger log = LoggerFactory.getLogger(NodeConcurrencyInterceptor.class);
     private IConcurrentConnectionManager concurrentConnectionManager;
     private IConfigurationService configurationService;
@@ -65,8 +66,8 @@ public class NodeConcurrencyInterceptor implements IInterceptor {
         String method = req.getMethod();
         String threadChannel = req.getHeader(WebConstants.CHANNEL_QUEUE);
         String normalizedRequestUri = ServletUtils.normalizeRequestUri(req);
-        boolean isPush = normalizedRequestUri.contains("push");
-        boolean isFileSync = normalizedRequestUri.contains("filesync");
+        boolean isPush = hasPathSegment(normalizedRequestUri, WebConstants.URL_PUSH);
+        boolean isFileSync = hasPathSegment(normalizedRequestUri, FILE_SYNC_PATH_SEGMENT);
         if (method.equals(WebConstants.METHOD_HEAD) && isPush) {
             resp.setContentLength(0);
             ReservationStatus status = concurrentConnectionManager.reserveConnection(nodeId, threadChannel, poolId, ReservationType.SOFT, false);
@@ -177,5 +178,17 @@ public class NodeConcurrencyInterceptor implements IInterceptor {
         ChannelMap suspendIgnoreChannels = configurationService.getSuspendIgnoreChannelLists(nodeId);
         httpResponse.setHeader(WebConstants.SUSPENDED_CHANNELS, suspendIgnoreChannels.getSuspendChannelsAsString());
         httpResponse.setHeader(WebConstants.IGNORED_CHANNELS, suspendIgnoreChannels.getIgnoreChannelsAsString());
+    }
+
+    static boolean hasPathSegment(String requestUri, String segment) {
+        if (requestUri == null || segment == null) {
+            return false;
+        }
+        for (String pathSegment : requestUri.split("/")) {
+            if (pathSegment.equals(segment)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
