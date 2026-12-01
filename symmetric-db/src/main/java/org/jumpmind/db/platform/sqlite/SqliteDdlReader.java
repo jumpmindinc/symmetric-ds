@@ -141,7 +141,7 @@ public class SqliteDdlReader implements IDdlReader {
             }
             List<IIndex> indexes = platform.getSqlTemplate().query("pragma index_list(" + quote(tableName) + ")", INDEX_MAPPER);
             for (IIndex index : indexes) {
-                List<IndexColumn> indexColumns = platform.getSqlTemplate().query("pragma index_info(" + index.getName() + ")",
+                List<IndexColumn> indexColumns = platform.getSqlTemplate().query("pragma index_info(" + quote(index.getName()) + ")",
                         INDEX_COLUMN_MAPPER);
                 for (IndexColumn indexColumn : indexColumns) {
                     /* Ignore auto index columns */
@@ -175,56 +175,6 @@ public class SqliteDdlReader implements IDdlReader {
         return table;
     }
 
-<<<<<<< HEAD
-=======
-    private void readIndexesIntoTable(Table table, String relationName) {
-        List<IIndex> indexes = platform.getSqlTemplate().query("pragma index_list(" + quote(relationName) + ")", INDEX_MAPPER);
-        for (IIndex index : indexes) {
-            List<IndexColumn> indexColumns = platform.getSqlTemplate().query("pragma index_info(" + quote(index.getName()) + ")",
-                    INDEX_COLUMN_MAPPER);
-            populateIndexColumns(index, indexColumns, table);
-            applyIndexToTable(index, indexColumns, table);
-        }
-    }
-
-    private void populateIndexColumns(IIndex index, List<IndexColumn> indexColumns, Table table) {
-        for (IndexColumn indexColumn : indexColumns) {
-            /* Ignore auto index columns */
-            if (!indexColumn.getName().startsWith("sqlite_autoindex_")) {
-                index.addColumn(indexColumn);
-                indexColumn.setColumn(table.getColumnWithName(indexColumn.getName()));
-            }
-        }
-    }
-
-    private void applyIndexToTable(IIndex index, List<IndexColumn> indexColumns, Table table) {
-        String nameLower = index.getName().toLowerCase();
-        if (index.isUnique() && nameLower.contains("autoindex") && !index.hasAllPrimaryKeys()) {
-            for (IndexColumn indexColumn : indexColumns) {
-                table.getColumnWithName(indexColumn.getName()).setUnique(true);
-            }
-        } else if (!((index.hasAllPrimaryKeys() || index.isUnique()) && nameLower.contains("autoindex"))) {
-            table.addIndex(index);
-        }
-    }
-
-    private void readForeignKeysIntoTable(Table table, String relationName) {
-        Map<Integer, ForeignKey> keys = new HashMap<Integer, ForeignKey>();
-        List<Row> rows = platform.getSqlTemplate().query("pragma foreign_key_list(" + quote(relationName) + ")", new RowMapper());
-        for (Row row : rows) {
-            Integer id = row.getInt("id");
-            ForeignKey fk = keys.get(id);
-            if (fk == null) {
-                fk = new ForeignKey();
-                fk.setForeignTable(new Table(row.getString("table")));
-                keys.put(id, fk);
-                table.addForeignKey(fk);
-            }
-            fk.addReference(new Reference(new Column(row.getString("from")), new Column(row.getString("to"))));
-        }
-    }
-
->>>>>>> c7329b0b9b (SYM-6276: Quote the index name in the SQLite index_info pragma (#1389))
     public List<String> getCatalogNames() {
         return new ArrayList<String>(0);
     }

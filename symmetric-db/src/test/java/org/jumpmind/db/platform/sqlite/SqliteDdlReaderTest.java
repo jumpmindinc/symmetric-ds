@@ -73,8 +73,8 @@ class SqliteDdlReaderTest {
     }
 
     @Test
-    void testGetRelationTypes_isEmpty() {
-        assertTrue(reader.getRelationTypes().isEmpty());
+    void testGetTableTypes_isEmpty() {
+        assertTrue(reader.getTableTypes().isEmpty());
     }
 
     @Test
@@ -221,7 +221,7 @@ class SqliteDdlReaderTest {
 
     @Test
     @SuppressWarnings({ "unchecked", "rawtypes" })
-    void testReadRelation_quotesIndexNameInIndexInfoPragma() {
+    void testReadTable_quotesIndexNameInIndexInfoPragma() {
         IDatabasePlatform platform = mock(IDatabasePlatform.class);
         DatabaseInfo databaseInfo = mock(DatabaseInfo.class);
         when(databaseInfo.getDelimiterToken()).thenReturn("\"");
@@ -233,7 +233,7 @@ class SqliteDdlReaderTest {
                 .thenReturn((List) Arrays.asList(new Column("a"), new Column("b")));
         when(sqlTemplate.query(eq("pragma index_list(\"t\")"), any(ISqlRowMapper.class)))
                 .thenReturn((List) Arrays.asList(new UniqueIndex("A+B")));
-        new SqliteDdlReader(platform).readRelation(null, null, "t");
+        new SqliteDdlReader(platform).readTable(null, null, "t");
         verify(sqlTemplate).query(eq("pragma index_info(\"A+B\")"), any(ISqlRowMapper.class));
     }
 }
