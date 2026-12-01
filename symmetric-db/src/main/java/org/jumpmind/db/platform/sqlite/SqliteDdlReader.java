@@ -141,7 +141,7 @@ public class SqliteDdlReader implements IDdlReader {
             }
             List<IIndex> indexes = platform.getSqlTemplate().query("pragma index_list(" + quote(tableName) + ")", INDEX_MAPPER);
             for (IIndex index : indexes) {
-                List<IndexColumn> indexColumns = platform.getSqlTemplate().query("pragma index_info(" + index.getName() + ")",
+                List<IndexColumn> indexColumns = platform.getSqlTemplate().query("pragma index_info(" + quote(index.getName()) + ")",
                         INDEX_COLUMN_MAPPER);
                 for (IndexColumn indexColumn : indexColumns) {
                     /* Ignore auto index columns */
