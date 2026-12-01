@@ -608,6 +608,24 @@ class TriggerRouterServiceTest {
     }
 
     @Test
+    void testResetCachedTableModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
+        TriggerRouterService service = buildService();
+        IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
+        when(symmetricDialect.getTargetPlatform()).thenReturn(targetPlatform);
+        service.resetCachedTableModels();
+        verify(platform).resetCachedTableModel();
+        verify(targetPlatform).resetCachedTableModel();
+    }
+
+    @Test
+    void testResetCachedTableModels_resetsSharedPlatformOnce() {
+        TriggerRouterService service = buildService();
+        when(symmetricDialect.getTargetPlatform()).thenReturn(platform);
+        service.resetCachedTableModels();
+        verify(platform, times(1)).resetCachedTableModel();
+    }
+
+    @Test
     void testSaveTriggerInsertsNewTriggerAfterUpdateWithoutCreateTime() {
         TriggerRouterService service = buildService();
         Trigger trigger = newTrigger();

@@ -404,6 +404,14 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return false;
     }
 
+    protected void resetCachedTableModels() {
+        platform.resetCachedTableModel();
+        IDatabasePlatform targetPlatform = symmetricDialect.getTargetPlatform();
+        if (targetPlatform != null && targetPlatform != platform) {
+            targetPlatform.resetCachedTableModel();
+        }
+    }
+
     public TriggerHistory findTriggerHistory(String catalogName, String schemaName, String tableName) {
         List<TriggerHistory> list = findTriggerHistories(catalogName, schemaName, tableName);
         return list.size() > 0 ? list.get(0) : null;
@@ -1658,8 +1666,7 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
                         long ts = System.currentTimeMillis();
                         fixMultipleActiveTriggerHistories(context);
                         context.incrementFixMultipleActiveTriggerHistoriesTime(System.currentTimeMillis() - ts);
-                        // make sure all tables are freshly read in
-                        platform.resetCachedTableModel();
+                        resetCachedTableModels();
                         clearCache();
                         // make sure channels are read from the database
                         configurationService.clearCache();
