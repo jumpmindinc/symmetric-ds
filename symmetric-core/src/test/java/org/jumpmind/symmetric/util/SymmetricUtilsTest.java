@@ -205,7 +205,7 @@ class SymmetricUtilsTest {
         Properties props = new Properties();
         props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
         props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
-        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST,
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST_SOURCE,
                 SymmetricUtils.getDeploymentSubType(props));
     }
 
@@ -223,7 +223,7 @@ class SymmetricUtilsTest {
         props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
         props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
         props.setProperty("db.url", "jdbc:h2:file:/some/path/extract-only");
-        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST,
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST_SOURCE,
                 SymmetricUtils.getDeploymentSubType(props));
     }
     // --- filterTransactions ---

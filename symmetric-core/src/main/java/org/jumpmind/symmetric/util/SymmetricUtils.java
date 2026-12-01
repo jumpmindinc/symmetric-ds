@@ -243,7 +243,7 @@ final public class SymmetricUtils {
 
     private static String getLoadOnlyDeploymentSubType(Properties properties) {
         if (isEnabled(properties, ParameterConstants.START_REST_MINER_JOB)) {
-            return Constants.DEPLOYMENT_SUB_TYPE_REST;
+            return Constants.DEPLOYMENT_SUB_TYPE_REST_SOURCE;
         }
         if (isEnabled(properties, ParameterConstants.START_LOG_MINER_JOB)) {
             return isEnabled(properties, ParameterConstants.CAPTURE_TYPE_TIME_BASED) ? Constants.DEPLOYMENT_SUB_TYPE_TIME_BASED
