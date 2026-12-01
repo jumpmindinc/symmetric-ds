@@ -655,12 +655,27 @@ public class PostgreSqlDdlBuilder extends AbstractDdlBuilder {
             }
         }
         if (column.getMappedTypeCode() == Types.CHAR || column.getMappedTypeCode() == Types.VARCHAR) {
-            int size = column.getSizeAsInt();
+            PlatformColumn platformColumn = column.findPlatformColumn(databaseName);
+            int size = platformColumn != null ? platformColumn.getSize() : column.getSizeAsInt();
             if (size > 10485760) {
                 type = "TEXT";
             }
         }
         return type;
+    }
+
+    @Override
+    public boolean areMappedTypesTheSame(Column sourceColumn, Column targetColumn) {
+        if (super.areMappedTypesTheSame(sourceColumn, targetColumn)) {
+            return true;
+        }
+        PlatformColumn sourcePlatformColumn = sourceColumn.findPlatformColumn(databaseName);
+        PlatformColumn targetPlatformColumn = targetColumn.findPlatformColumn(databaseName);
+        if (sourcePlatformColumn != null && targetPlatformColumn != null
+                && sourcePlatformColumn.getType() != null && targetPlatformColumn.getType() != null) {
+            return sourcePlatformColumn.getType().equalsIgnoreCase(targetPlatformColumn.getType());
+        }
+        return false;
     }
 
     @Override
