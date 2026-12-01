@@ -23,8 +23,10 @@ jobs:
       - name: Validate Title
         id: title-pattern-check
         shell: bash
+        env:
+          TITLE_MATCH: ${{ steps.title-pattern.outputs.match }}
         run: |
-          if [[ "${{ steps.title-pattern.outputs.match }}" == "" ]]; then
+          if [[ "$TITLE_MATCH" == "" ]]; then
             exit 1
           fi
 
