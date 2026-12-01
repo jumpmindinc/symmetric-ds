@@ -404,6 +404,18 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return false;
     }
 
+<<<<<<< HEAD
+=======
+    protected void resetCachedRelationModels() {
+        platform.resetCachedRelationModel();
+        IDatabasePlatform targetPlatform = symmetricDialect.getTargetPlatform();
+        if (targetPlatform != null && targetPlatform != platform) {
+            targetPlatform.resetCachedRelationModel();
+        }
+    }
+
+    @Override
+>>>>>>> f8fb9e8086 (SYM-7193: Clear the application table cache when Sync Triggers runs (#1387))
     public TriggerHistory findTriggerHistory(String catalogName, String schemaName, String tableName) {
         List<TriggerHistory> list = findTriggerHistories(catalogName, schemaName, tableName);
         return list.size() > 0 ? list.get(0) : null;
@@ -1658,8 +1670,12 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
                         long ts = System.currentTimeMillis();
                         fixMultipleActiveTriggerHistories(context);
                         context.incrementFixMultipleActiveTriggerHistoriesTime(System.currentTimeMillis() - ts);
+<<<<<<< HEAD
                         // make sure all tables are freshly read in
                         platform.resetCachedTableModel();
+=======
+                        resetCachedRelationModels();
+>>>>>>> f8fb9e8086 (SYM-7193: Clear the application table cache when Sync Triggers runs (#1387))
                         clearCache();
                         // make sure channels are read from the database
                         configurationService.clearCache();
