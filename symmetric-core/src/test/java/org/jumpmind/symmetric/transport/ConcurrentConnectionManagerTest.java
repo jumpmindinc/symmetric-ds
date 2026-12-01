@@ -92,8 +92,9 @@ class ConcurrentConnectionManagerTest {
 
     private static IEngineMetricsService metricsServiceWith(IUpDownCounter counter) {
         IEngineMetricsService metricsService = mock(IEngineMetricsService.class);
+        ISymDoubleGauge gauge = mock(ISymDoubleGauge.class);
         when(metricsService.getUpDownCounter(anyString())).thenReturn(counter);
-        when(metricsService.getDoubleGauge(anyString())).thenReturn(mock(ISymDoubleGauge.class));
+        when(metricsService.getDoubleGauge(anyString())).thenReturn(gauge);
         return metricsService;
     }
 
