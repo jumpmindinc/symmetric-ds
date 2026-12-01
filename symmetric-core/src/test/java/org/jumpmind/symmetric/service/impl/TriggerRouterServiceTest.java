@@ -608,21 +608,21 @@ class TriggerRouterServiceTest {
     }
 
     @Test
-    void testResetCachedRelationModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
+    void testResetCachedTableModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
         TriggerRouterService service = buildService();
         IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
         when(symmetricDialect.getTargetPlatform()).thenReturn(targetPlatform);
-        service.resetCachedRelationModels();
-        verify(platform).resetCachedRelationModel();
-        verify(targetPlatform).resetCachedRelationModel();
+        service.resetCachedTableModels();
+        verify(platform).resetCachedTableModel();
+        verify(targetPlatform).resetCachedTableModel();
     }
 
     @Test
-    void testResetCachedRelationModels_resetsSharedPlatformOnce() {
+    void testResetCachedTableModels_resetsSharedPlatformOnce() {
         TriggerRouterService service = buildService();
         when(symmetricDialect.getTargetPlatform()).thenReturn(platform);
-        service.resetCachedRelationModels();
-        verify(platform, times(1)).resetCachedRelationModel();
+        service.resetCachedTableModels();
+        verify(platform, times(1)).resetCachedTableModel();
     }
 
     @Test
