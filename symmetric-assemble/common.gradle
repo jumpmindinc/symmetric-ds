@@ -23,6 +23,8 @@ dependencies {
     sshAntTask 'org.apache.ant:ant-jsch:1.10.15'
 }
 
+apply from: new File(buildscript.sourceFile.parentFile, 'dependency-locking.gradle')
+
 allprojects {
 
     apply plugin: 'eclipse'

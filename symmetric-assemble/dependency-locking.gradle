@@ -1,0 +1,37 @@
+// Gradle lockfiles record the resolved dependency versions for the Aikido dependency scan (SYM-8402).
+// Builds ignore them: locking is active only when the lock task runs with -PlockDependencies.
+// Regenerate with: ./gradlew resolveAndLockAll --write-locks -PlockDependencies
+
+def isLockingEnabled = project.hasProperty('lockDependencies')
+
+// Without locking active, --write-locks deletes the existing lockfiles.
+if (gradle.startParameter.writeDependencyLocks && !isLockingEnabled) {
+    throw new GradleException('--write-locks requires -PlockDependencies. Run: ./gradlew resolveAndLockAll --write-locks -PlockDependencies')
+}
+
+def LOCKED_CONFIGURATION_NAMES = ['runtimeClasspath', 'provided']
+
+// The pro build also includes the symmetric-ds and log-miner modules; each repository locks only its own modules.
+def repositoryPath = rootProject.projectDir.parentFile.canonicalPath + File.separator
+
+subprojects { subproject ->
+    def isInThisRepository = subproject.projectDir.canonicalPath.startsWith(repositoryPath)
+    if (isLockingEnabled && isInThisRepository) {
+        def lockedConfigurations = configurations.matching { it.name in LOCKED_CONFIGURATION_NAMES }
+        lockedConfigurations.configureEach {
+            resolutionStrategy.activateDependencyLocking()
+        }
+        tasks.register('resolveAndLockAll') {
+            description = 'Resolves the locked configurations so --write-locks records them in gradle.lockfile.'
+            notCompatibleWithConfigurationCache('Resolves configurations at execution time')
+            doFirst {
+                if (!gradle.startParameter.writeDependencyLocks) {
+                    throw new GradleException("$path must be run with --write-locks -PlockDependencies")
+                }
+            }
+            doLast {
+                lockedConfigurations.each { it.resolve() }
+            }
+        }
+    }
+}

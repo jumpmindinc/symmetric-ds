@@ -1,0 +1,173 @@
+name: Update Gradle Lockfiles
+
+# Regenerates gradle.lockfile for PRs that change Gradle build files and commits the result to the PR branch (SYM-8402).
+# generate-lockfiles runs the PR's build code, so it holds read access only.
+# commit-lockfiles holds the write token, so it never runs PR code.
+
+on:
+  workflow_call:
+
+env:
+  GITHUB_BOT_EMAIL: 'jumpmind-commerce-bot[bot]@users.noreply.github.com'
+  GITHUB_BOT_NAME: 'jumpmind-commerce-bot[bot]'
+  LOCKFILES_ARCHIVE: gradle-lockfiles.tar
+
+jobs:
+  generate-lockfiles:
+    name: Generate Gradle lockfiles
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: runs-on=${{ github.run_id }}/runner=2cpu-linux-x64
+    permissions:
+      contents: read
+    concurrency:
+      group: generate-lockfiles-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    outputs:
+      is-gradle-change: ${{ steps.changes.outputs.is-gradle-change }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect Gradle changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --name-only "$BASE_SHA...$HEAD_SHA" \
+              | grep -qE '\.gradle$|(^|/)gradle\.properties$|(^|/)gradle-wrapper\.properties$|(^|/)gradle\.lockfile$'; then
+            echo "is-gradle-change=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is-gradle-change=false" >> "$GITHUB_OUTPUT"
+            echo "No Gradle build files changed; lockfiles stay as they are."
+          fi
+
+      - name: Setup JDK
+        if: steps.changes.outputs.is-gradle-change == 'true'
+        uses: actions/setup-java@v5.2.0
+        with:
+          java-version: 21
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Setup Gradle
+        if: steps.changes.outputs.is-gradle-change == 'true'
+        uses: gradle/actions/setup-gradle@v6.0.1
+
+      - name: Regenerate lockfiles
+        if: steps.changes.outputs.is-gradle-change == 'true'
+        run: ./gradlew resolveAndLockAll --write-locks -PlockDependencies
+        working-directory: symmetric-assemble
+
+      - name: Archive lockfiles
+        if: steps.changes.outputs.is-gradle-change == 'true'
+        run: |
+          mapfile -t lockfiles < <(git ls-files --cached --others --exclude-standard -- ':(glob)**/gradle.lockfile' | sort -u)
+          if [ "${#lockfiles[@]}" -eq 0 ]; then
+            echo "::error::No gradle.lockfile was generated."
+            exit 1
+          fi
+          for lockfile in "${lockfiles[@]}"; do
+            if [ ! -s "$lockfile" ]; then
+              echo "::error file=$lockfile::Lockfile is missing or empty after regeneration."
+              exit 1
+            fi
+          done
+          tar -cf "$RUNNER_TEMP/$LOCKFILES_ARCHIVE" -- "${lockfiles[@]}"
+
+      - name: Upload lockfiles
+        if: steps.changes.outputs.is-gradle-change == 'true'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: gradle-lockfiles
+          path: ${{ runner.temp }}/${{ env.LOCKFILES_ARCHIVE }}
+          retention-days: 1
+
+  commit-lockfiles:
+    name: Commit Gradle lockfiles
+    needs: generate-lockfiles
+    if: needs.generate-lockfiles.outputs.is-gradle-change == 'true'
+    runs-on: runs-on=${{ github.run_id }}/runner=2cpu-linux-x64
+    permissions:
+      contents: read
+    concurrency:
+      group: commit-lockfiles-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Create App Token
+        uses: actions/create-github-app-token@v3.0.0
+        id: app-token
+        with:
+          app-id: ${{ vars.JM_GITHUB_APP_COMMERCE_BOT_ID }}
+          private-key: ${{ secrets.JM_GITHUB_APP_COMMERCE_PK }}
+          permission-contents: write
+
+      - uses: actions/checkout@v6.0.2
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Download lockfiles
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: gradle-lockfiles
+          path: ${{ runner.temp }}/gradle-lockfiles
+
+      - name: Apply lockfiles
+        run: |
+          archive="$RUNNER_TEMP/gradle-lockfiles/$LOCKFILES_ARCHIVE"
+          extracted="$RUNNER_TEMP/gradle-lockfiles/extracted"
+          mapfile -t lockfiles < <(tar -tf "$archive")
+          for lockfile in "${lockfiles[@]}"; do
+            if ! [[ "$lockfile" =~ ^([A-Za-z0-9_-][A-Za-z0-9._-]*/)*gradle\.lockfile$ ]] || [[ "$lockfile" == *..* ]]; then
+              echo "::error::Unexpected path in the lockfile archive: $lockfile"
+              exit 1
+            fi
+          done
+          mkdir -p "$extracted"
+          tar -xf "$archive" -C "$extracted" --no-same-owner --no-same-permissions
+          for lockfile in "${lockfiles[@]}"; do
+            if [ ! -s "$extracted/$lockfile" ]; then
+              echo "::error file=$lockfile::Lockfile in the archive is empty."
+              exit 1
+            fi
+            mkdir -p "$(dirname "$lockfile")"
+            cp -- "$extracted/$lockfile" "$lockfile"
+          done
+          while IFS= read -r tracked; do
+            if [ ! -s "$tracked" ]; then
+              echo "::error file=$tracked::Tracked lockfile was not regenerated."
+              exit 1
+            fi
+          done < <(git ls-files -- ':(glob)**/gradle.lockfile')
+          git add -- "${lockfiles[@]}"
+          if git status --porcelain | grep -vE '^[AM]  (.*/)?gradle\.lockfile$'; then
+            echo "::error::Files other than gradle.lockfile changed."
+            exit 1
+          fi
+
+      - name: Commit and push lockfiles
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --cached --quiet; then
+            echo "Lockfiles are up to date."
+            exit 0
+          fi
+          remote_sha=$(git ls-remote origin "refs/heads/$HEAD_REF" | cut -f1)
+          if [ "$remote_sha" != "$HEAD_SHA" ]; then
+            echo "::notice::$HEAD_REF moved since this run started; the run for the newer commit updates the lockfiles."
+            exit 0
+          fi
+          ticket=$(printf '%s' "$PR_TITLE" | grep -oE '^[A-Z]+-[0-9]+' || true)
+          message="Update Gradle lockfiles"
+          if [ -n "$ticket" ]; then
+            message="$ticket: $message"
+          fi
+          git -c user.name="$GITHUB_BOT_NAME" -c user.email="$GITHUB_BOT_EMAIL" commit -m "$message"
+          git push origin "HEAD:refs/heads/$HEAD_REF"
