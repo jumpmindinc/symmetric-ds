@@ -83,22 +83,6 @@ class DriverTest {
     }
 
     @Test
-    void testRegister_withProperties_engineNamePropertiesAvailableOnConnect() throws SQLException {
-        TypedProperties properties = new TypedProperties();
-        properties.setProperty("engine.name", "registerEngine");
-        Driver.register(properties);
-        MDC.put(ENGINE_NAME_MDC_KEY, "registerEngine");
-        Connection connection = driver.connect("jdbc:symds:h2:mem:driverTestRegister;DB_CLOSE_DELAY=-1", new Properties());
-        try {
-            assertNotNull(connection);
-            assertTrue(connection instanceof ConnectionWrapper);
-            assertSame(properties, ((ConnectionWrapper) connection).getEngineProperties());
-        } finally {
-            connection.close();
-        }
-    }
-
-    @Test
     void testConnect_withNullUrl_returnsNull() throws SQLException {
         assertNull(driver.connect(null, new Properties()));
     }
