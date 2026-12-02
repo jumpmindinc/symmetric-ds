@@ -20,11 +20,8 @@
  */
 package org.jumpmind.symmetric.util;
 
-<<<<<<< HEAD
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
-=======
 import static org.jumpmind.db.platform.h2.H2UrlDetector.isH2DbUrl;
->>>>>>> b9ab6b7b47 (SYM-8379: Add H2UrlDetector and SymmetricUtils.isExtractOnlyDbUrl (#1407))
 
 import java.io.IOException;
 import java.io.InputStream;

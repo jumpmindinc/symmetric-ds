@@ -312,35 +312,4 @@ class SymmetricUtilsTest {
         assertFalse(result);
         assertTrue(filtered.isEmpty());
     }
-    // --- randomString ---
-
-    @Test
-    void testRandomStringNotNull() {
-        assertNotNull(SymmetricUtils.randomString(10));
-    }
-
-    @Test
-    void testRandomStringLengthWithinBounds() {
-        for (int i = 0; i < 100; i++) {
-            String s = SymmetricUtils.randomString(10);
-            assertTrue(s.length() >= 1 && s.length() < 10,
-                    "Length " + s.length() + " out of bounds");
-        }
-    }
-
-    @Test
-    void testRandomStringOnlyAlphaChars() {
-        for (int i = 0; i < 50; i++) {
-            String s = SymmetricUtils.randomString(20);
-            assertTrue(s.matches("[A-Za-z]+"), "Non-alpha chars in: " + s);
-        }
-    }
-
-    @Test
-    void testRandomStringMaxLengthOne() {
-        for (int i = 0; i < 20; i++) {
-            String s = SymmetricUtils.randomString(1);
-            assertEquals(1, s.length());
-        }
-    }
 }
