@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Types;
+import java.util.stream.Stream;
 
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.IIndex;
@@ -15,6 +16,9 @@ import org.jumpmind.db.model.Table;
 import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 public class PostgreSqlDdlBuilderTest {
     @Test
@@ -86,6 +90,63 @@ public class PostgreSqlDdlBuilderTest {
         table.addIndex(index);
         String sql = ddlBuilder.createTable(table);
         assertTrue(sql.contains("idx_computed"));
+    }
+
+    @Test
+    void testGetSqlType_unsizedVarcharWithPlatformColumn_keepsVarchar() {
+        PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
+        Column column = new Column("theme", false, Types.VARCHAR, Integer.MAX_VALUE, 0);
+        column.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "varchar", -1, -1, null));
+        assertEquals("varchar", ddlBuilder.getSqlType(column));
+    }
+
+    @Test
+    void testGetSqlType_hugeVarcharWithoutPlatformColumn_fallsBackToText() {
+        PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
+        Column column = new Column("notes", false, Types.VARCHAR, Integer.MAX_VALUE, 0);
+        assertEquals("TEXT", ddlBuilder.getSqlType(column));
+    }
+
+    @Test
+    void testGetSqlType_hugePlatformColumnSize_stillUsesText() {
+        PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
+        Column column = new Column("notes", false, Types.VARCHAR, Integer.MAX_VALUE, 0);
+        column.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "varchar", Integer.MAX_VALUE, -1, null));
+        assertEquals("TEXT", ddlBuilder.getSqlType(column));
+    }
+
+    @ParameterizedTest(name = "[{index}] source={1}({0}) target={3}({2}) => {4}")
+    @MethodSource("areMappedTypesTheSameCases")
+    void testAreMappedTypesTheSame(int sourceTypeCode, String sourcePlatformType,
+            int targetTypeCode, String targetPlatformType, boolean expected) {
+        PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
+        Column sourceColumn = new Column("col", false, sourceTypeCode, 0, 0);
+        if (sourcePlatformType != null) {
+            sourceColumn.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, sourcePlatformType, -1, -1, null));
+        }
+        Column targetColumn = new Column("col", false, targetTypeCode, 0, 0);
+        if (targetPlatformType != null) {
+            targetColumn.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, targetPlatformType, -1, -1, null));
+        }
+        assertEquals(expected, ddlBuilder.areMappedTypesTheSame(sourceColumn, targetColumn));
+    }
+
+    private static Stream<Arguments> areMappedTypesTheSameCases() {
+        return Stream.of(
+                // same generic type code, no platform columns -> true (generic comparison alone matches)
+                Arguments.of(Types.VARCHAR, null, Types.VARCHAR, null, true),
+                // same generic type code even though platform types differ -> still true
+                Arguments.of(Types.VARCHAR, "varchar", Types.VARCHAR, "text", true),
+                // different generic type codes, but same platform type (case-insensitive) -> true
+                Arguments.of(Types.LONGVARCHAR, "varchar", Types.VARCHAR, "VARCHAR", true),
+                // different generic type codes, different platform type -> false
+                Arguments.of(Types.LONGVARCHAR, "varchar", Types.VARCHAR, "uuid", false),
+                // different generic type codes, neither side has a platform column -> false
+                Arguments.of(Types.LONGVARCHAR, null, Types.VARCHAR, null, false),
+                // different generic type codes, only the source has a platform column -> false
+                Arguments.of(Types.LONGVARCHAR, "varchar", Types.VARCHAR, null, false),
+                // different generic type codes, only the target has a platform column -> false
+                Arguments.of(Types.LONGVARCHAR, null, Types.VARCHAR, "varchar", false));
     }
 
     private Table buildTableWithComputedColumn(boolean persisted) {
