@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.jumpmind.db.DbTestUtils;
 import org.jumpmind.db.model.Database;
@@ -81,7 +80,6 @@ class ExtractRequestByLoadDbTest {
     }
 
     private static List<Long> queryRequestIds(String sqlName, Object... args) {
-        return platform.getSqlTemplate().query(sqlMap.getSql(sqlName), args).stream().map(row -> row.getLong("request_id"))
-                .collect(Collectors.toList());
+        return platform.getSqlTemplate().query(sqlMap.getSql(sqlName), args).stream().map(row -> row.getLong("request_id")).toList();
     }
 }
