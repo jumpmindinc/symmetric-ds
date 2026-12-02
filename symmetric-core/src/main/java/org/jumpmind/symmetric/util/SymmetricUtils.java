@@ -20,6 +20,8 @@
  */
 package org.jumpmind.symmetric.util;
 
+import static org.jumpmind.db.platform.h2.H2UrlDetector.isH2DbUrl;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
@@ -250,7 +252,7 @@ final public class SymmetricUtils {
                     : Constants.DEPLOYMENT_SUB_TYPE_LOG_BASED;
         }
         String dbUrl = properties.getProperty("db.url");
-        if (dbUrl != null && dbUrl.startsWith("jdbc:h2:file:") && dbUrl.contains("extract-only")) {
+        if (isH2DbUrl(dbUrl) && isExtractOnlyDbUrl(dbUrl)) {
             return Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY;
         }
         return Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY;
@@ -258,6 +260,10 @@ final public class SymmetricUtils {
 
     private static boolean isEnabled(Properties properties, String name) {
         return Boolean.parseBoolean(properties.getProperty(name, "false"));
+    }
+
+    public static boolean isExtractOnlyDbUrl(String dbUrl) {
+        return dbUrl != null && dbUrl.contains(Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY);
     }
 
     public static Certificate[] getCertificates(String urlString)

@@ -182,6 +182,24 @@ class SymmetricUtilsTest {
     }
 
     @Test
+    void testGetDeploymentSubTypeExtractOnlyAsync() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty("db.url", "jdbc:h2:async:/some/path/extract-only");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
+    void testGetDeploymentSubTypeLoadOnlyForInMemoryExtractOnlyName() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty("db.url", "jdbc:h2:mem:extract-only");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
     void testGetDeploymentSubTypeLogBased() {
         Properties props = new Properties();
         props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
@@ -224,6 +242,24 @@ class SymmetricUtilsTest {
         props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
         props.setProperty("db.url", "jdbc:h2:file:/some/path/extract-only");
         assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST_SOURCE,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
+    void testIsExtractOnlyDbUrl() {
+        assertTrue(SymmetricUtils.isExtractOnlyDbUrl("jdbc:h2:file:/some/path/extract-only"));
+        assertTrue(SymmetricUtils.isExtractOnlyDbUrl("jdbc:h2:async:./extract-only-20261127120000;AUTO_SERVER=TRUE"));
+        assertFalse(SymmetricUtils.isExtractOnlyDbUrl("jdbc:h2:file:/some/path/load-only"));
+        assertFalse(SymmetricUtils.isExtractOnlyDbUrl(""));
+        assertFalse(SymmetricUtils.isExtractOnlyDbUrl(null));
+    }
+
+    @Test
+    void testGetDeploymentSubTypeLoadOnlyForLoadOnlyFileUrl() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty("db.url", "jdbc:h2:file:/some/path/load-only");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY,
                 SymmetricUtils.getDeploymentSubType(props));
     }
     // --- filterTransactions ---
