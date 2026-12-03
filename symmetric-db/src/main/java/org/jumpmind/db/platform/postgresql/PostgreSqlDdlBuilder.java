@@ -666,16 +666,15 @@ public class PostgreSqlDdlBuilder extends AbstractDdlBuilder {
 
     @Override
     public boolean areMappedTypesTheSame(Column sourceColumn, Column targetColumn) {
-        if (super.areMappedTypesTheSame(sourceColumn, targetColumn)) {
-            return true;
-        }
+        return super.areMappedTypesTheSame(sourceColumn, targetColumn) || isSameNativeType(sourceColumn, targetColumn);
+    }
+
+    private boolean isSameNativeType(Column sourceColumn, Column targetColumn) {
         PlatformColumn sourcePlatformColumn = sourceColumn.findPlatformColumn(databaseName);
         PlatformColumn targetPlatformColumn = targetColumn.findPlatformColumn(databaseName);
-        if (sourcePlatformColumn != null && targetPlatformColumn != null
-                && sourcePlatformColumn.getType() != null && targetPlatformColumn.getType() != null) {
-            return sourcePlatformColumn.getType().equalsIgnoreCase(targetPlatformColumn.getType());
-        }
-        return false;
+        return sourcePlatformColumn != null && targetPlatformColumn != null && sourcePlatformColumn.getType() != null
+                && targetPlatformColumn.getType() != null &&
+                sourcePlatformColumn.getType().equalsIgnoreCase(targetPlatformColumn.getType());
     }
 
     @Override
