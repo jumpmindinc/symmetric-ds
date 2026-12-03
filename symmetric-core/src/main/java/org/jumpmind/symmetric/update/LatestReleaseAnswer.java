@@ -38,7 +38,7 @@ import com.google.gson.stream.JsonToken;
  * must be an absolute http or https URI; an unaccepted link is dropped and an unaccepted version drops the whole answer.
  */
 public class LatestReleaseAnswer {
-    private static final Pattern ACCEPTED_VERSION = Pattern.compile("[0-9][0-9A-Za-z.\\-]{0,49}");
+    private static final Pattern ACCEPTED_VERSION = Pattern.compile("\\d[\\dA-Za-z.\\-]{0,49}");
     private static final Set<String> ACCEPTED_LINK_SCHEMES = Set.of("http", "https");
     private final String version;
     private final String link;

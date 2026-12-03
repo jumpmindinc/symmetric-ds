@@ -22,6 +22,7 @@ package org.jumpmind.symmetric.update;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Date;
@@ -69,6 +70,12 @@ class CheckInRequestTest {
     }
 
     @Test
+    void testUsageAcceptsSqlDates() {
+        JsonObject usage = new CheckInUsage().setDate("nodeCreateDate", java.sql.Date.valueOf("2025-06-01")).toJsonObject();
+        assertEquals("2025-06-01", usage.get("nodeCreateDate").getAsString());
+    }
+
+    @Test
     void testUsageListsDistinctClientDatabasesUpToTheMaximum() {
         CheckInUsage usage = new CheckInUsage();
         assertTrue(usage.addClientDatabase("PostgreSQL", "17.2"));
@@ -84,21 +91,40 @@ class CheckInRequestTest {
     }
 
     @Test
-    void testLicenseUsesIsoDates() {
-        CheckInLicense license = CheckInLicense.of("Example Corp", date(2026, 1, 1), date(2026, 12, 31), "Standard", 10, date(2026, 12, 31));
-        JsonObject json = parse(CheckInRequest.of("host-uuid", "0b5e1c52", "pro", "3.19.4", "-05:00").withLicense(license))
-                .getAsJsonObject("license");
-        assertEquals("Example Corp", json.get("holder").getAsString());
-        assertEquals("2026-01-01", json.get("startDate").getAsString());
-        assertEquals("2026-12-31", json.get("endDate").getAsString());
-        assertEquals("Standard", json.get("tier").getAsString());
-        assertEquals(10, json.get("nodes").getAsInt());
-        assertEquals("2026-12-31", json.get("maxBuildDate").getAsString());
+    void testWithSectionAddsTheSectionUnderItsName() {
+        JsonObject license = new JsonObject();
+        license.addProperty("holder", "Example Corp");
+        JsonObject json = parse(CheckInRequest.of("host-uuid", "0b5e1c52", "pro", "3.19.4", "-05:00").withSection(newSection("license", license)));
+        assertEquals("Example Corp", json.getAsJsonObject("license").get("holder").getAsString());
     }
 
     @Test
-    void testWithoutLicenseLeavesItOut() {
-        assertFalse(parse(CheckInRequest.of("host-uuid", "0b5e1c52", "community", "3.19.4", "-05:00").withLicense(null)).has("license"));
+    void testWithSectionRejectsACoreMemberName() {
+        CheckInRequest request = CheckInRequest.of("host-uuid", "0b5e1c52", "pro", "3.19.4", "-05:00");
+        ICheckInSection section = newSection("version", new JsonObject());
+        assertThrows(IllegalArgumentException.class, () -> request.withSection(section));
+        assertEquals("3.19.4", parse(request).get("version").getAsString());
+    }
+
+    @Test
+    void testWithSectionRejectsASecondSectionWithTheSameName() {
+        CheckInRequest request = CheckInRequest.of("host-uuid", "0b5e1c52", "pro", "3.19.4", "-05:00").withSection(newSection("license", new JsonObject()));
+        ICheckInSection duplicate = newSection("license", new JsonObject());
+        assertThrows(IllegalArgumentException.class, () -> request.withSection(duplicate));
+    }
+
+    private static ICheckInSection newSection(String name, JsonObject body) {
+        return new ICheckInSection() {
+            @Override
+            public String getName() {
+                return name;
+            }
+
+            @Override
+            public JsonObject toJsonObject() {
+                return body;
+            }
+        };
     }
 
     private static JsonObject parse(CheckInRequest request) {

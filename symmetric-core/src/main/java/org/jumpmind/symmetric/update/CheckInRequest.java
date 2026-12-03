@@ -20,15 +20,19 @@
  */
 package org.jumpmind.symmetric.update;
 
+import java.util.Set;
+
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
 /**
- * The v1 getlatest check-in body (Jupiter's GetlatestRequest): payloadVersion, instanceId, edition, version, timeZone, plus the optional usage and license
- * blocks. The legacy guid travels as an extra field, which Jupiter keeps in its raw payload.
+ * The v1 getlatest check-in body (Jupiter's GetlatestRequest): payloadVersion, instanceId, edition, version, timeZone, plus the optional usage block and extra
+ * sections. The legacy guid travels as an extra field, which Jupiter keeps in its raw payload.
  */
 public class CheckInRequest {
     public static final int PAYLOAD_VERSION = 1;
+    private static final Set<String> RESERVED_NAMES = Set.of("payloadVersion", "instanceId", "guid", "edition", "version", "timeZone", "usage",
+            "requestSecret");
     private static final Gson GSON = new Gson();
     private final JsonObject body = new JsonObject();
 
@@ -50,10 +54,12 @@ public class CheckInRequest {
         return this;
     }
 
-    public CheckInRequest withLicense(CheckInLicense license) {
-        if (license != null) {
-            body.add("license", license.toJsonObject());
+    public CheckInRequest withSection(ICheckInSection section) {
+        String name = section.getName();
+        if (RESERVED_NAMES.contains(name) || body.has(name)) {
+            throw new IllegalArgumentException("The check-in already has a member named " + name);
         }
+        body.add(name, section.toJsonObject());
         return this;
     }
 

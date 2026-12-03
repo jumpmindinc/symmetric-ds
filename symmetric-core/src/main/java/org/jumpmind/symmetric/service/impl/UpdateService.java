@@ -25,6 +25,7 @@ import java.lang.management.OperatingSystemMXBean;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -44,9 +45,9 @@ import org.jumpmind.symmetric.model.Router;
 import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.service.IContextService;
 import org.jumpmind.symmetric.service.IUpdateService;
-import org.jumpmind.symmetric.update.CheckInLicense;
 import org.jumpmind.symmetric.update.CheckInRequest;
 import org.jumpmind.symmetric.update.CheckInUsage;
+import org.jumpmind.symmetric.update.ICheckInSection;
 import org.jumpmind.symmetric.update.LatestReleaseAnswer;
 import org.jumpmind.symmetric.update.UpdateCheckClient;
 import org.jumpmind.util.AppUtils;
@@ -131,7 +132,8 @@ public class UpdateService extends AbstractService implements IUpdateService {
             addUsage(usage);
             checkIn.withUsage(usage);
         }
-        return checkIn.withLicense(getLicense());
+        getCheckInSections().forEach(checkIn::withSection);
+        return checkIn;
     }
 
     protected String getInstanceId() {
@@ -156,8 +158,8 @@ public class UpdateService extends AbstractService implements IUpdateService {
         return URI.create(UPDATE_URL_PREFIX + getEdition());
     }
 
-    protected CheckInLicense getLicense() {
-        return null;
+    protected List<ICheckInSection> getCheckInSections() {
+        return Collections.emptyList();
     }
 
     protected synchronized UpdateCheckClient getUpdateCheckClient() {
@@ -263,15 +265,20 @@ public class UpdateService extends AbstractService implements IUpdateService {
     private void addTrafficUsage(CheckInUsage usage) {
         Calendar cal = Calendar.getInstance();
         cal.add(Calendar.DATE, -1);
-        Map<String, Object> outMap = sqlTemplateDirty.queryForMap(getSql("countOutgoing"), cal.getTime());
-        Map<String, Object> inMap = sqlTemplateDirty.queryForMap(getSql("countIncoming"), cal.getTime());
+        Map<String, Object> outMap = queryTrafficCounts("countOutgoing", cal.getTime());
+        Map<String, Object> inMap = queryTrafficCounts("countIncoming", cal.getTime());
         usage.set("outBatches", toLong(outMap.get("batch_count"))).set("outBytes", toLong(outMap.get("byte_count")))
                 .set("outRows", toLong(outMap.get("rows_count"))).set("inBatches", toLong(inMap.get("batch_count")))
                 .set("inBytes", toLong(inMap.get("byte_count"))).set("inRows", toLong(inMap.get("rows_count")));
     }
 
+    private Map<String, Object> queryTrafficCounts(String sqlKey, Date since) {
+        Map<String, Object> counts = sqlTemplateDirty.queryForMap(getSql(sqlKey), since);
+        return counts != null ? counts : Collections.emptyMap();
+    }
+
     private static long toLong(Object value) {
-        return value instanceof Number ? ((Number) value).longValue() : 0L;
+        return value instanceof Number number ? number.longValue() : 0L;
     }
 
     public boolean isNewVersionAvailable() {

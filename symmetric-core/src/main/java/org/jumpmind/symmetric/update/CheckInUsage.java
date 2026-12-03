@@ -20,7 +20,8 @@
  */
 package org.jumpmind.symmetric.update;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
@@ -33,7 +34,6 @@ import com.google.gson.JsonObject;
  */
 public class CheckInUsage {
     public static final int MAX_CLIENT_DATABASES = 10;
-    private static final String ISO_DATE_FORMAT = "yyyy-MM-dd";
     private final JsonObject usage = new JsonObject();
     private final JsonArray clientDatabases = new JsonArray();
     private final Set<String> clientDatabaseKeys = new HashSet<String>();
@@ -50,7 +50,7 @@ public class CheckInUsage {
 
     public CheckInUsage setDate(String name, Date value) {
         if (value != null) {
-            usage.addProperty(name, new SimpleDateFormat(ISO_DATE_FORMAT).format(value));
+            usage.addProperty(name, Instant.ofEpochMilli(value.getTime()).atZone(ZoneId.systemDefault()).toLocalDate().toString());
         }
         return this;
     }

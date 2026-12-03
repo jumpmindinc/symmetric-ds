@@ -40,6 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.jumpmind.db.sql.ISqlTemplate;
@@ -49,6 +50,7 @@ import org.jumpmind.symmetric.common.ContextConstants;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.service.IParameterService;
+import org.jumpmind.symmetric.update.ICheckInSection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -137,7 +139,7 @@ class UpdateServiceTest {
         outgoing.put("byte_count", 2048);
         Map<String, Object> incoming = new HashMap<>();
         incoming.put("batch_count", 22L);
-        when(sqlTemplateDirty.queryForMap(anyString(), any(Object[].class))).thenReturn(outgoing, incoming);
+        when(sqlTemplateDirty.queryForMap(anyString(), any(Object[].class))).thenReturn(outgoing).thenReturn(incoming);
         updateService.sendUsage = true;
         JsonObject usage = updateService.buildCheckIn().toJsonObject().getAsJsonObject("usage");
         assertEquals("server", usage.get("nodeId").getAsString());
@@ -162,6 +164,43 @@ class UpdateServiceTest {
         assertEquals(2, clientDatabases.size());
         assertEquals("SQLite", clientDatabases.get(1).getAsJsonObject().get("type").getAsString());
         assertEquals(1, usage.get("mobileNodes").getAsInt());
+    }
+
+    @Test
+    void testBuildCheckInCountsZeroTrafficWhenTheCountQueryReturnsNoRow() {
+        when(sqlTemplateDirty.queryForMap(anyString(), any(Object[].class))).thenReturn(null);
+        updateService.sendUsage = true;
+        JsonObject usage = updateService.buildCheckIn().toJsonObject().getAsJsonObject("usage");
+        assertEquals(0L, usage.get("outBatches").getAsLong());
+        assertEquals(0L, usage.get("inRows").getAsLong());
+    }
+
+    @Test
+    void testBuildCheckInAddsTheSectionsOfASubclass() {
+        JsonObject extra = new JsonObject();
+        extra.addProperty("holder", "Example Corp");
+        UpdateService proLikeService = new UpdateService(engine) {
+            @Override
+            protected List<ICheckInSection> getCheckInSections() {
+                return List.of(newSection("license", extra));
+            }
+        };
+        JsonObject checkIn = proLikeService.buildCheckIn().toJsonObject();
+        assertEquals("Example Corp", checkIn.getAsJsonObject("license").get("holder").getAsString());
+    }
+
+    private static ICheckInSection newSection(String name, JsonObject body) {
+        return new ICheckInSection() {
+            @Override
+            public String getName() {
+                return name;
+            }
+
+            @Override
+            public JsonObject toJsonObject() {
+                return body;
+            }
+        };
     }
 
     @Test
