@@ -30,27 +30,27 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 /**
- * The installation facts a v1 check-in carries when send.usage.stats is on, sent as Jupiter's "usage" member with camelCase field names. Values left unset are
- * omitted from the JSON.
+ * The installation environment a v1 check-in carries when send.usage.stats is on, sent as Jupiter's "usage" member with camelCase field names. Values left
+ * unset are omitted from the JSON.
  */
-public class CheckInHeartbeat implements ICheckInSection {
+public class CheckInEnvSection implements ICheckInSection {
     public static final String SECTION_NAME = "usage";
     public static final int MAX_CLIENT_DATABASES = 10;
     private final JsonObject facts = new JsonObject();
     private final JsonArray clientDatabases = new JsonArray();
     private final Set<String> clientDatabaseKeys = new HashSet<String>();
 
-    public CheckInHeartbeat set(String name, String value) {
+    public CheckInEnvSection set(String name, String value) {
         facts.addProperty(name, value);
         return this;
     }
 
-    public CheckInHeartbeat set(String name, Number value) {
+    public CheckInEnvSection set(String name, Number value) {
         facts.addProperty(name, value);
         return this;
     }
 
-    public CheckInHeartbeat setDate(String name, Date value) {
+    public CheckInEnvSection setDate(String name, Date value) {
         if (value != null) {
             facts.addProperty(name, Instant.ofEpochMilli(value.getTime()).atZone(ZoneId.systemDefault()).toLocalDate().toString());
         }

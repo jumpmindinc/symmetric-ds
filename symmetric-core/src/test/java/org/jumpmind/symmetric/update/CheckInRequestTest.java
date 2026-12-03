@@ -45,9 +45,9 @@ class CheckInRequestTest {
     }
 
     @Test
-    void testToJsonOmitsUnsetValuesAndCarriesTheHeartbeatAsUsage() {
+    void testToJsonOmitsUnsetValuesAndCarriesTheEnvSectionAsUsage() {
         JsonObject json = parse(CheckInRequest.of("host-uuid", "0b5e1c52", "community", "3.19.4", null)
-                .withSection(new CheckInHeartbeat().set("nodeId", (String) null).set("nodes", 5)));
+                .withSection(new CheckInEnvSection().set("nodeId", (String) null).set("nodes", 5)));
         assertFalse(json.has("timeZone"));
         JsonObject usage = json.getAsJsonObject("usage");
         assertFalse(usage.has("nodeId"));

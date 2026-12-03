@@ -32,15 +32,15 @@ import org.junit.jupiter.api.Test;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
-class CheckInHeartbeatTest {
+class CheckInEnvSectionTest {
     @Test
     void testIsSentAsJupitersUsageMember() {
-        assertEquals("usage", new CheckInHeartbeat().getName());
+        assertEquals("usage", new CheckInEnvSection().getName());
     }
 
     @Test
     void testWritesDatesAsIsoAndNumbersAsNumbers() {
-        JsonObject facts = new CheckInHeartbeat().setDate("nodeCreateDate", date(2025, 6, 1)).set("jvmMemory", 2147483648L)
+        JsonObject facts = new CheckInEnvSection().setDate("nodeCreateDate", date(2025, 6, 1)).set("jvmMemory", 2147483648L)
                 .setDate("missingDate", null).toJsonObject();
         assertEquals("2025-06-01", facts.get("nodeCreateDate").getAsString());
         assertTrue(facts.get("jvmMemory").getAsJsonPrimitive().isNumber());
@@ -49,26 +49,26 @@ class CheckInHeartbeatTest {
 
     @Test
     void testAcceptsSqlDates() {
-        JsonObject facts = new CheckInHeartbeat().setDate("nodeCreateDate", java.sql.Date.valueOf("2025-06-01")).toJsonObject();
+        JsonObject facts = new CheckInEnvSection().setDate("nodeCreateDate", java.sql.Date.valueOf("2025-06-01")).toJsonObject();
         assertEquals("2025-06-01", facts.get("nodeCreateDate").getAsString());
     }
 
     @Test
     void testListsNoClientDatabasesByDefault() {
-        assertEquals(0, new CheckInHeartbeat().toJsonObject().getAsJsonArray("clientDatabases").size());
+        assertEquals(0, new CheckInEnvSection().toJsonObject().getAsJsonArray("clientDatabases").size());
     }
 
     @Test
     void testListsDistinctClientDatabasesUpToTheMaximum() {
-        CheckInHeartbeat heartbeat = new CheckInHeartbeat();
-        assertTrue(heartbeat.addClientDatabase("PostgreSQL", "17.2"));
-        assertFalse(heartbeat.addClientDatabase("PostgreSQL", "17.2"));
-        for (int index = 1; index < CheckInHeartbeat.MAX_CLIENT_DATABASES; index++) {
-            assertTrue(heartbeat.addClientDatabase("SQLite", "3." + index));
+        CheckInEnvSection envSection = new CheckInEnvSection();
+        assertTrue(envSection.addClientDatabase("PostgreSQL", "17.2"));
+        assertFalse(envSection.addClientDatabase("PostgreSQL", "17.2"));
+        for (int index = 1; index < CheckInEnvSection.MAX_CLIENT_DATABASES; index++) {
+            assertTrue(envSection.addClientDatabase("SQLite", "3." + index));
         }
-        assertFalse(heartbeat.addClientDatabase("Oracle", "19"));
-        JsonArray clientDatabases = heartbeat.toJsonObject().getAsJsonArray("clientDatabases");
-        assertEquals(CheckInHeartbeat.MAX_CLIENT_DATABASES, clientDatabases.size());
+        assertFalse(envSection.addClientDatabase("Oracle", "19"));
+        JsonArray clientDatabases = envSection.toJsonObject().getAsJsonArray("clientDatabases");
+        assertEquals(CheckInEnvSection.MAX_CLIENT_DATABASES, clientDatabases.size());
         assertEquals("PostgreSQL", clientDatabases.get(0).getAsJsonObject().get("type").getAsString());
         assertEquals("17.2", clientDatabases.get(0).getAsJsonObject().get("version").getAsString());
     }

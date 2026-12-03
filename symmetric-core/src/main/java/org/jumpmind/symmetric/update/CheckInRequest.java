@@ -27,7 +27,7 @@ import com.google.gson.JsonObject;
 
 /**
  * The v1 getlatest check-in body (Jupiter's GetlatestRequest): payloadVersion, instanceId, edition, version, timeZone, plus optional sections such as the
- * heartbeat and the PRO license. The legacy guid travels as an extra field, which Jupiter keeps in its raw payload.
+ * environment section and the PRO license. The legacy guid travels as an extra field, which Jupiter keeps in its raw payload.
  */
 public class CheckInRequest {
     public static final int PAYLOAD_VERSION = 1;
