@@ -780,7 +780,8 @@ public class PurgeService extends AbstractService implements IPurgeService {
             if ((identifier == MinMaxDeleteSql.DATA_EVENT_RANGE || identifier == MinMaxDeleteSql.OUTGOING_BATCH_RANGE)
                     && emptyChunkLimit > 0 && consecutiveEmptyChunks >= emptyChunkLimit) {
                 Long nextId = sqlTemplateDirty.queryForObject(identifier == MinMaxDeleteSql.DATA_EVENT_RANGE
-                        ? getSql("minDataEventBatchIdAfterSql") : getSql("minOutgoingBatchIdAfterSql"), Long.class, maxId);
+                        ? getSql("minDataEventBatchIdAfterSql")
+                        : getSql("minOutgoingBatchIdAfterSql"), Long.class, maxId);
                 consecutiveEmptyChunks = 0;
                 if (nextId == null || nextId > purgeUpToId) {
                     log.info("Ending purge of {} early at {} after finding empty space through {}. Total rows purged={}",
