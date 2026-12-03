@@ -30,27 +30,29 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 /**
- * The usage block of a v1 check-in, with Jupiter's camelCase field names. Values left unset are omitted from the JSON.
+ * The installation facts a v1 check-in carries when send.usage.stats is on, sent as Jupiter's "usage" member with camelCase field names. Values left unset are
+ * omitted from the JSON.
  */
-public class CheckInUsage {
+public class CheckInHeartbeat implements ICheckInSection {
+    public static final String SECTION_NAME = "usage";
     public static final int MAX_CLIENT_DATABASES = 10;
-    private final JsonObject usage = new JsonObject();
+    private final JsonObject facts = new JsonObject();
     private final JsonArray clientDatabases = new JsonArray();
     private final Set<String> clientDatabaseKeys = new HashSet<String>();
 
-    public CheckInUsage set(String name, String value) {
-        usage.addProperty(name, value);
+    public CheckInHeartbeat set(String name, String value) {
+        facts.addProperty(name, value);
         return this;
     }
 
-    public CheckInUsage set(String name, Number value) {
-        usage.addProperty(name, value);
+    public CheckInHeartbeat set(String name, Number value) {
+        facts.addProperty(name, value);
         return this;
     }
 
-    public CheckInUsage setDate(String name, Date value) {
+    public CheckInHeartbeat setDate(String name, Date value) {
         if (value != null) {
-            usage.addProperty(name, Instant.ofEpochMilli(value.getTime()).atZone(ZoneId.systemDefault()).toLocalDate().toString());
+            facts.addProperty(name, Instant.ofEpochMilli(value.getTime()).atZone(ZoneId.systemDefault()).toLocalDate().toString());
         }
         return this;
     }
@@ -66,8 +68,14 @@ public class CheckInUsage {
         return true;
     }
 
+    @Override
+    public String getName() {
+        return SECTION_NAME;
+    }
+
+    @Override
     public JsonObject toJsonObject() {
-        JsonObject copy = usage.deepCopy();
+        JsonObject copy = facts.deepCopy();
         copy.add("clientDatabases", clientDatabases.deepCopy());
         return copy;
     }

@@ -38,6 +38,7 @@ import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +51,7 @@ import org.jumpmind.symmetric.common.ContextConstants;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.service.IParameterService;
+import org.jumpmind.symmetric.update.CheckInAnswerLatestRelease;
 import org.jumpmind.symmetric.update.ICheckInSection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +64,7 @@ import com.sun.net.httpserver.HttpServer;
 
 class UpdateServiceTest {
     private static final Duration SHORT_TIMEOUT = Duration.ofMillis(300);
+    private static final Duration RESPONSIVE_SERVER_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration HANG_GUARD = Duration.ofSeconds(3);
     private static final String UPDATE_PATH = "/api/public/v1/getlatest/symmetricds/community";
     private static final String INSTANCE_ID = "testhost-0b5e1c52-6f0e-4bd4-a1f6-3f3c1d7e9a10";
@@ -71,6 +74,7 @@ class UpdateServiceTest {
     private HttpServer httpServer;
     private URI updateUri;
     private String receivedBody;
+    private Duration requestTimeout = RESPONSIVE_SERVER_TIMEOUT;
 
     @BeforeEach
     void setUp() {
@@ -91,7 +95,7 @@ class UpdateServiceTest {
         updateService = new UpdateService(engine) {
             @Override
             protected Duration getRequestTimeout() {
-                return SHORT_TIMEOUT;
+                return requestTimeout;
             }
 
             @Override
@@ -215,7 +219,30 @@ class UpdateServiceTest {
     }
 
     @Test
+    void testCheckForUpdatesHandsAnswerSectionsToASubclass() throws IOException {
+        startServer("{\"version\":\"99.0.0\",\"notice\":{\"level\":\"info\"}}");
+        List<JsonObject> notices = new ArrayList<>();
+        UpdateService proLikeService = new UpdateService(engine) {
+            @Override
+            protected URI getUpdateUri() {
+                return updateUri;
+            }
+
+            @Override
+            protected void acceptAnswer(CheckInAnswerLatestRelease answer) {
+                super.acceptAnswer(answer);
+                answer.getSection("notice").ifPresent(notices::add);
+            }
+        };
+        proLikeService.checkForUpdates();
+        assertEquals("99.0.0", proLikeService.getLatestVersion());
+        assertEquals(1, notices.size());
+        assertEquals("info", notices.get(0).get("level").getAsString());
+    }
+
+    @Test
     void testCheckForUpdatesReturnsAfterTimeout() throws IOException {
+        requestTimeout = SHORT_TIMEOUT;
         try (ServerSocket silentServer = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             updateUri = URI.create("http://127.0.0.1:" + silentServer.getLocalPort() + UPDATE_PATH);
             assertTimeoutPreemptively(HANG_GUARD, () -> updateService.checkForUpdates());

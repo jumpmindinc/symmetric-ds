@@ -55,7 +55,7 @@ public class UpdateCheckClient {
         this.requestTimeout = requestTimeout;
     }
 
-    public Optional<LatestReleaseAnswer> postCheckIn(URI uri, CheckInRequest checkIn) throws IOException, InterruptedException {
+    public Optional<CheckInAnswerLatestRelease> postCheckIn(URI uri, CheckInRequest checkIn) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(requestTimeout).header("Content-Type", "application/json; charset=UTF-8")
                 .header("Accept", "application/json").POST(HttpRequest.BodyPublishers.ofString(checkIn.toJson(), StandardCharsets.UTF_8)).build();
         HttpResponse<byte[]> response = send(request);
@@ -63,7 +63,7 @@ public class UpdateCheckClient {
             log.debug("Check for updates at {} returned HTTP response code {}", uri, response.statusCode());
             return Optional.empty();
         }
-        return LatestReleaseAnswer.parse(response.body());
+        return CheckInAnswerLatestRelease.parse(response.body());
     }
 
     private HttpResponse<byte[]> send(HttpRequest request) throws IOException, InterruptedException {

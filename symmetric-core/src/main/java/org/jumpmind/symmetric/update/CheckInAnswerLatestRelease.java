@@ -25,41 +25,55 @@ import java.io.StringReader;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 
 /**
  * The getlatest answer: the latest version and its download link. The server's values end up in the console, so a version must look like a version and a link
- * must be an absolute http or https URI; an unaccepted link is dropped and an unaccepted version drops the whole answer.
+ * must be an absolute http or https URI; an unaccepted link is dropped and an unaccepted version drops the whole answer. Every other top-level JSON object is
+ * kept as a named section, which an edition reads in UpdateService.acceptAnswer and validates itself.
  */
-public class LatestReleaseAnswer {
+public class CheckInAnswerLatestRelease {
     private static final Pattern ACCEPTED_VERSION = Pattern.compile("\\d[\\dA-Za-z.\\-]{0,49}");
+    private static final String FIELD_VERSION = "version";
+    private static final String FIELD_LINK = "link";
+    private static final Set<String> FIELD_NAMES = Set.of(FIELD_VERSION, FIELD_LINK);
     private static final Set<String> ACCEPTED_LINK_SCHEMES = Set.of("http", "https");
     private final String version;
     private final String link;
+    private final Map<String, JsonObject> sections;
 
-    private LatestReleaseAnswer(String version, String link) {
+    private CheckInAnswerLatestRelease(String version, String link, Map<String, JsonObject> sections) {
         this.version = version;
         this.link = link;
+        this.sections = Collections.unmodifiableMap(sections);
     }
 
-    public static Optional<LatestReleaseAnswer> parse(byte[] body) throws IOException {
+    public static Optional<CheckInAnswerLatestRelease> parse(byte[] body) throws IOException {
         String version = null;
         String link = null;
+        Map<String, JsonObject> sections = new LinkedHashMap<>();
         try (JsonReader reader = new JsonReader(new StringReader(new String(body, StandardCharsets.UTF_8)))) {
             reader.beginObject();
             while (reader.hasNext()) {
                 String fieldName = reader.nextName();
-                if (reader.peek() != JsonToken.STRING) {
+                if (reader.peek() == JsonToken.BEGIN_OBJECT && !FIELD_NAMES.contains(fieldName)) {
+                    sections.put(fieldName, JsonParser.parseReader(reader).getAsJsonObject());
+                } else if (reader.peek() != JsonToken.STRING) {
                     reader.skipValue();
-                } else if ("version".equals(fieldName)) {
+                } else if (FIELD_VERSION.equals(fieldName)) {
                     version = reader.nextString();
-                } else if ("link".equals(fieldName)) {
+                } else if (FIELD_LINK.equals(fieldName)) {
                     link = reader.nextString();
                 } else {
                     reader.skipValue();
@@ -70,7 +84,7 @@ public class LatestReleaseAnswer {
         if (!isAcceptedVersion(version)) {
             return Optional.empty();
         }
-        return Optional.of(new LatestReleaseAnswer(version, isAcceptedLink(link) ? link : null));
+        return Optional.of(new CheckInAnswerLatestRelease(version, isAcceptedLink(link) ? link : null, sections));
     }
 
     public static boolean isAcceptedVersion(String version) {
@@ -95,5 +109,9 @@ public class LatestReleaseAnswer {
 
     public Optional<String> getLink() {
         return Optional.ofNullable(link);
+    }
+
+    public Optional<JsonObject> getSection(String name) {
+        return Optional.ofNullable(sections.get(name)).map(JsonObject::deepCopy);
     }
 }

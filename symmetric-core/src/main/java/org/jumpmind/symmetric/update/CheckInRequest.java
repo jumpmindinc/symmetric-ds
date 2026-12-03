@@ -26,13 +26,12 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
 /**
- * The v1 getlatest check-in body (Jupiter's GetlatestRequest): payloadVersion, instanceId, edition, version, timeZone, plus the optional usage block and extra
- * sections. The legacy guid travels as an extra field, which Jupiter keeps in its raw payload.
+ * The v1 getlatest check-in body (Jupiter's GetlatestRequest): payloadVersion, instanceId, edition, version, timeZone, plus optional sections such as the
+ * heartbeat and the PRO license. The legacy guid travels as an extra field, which Jupiter keeps in its raw payload.
  */
 public class CheckInRequest {
     public static final int PAYLOAD_VERSION = 1;
-    private static final Set<String> RESERVED_NAMES = Set.of("payloadVersion", "instanceId", "guid", "edition", "version", "timeZone", "usage",
-            "requestSecret");
+    private static final Set<String> RESERVED_NAMES = Set.of("payloadVersion", "instanceId", "guid", "edition", "version", "timeZone", "requestSecret");
     private static final Gson GSON = new Gson();
     private final JsonObject body = new JsonObject();
 
@@ -47,11 +46,6 @@ public class CheckInRequest {
 
     public static CheckInRequest of(String instanceId, String guid, String edition, String version, String timeZone) {
         return new CheckInRequest(instanceId, guid, edition, version, timeZone);
-    }
-
-    public CheckInRequest withUsage(CheckInUsage usage) {
-        body.add("usage", usage.toJsonObject());
-        return this;
     }
 
     public CheckInRequest withSection(ICheckInSection section) {

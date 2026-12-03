@@ -87,7 +87,7 @@ class UpdateCheckClientTest {
     @Test
     void testPostCheckInSendsJsonAndParsesTheAnswer() throws IOException, InterruptedException {
         startServer(200, "{\"version\":\"3.19.5\",\"link\":\"https://example.com/download\",\"name\":\"x.jar\",\"sizeBytes\":10}");
-        LatestReleaseAnswer answer = newClient().postCheckIn(updateUri, CHECK_IN).orElseThrow();
+        CheckInAnswerLatestRelease answer = newClient().postCheckIn(updateUri, CHECK_IN).orElseThrow();
         assertEquals("3.19.5", answer.getVersion());
         assertEquals(Optional.of("https://example.com/download"), answer.getLink());
         assertEquals(CHECK_IN.toJson(), receivedBody);
@@ -109,7 +109,7 @@ class UpdateCheckClientTest {
             exchange.sendResponseHeaders(307, -1);
             exchange.close();
         });
-        LatestReleaseAnswer answer = newClient().postCheckIn(updateUri.resolve("/old"), CHECK_IN).orElseThrow();
+        CheckInAnswerLatestRelease answer = newClient().postCheckIn(updateUri.resolve("/old"), CHECK_IN).orElseThrow();
         assertEquals("3.19.6", answer.getVersion());
         assertEquals(CHECK_IN.toJson(), receivedBody);
     }

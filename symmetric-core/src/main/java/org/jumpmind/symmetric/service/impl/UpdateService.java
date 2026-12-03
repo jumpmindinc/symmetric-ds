@@ -45,10 +45,10 @@ import org.jumpmind.symmetric.model.Router;
 import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.service.IContextService;
 import org.jumpmind.symmetric.service.IUpdateService;
+import org.jumpmind.symmetric.update.CheckInHeartbeat;
 import org.jumpmind.symmetric.update.CheckInRequest;
-import org.jumpmind.symmetric.update.CheckInUsage;
 import org.jumpmind.symmetric.update.ICheckInSection;
-import org.jumpmind.symmetric.update.LatestReleaseAnswer;
+import org.jumpmind.symmetric.update.CheckInAnswerLatestRelease;
 import org.jumpmind.symmetric.update.UpdateCheckClient;
 import org.jumpmind.util.AppUtils;
 import org.slf4j.MDC;
@@ -105,7 +105,7 @@ public class UpdateService extends AbstractService implements IUpdateService {
     public void checkForUpdates() {
         try {
             log.debug("Starting check for updates");
-            Optional<LatestReleaseAnswer> answer = getUpdateCheckClient().postCheckIn(getUpdateUri(), buildCheckIn());
+            Optional<CheckInAnswerLatestRelease> answer = getUpdateCheckClient().postCheckIn(getUpdateUri(), buildCheckIn());
             answer.ifPresent(this::acceptAnswer);
             if (checkUpdates && isNewVersionAvailable()) {
                 log.warn("New version of SymmetricDS (" + latestVersion + ") is available for download from " + downloadUrl);
@@ -120,7 +120,7 @@ public class UpdateService extends AbstractService implements IUpdateService {
         }
     }
 
-    protected void acceptAnswer(LatestReleaseAnswer answer) {
+    protected void acceptAnswer(CheckInAnswerLatestRelease answer) {
         latestVersion = answer.getVersion();
         downloadUrl = answer.getLink().orElse(null);
     }
@@ -128,9 +128,9 @@ public class UpdateService extends AbstractService implements IUpdateService {
     protected CheckInRequest buildCheckIn() {
         CheckInRequest checkIn = CheckInRequest.of(getInstanceId(), getLegacyGuid(), getEdition(), Version.version(), AppUtils.getTimezoneOffset());
         if (sendUsage) {
-            CheckInUsage usage = new CheckInUsage();
-            addUsage(usage);
-            checkIn.withUsage(usage);
+            CheckInHeartbeat heartbeat = new CheckInHeartbeat();
+            addHeartbeat(heartbeat);
+            checkIn.withSection(heartbeat);
         }
         getCheckInSections().forEach(checkIn::withSection);
         return checkIn;
@@ -177,27 +177,27 @@ public class UpdateService extends AbstractService implements IUpdateService {
         return REQUEST_TIMEOUT;
     }
 
-    protected void addUsage(CheckInUsage usage) {
-        addHostUsage(usage);
-        addConfigurationUsage(usage);
-        addDatabaseUsage(usage);
-        addTrafficUsage(usage);
+    protected void addHeartbeat(CheckInHeartbeat heartbeat) {
+        addHostFacts(heartbeat);
+        addConfigurationCounts(heartbeat);
+        addDatabaseFacts(heartbeat);
+        addTrafficCounts(heartbeat);
     }
 
-    private void addHostUsage(CheckInUsage usage) {
+    private void addHostFacts(CheckInHeartbeat heartbeat) {
         Node node = engine.getNodeService().findIdentity();
         OperatingSystemMXBean osBean = ManagementFactory.getOperatingSystemMXBean();
-        usage.set("nodeId", node.getNodeId()).set("nodeGroupId", node.getNodeGroupId()).set("hostname", AppUtils.getHostName())
+        heartbeat.set("nodeId", node.getNodeId()).set("nodeGroupId", node.getNodeGroupId()).set("hostname", AppUtils.getHostName())
                 .set("ipAddress", AppUtils.getIpAddress()).set("osProcessors", osBean.getAvailableProcessors())
                 .set("osName", System.getProperty("os.name")).set("osArch", System.getProperty("os.arch"))
                 .set("osVersion", System.getProperty("os.version")).set("jvmTitle", Runtime.class.getPackage().getImplementationTitle())
                 .set("jvmVendor", Runtime.class.getPackage().getImplementationVendor())
                 .set("jvmVersion", Runtime.class.getPackage().getImplementationVersion()).set("jvmMemory", Runtime.getRuntime().maxMemory())
                 .set("nodes", engine.getNodeService().findAllNodeSecurity(true).size());
-        addClusterUsage(usage, node);
+        addClusterFacts(heartbeat, node);
     }
 
-    private void addClusterUsage(CheckInUsage usage, Node node) {
+    private void addClusterFacts(CheckInHeartbeat heartbeat, Node node) {
         int clusterNodeCount = 0;
         Date nodeCreateDate = null;
         boolean isClustered = parameterService.is(ParameterConstants.CLUSTER_LOCKING_ENABLED);
@@ -210,10 +210,10 @@ public class UpdateService extends AbstractService implements IUpdateService {
                 nodeCreateDate = host.getCreateTime();
             }
         }
-        usage.set("clusterNodes", clusterNodeCount).setDate("nodeCreateDate", nodeCreateDate);
+        heartbeat.set("clusterNodes", clusterNodeCount).setDate("nodeCreateDate", nodeCreateDate);
     }
 
-    private void addConfigurationUsage(CheckInUsage usage) {
+    private void addConfigurationCounts(CheckInHeartbeat heartbeat) {
         int channelCount = 0;
         int advancedChannelCount = 0;
         for (Map.Entry<String, Channel> entry : engine.getConfigurationService().getChannels(false).entrySet()) {
@@ -239,7 +239,7 @@ public class UpdateService extends AbstractService implements IUpdateService {
                 columnCount += hist.getParsedColumnNames().length;
             }
         }
-        usage.set("nodeGroups", engine.getConfigurationService().getNodeGroups().size()).set("channels", channelCount)
+        heartbeat.set("nodeGroups", engine.getConfigurationService().getNodeGroups().size()).set("channels", channelCount)
                 .set("channelsAdvanced", advancedChannelCount).set("routers", routers.size()).set("routersAdvanced", advancedRouterCount)
                 .set("triggers", engine.getTriggerRouterService().getTriggers().size())
                 .set("triggerRouters", engine.getTriggerRouterService().getTriggerRouters(false).size()).set("tables", tableCount)
@@ -250,24 +250,24 @@ public class UpdateService extends AbstractService implements IUpdateService {
                 .set("extensions", engine.getExtensionService().getExtensions().size());
     }
 
-    private void addDatabaseUsage(CheckInUsage usage) {
+    private void addDatabaseFacts(CheckInHeartbeat heartbeat) {
         int mobileNodeCount = 0;
         for (Node clientNode : engine.getNodeService().findAllNodes()) {
-            usage.addClientDatabase(clientNode.getDatabaseType(), clientNode.getDatabaseVersion());
+            heartbeat.addClientDatabase(clientNode.getDatabaseType(), clientNode.getDatabaseVersion());
             String deployType = clientNode.getDeploymentType();
             if ("android".equals(deployType) || Constants.DEPLOYMENT_TYPE_CCLIENT.equals(deployType)) {
                 mobileNodeCount++;
             }
         }
-        usage.set("dbType", symmetricDialect.getName()).set("dbVersion", symmetricDialect.getVersion()).set("mobileNodes", mobileNodeCount);
+        heartbeat.set("dbType", symmetricDialect.getName()).set("dbVersion", symmetricDialect.getVersion()).set("mobileNodes", mobileNodeCount);
     }
 
-    private void addTrafficUsage(CheckInUsage usage) {
+    private void addTrafficCounts(CheckInHeartbeat heartbeat) {
         Calendar cal = Calendar.getInstance();
         cal.add(Calendar.DATE, -1);
         Map<String, Object> outMap = queryTrafficCounts("countOutgoing", cal.getTime());
         Map<String, Object> inMap = queryTrafficCounts("countIncoming", cal.getTime());
-        usage.set("outBatches", toLong(outMap.get("batch_count"))).set("outBytes", toLong(outMap.get("byte_count")))
+        heartbeat.set("outBatches", toLong(outMap.get("batch_count"))).set("outBytes", toLong(outMap.get("byte_count")))
                 .set("outRows", toLong(outMap.get("rows_count"))).set("inBatches", toLong(inMap.get("batch_count")))
                 .set("inBytes", toLong(inMap.get("byte_count"))).set("inRows", toLong(inMap.get("rows_count")));
     }

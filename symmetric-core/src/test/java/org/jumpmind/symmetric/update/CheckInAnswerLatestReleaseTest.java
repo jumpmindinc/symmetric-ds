@@ -31,10 +31,10 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
-class LatestReleaseAnswerTest {
+class CheckInAnswerLatestReleaseTest {
     @Test
     void testParseReadsVersionAndLink() throws IOException {
-        LatestReleaseAnswer answer = parse(
+        CheckInAnswerLatestRelease answer = parse(
                 "{\"version\":\"3.19.4\",\"link\":\"https://example.com/d\",\"name\":\"x.jar\",\"publishedDate\":\"2026-11-30\",\"sizeBytes\":-1}")
                 .orElseThrow();
         assertEquals("3.19.4", answer.getVersion());
@@ -43,15 +43,39 @@ class LatestReleaseAnswerTest {
 
     @Test
     void testParseSkipsBooleanNullAndNestedValues() throws IOException {
-        LatestReleaseAnswer answer = parse("{\"beta\":true,\"notes\":null,\"build\":12345,\"mirrors\":[\"a\",\"b\"],"
+        CheckInAnswerLatestRelease answer = parse("{\"beta\":true,\"notes\":null,\"build\":12345,\"mirrors\":[\"a\",\"b\"],"
                 + "\"meta\":{\"x\":1},\"version\":\"3.18.6\",\"link\":\"https://example.com/d\"}").orElseThrow();
         assertEquals("3.18.6", answer.getVersion());
         assertEquals(Optional.of("https://example.com/d"), answer.getLink());
     }
 
     @Test
+    void testParseKeepsTopLevelObjectsAsSections() throws IOException {
+        CheckInAnswerLatestRelease answer = parse("{\"version\":\"3.19.4\",\"notice\":{\"level\":\"info\"},\"build\":12345,\"mirrors\":[\"a\"]}")
+                .orElseThrow();
+        assertEquals("info", answer.getSection("notice").orElseThrow().get("level").getAsString());
+        assertEquals(Optional.empty(), answer.getSection("build"));
+        assertEquals(Optional.empty(), answer.getSection("mirrors"));
+        assertEquals(Optional.empty(), answer.getSection("missing"));
+    }
+
+    @Test
+    void testParseIgnoresObjectsInPlaceOfVersionOrLink() throws IOException {
+        CheckInAnswerLatestRelease answer = parse("{\"link\":{\"href\":\"https://example.com/d\"},\"version\":\"3.19.4\"}").orElseThrow();
+        assertEquals(Optional.empty(), answer.getLink());
+        assertEquals(Optional.empty(), answer.getSection("link"));
+    }
+
+    @Test
+    void testGetSectionReturnsACopy() throws IOException {
+        CheckInAnswerLatestRelease answer = parse("{\"version\":\"3.19.4\",\"notice\":{\"level\":\"info\"}}").orElseThrow();
+        answer.getSection("notice").orElseThrow().addProperty("level", "changed");
+        assertEquals("info", answer.getSection("notice").orElseThrow().get("level").getAsString());
+    }
+
+    @Test
     void testParseDropsLinkWithUnacceptedScheme() throws IOException {
-        LatestReleaseAnswer answer = parse("{\"version\":\"3.19.1\",\"link\":\"javascript:alert(1)\"}").orElseThrow();
+        CheckInAnswerLatestRelease answer = parse("{\"version\":\"3.19.1\",\"link\":\"javascript:alert(1)\"}").orElseThrow();
         assertEquals("3.19.1", answer.getVersion());
         assertEquals(Optional.empty(), answer.getLink());
     }
@@ -79,25 +103,25 @@ class LatestReleaseAnswerTest {
 
     @Test
     void testIsAcceptedLink() {
-        assertTrue(LatestReleaseAnswer.isAcceptedLink("https://sourceforge.net/projects/symmetricds/files/x.zip/download"));
-        assertTrue(LatestReleaseAnswer.isAcceptedLink("HTTPS://example.com/x"));
-        assertFalse(LatestReleaseAnswer.isAcceptedLink("/relative/path"));
-        assertFalse(LatestReleaseAnswer.isAcceptedLink("file:///etc/passwd"));
-        assertFalse(LatestReleaseAnswer.isAcceptedLink("data:text/html,x"));
-        assertFalse(LatestReleaseAnswer.isAcceptedLink("https://exa mple.com/x"));
-        assertFalse(LatestReleaseAnswer.isAcceptedLink(null));
+        assertTrue(CheckInAnswerLatestRelease.isAcceptedLink("https://sourceforge.net/projects/symmetricds/files/x.zip/download"));
+        assertTrue(CheckInAnswerLatestRelease.isAcceptedLink("HTTPS://example.com/x"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedLink("/relative/path"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedLink("file:///etc/passwd"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedLink("data:text/html,x"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedLink("https://exa mple.com/x"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedLink(null));
     }
 
     @Test
     void testIsAcceptedVersion() {
-        assertTrue(LatestReleaseAnswer.isAcceptedVersion("3.19.4"));
-        assertTrue(LatestReleaseAnswer.isAcceptedVersion("3.20.0-SNAPSHOT"));
-        assertFalse(LatestReleaseAnswer.isAcceptedVersion("v3.19"));
-        assertFalse(LatestReleaseAnswer.isAcceptedVersion("3.19 <b>"));
-        assertFalse(LatestReleaseAnswer.isAcceptedVersion(""));
+        assertTrue(CheckInAnswerLatestRelease.isAcceptedVersion("3.19.4"));
+        assertTrue(CheckInAnswerLatestRelease.isAcceptedVersion("3.20.0-SNAPSHOT"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedVersion("v3.19"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedVersion("3.19 <b>"));
+        assertFalse(CheckInAnswerLatestRelease.isAcceptedVersion(""));
     }
 
-    private static Optional<LatestReleaseAnswer> parse(String json) throws IOException {
-        return LatestReleaseAnswer.parse(json.getBytes(StandardCharsets.UTF_8));
+    private static Optional<CheckInAnswerLatestRelease> parse(String json) throws IOException {
+        return CheckInAnswerLatestRelease.parse(json.getBytes(StandardCharsets.UTF_8));
     }
 }
