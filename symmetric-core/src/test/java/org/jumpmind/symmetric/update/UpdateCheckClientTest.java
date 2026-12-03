@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -37,6 +38,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.zip.GZIPInputStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,7 @@ class UpdateCheckClientTest {
     private URI updateUri;
     private String receivedBody;
     private String receivedContentType;
+    private String receivedContentEncoding;
 
     @AfterEach
     void tearDown() {
@@ -92,6 +95,13 @@ class UpdateCheckClientTest {
         assertEquals(Optional.of("https://example.com/download"), answer.getLink());
         assertEquals(CHECK_IN.toJson(), receivedBody);
         assertEquals("application/json; charset=UTF-8", receivedContentType);
+        assertEquals("gzip", receivedContentEncoding);
+    }
+
+    @Test
+    void testGzipRoundTripsUtf8() throws IOException {
+        String json = "{\"holder\":\"Société Générale\"}";
+        assertEquals(json, gunzip(UpdateCheckClient.gzip(json)));
     }
 
     @Test
@@ -135,7 +145,8 @@ class UpdateCheckClientTest {
     private void startServer(int responseCode, String body) throws IOException {
         startServer(exchange -> {
             receivedContentType = exchange.getRequestHeaders().getFirst("Content-Type");
-            receivedBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            receivedContentEncoding = exchange.getRequestHeaders().getFirst("Content-Encoding");
+            receivedBody = gunzip(exchange.getRequestBody().readAllBytes());
             byte[] responseBytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json; charset=UTF-8");
             exchange.sendResponseHeaders(responseCode, responseBytes.length);
@@ -151,6 +162,12 @@ class UpdateCheckClientTest {
         httpServer.setExecutor(Executors.newCachedThreadPool());
         httpServer.start();
         updateUri = URI.create("http://127.0.0.1:" + httpServer.getAddress().getPort() + UPDATE_PATH);
+    }
+
+    static String gunzip(byte[] compressed) throws IOException {
+        try (GZIPInputStream gzipStream = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+            return new String(gzipStream.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     private interface ExchangeHandler {

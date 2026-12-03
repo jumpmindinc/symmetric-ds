@@ -45,6 +45,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.GZIPInputStream;
 
 import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTemplate;
@@ -316,7 +317,9 @@ class UpdateServiceTest {
     private void startServer(String body) throws IOException {
         httpServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         httpServer.createContext(UPDATE_PATH, exchange -> {
-            receivedBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            try (GZIPInputStream gzipStream = new GZIPInputStream(exchange.getRequestBody())) {
+                receivedBody = new String(gzipStream.readAllBytes(), StandardCharsets.UTF_8);
+            }
             byte[] responseBytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, responseBytes.length);
             try (OutputStream os = exchange.getResponseBody()) {

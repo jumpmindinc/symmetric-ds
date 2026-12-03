@@ -20,6 +20,7 @@
  */
 package org.jumpmind.symmetric.update;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -35,14 +36,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.zip.GZIPOutputStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Posts a check-in to Jupiter's getlatest endpoint. The request timeout bounds the whole exchange, body included; only a 200 body is read, any other body is
- * discarded. The JDK client uses the default SSLContext and proxy selector, so the JVM-wide HttpsURLConnection overrides of TransportManagerFactory do not
- * apply here.
+ * Posts a gzip-compressed check-in to Jupiter's getlatest endpoint. The request timeout bounds the whole exchange, body included; only a 200 body is read, any
+ * other body is discarded. The JDK client uses the default SSLContext and proxy selector, so the JVM-wide HttpsURLConnection overrides of
+ * TransportManagerFactory do not apply here.
  */
 public class UpdateCheckClient {
     private static final Logger log = LoggerFactory.getLogger(UpdateCheckClient.class);
@@ -57,13 +59,22 @@ public class UpdateCheckClient {
 
     public Optional<CheckInAnswerLatestRelease> postCheckIn(URI uri, CheckInRequest checkIn) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(requestTimeout).header("Content-Type", "application/json; charset=UTF-8")
-                .header("Accept", "application/json").POST(HttpRequest.BodyPublishers.ofString(checkIn.toJson(), StandardCharsets.UTF_8)).build();
+                .header("Content-Encoding", "gzip").header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(gzip(checkIn.toJson()))).build();
         HttpResponse<byte[]> response = send(request);
         if (response.statusCode() != HTTP_OK) {
             log.debug("Check for updates at {} returned HTTP response code {}", uri, response.statusCode());
             return Optional.empty();
         }
         return CheckInAnswerLatestRelease.parse(response.body());
+    }
+
+    static byte[] gzip(String json) throws IOException {
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzipStream = new GZIPOutputStream(compressed)) {
+            gzipStream.write(json.getBytes(StandardCharsets.UTF_8));
+        }
+        return compressed.toByteArray();
     }
 
     private HttpResponse<byte[]> send(HttpRequest request) throws IOException, InterruptedException {
