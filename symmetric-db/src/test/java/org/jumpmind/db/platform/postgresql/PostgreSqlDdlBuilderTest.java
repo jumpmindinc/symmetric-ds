@@ -115,6 +115,14 @@ public class PostgreSqlDdlBuilderTest {
         assertEquals("TEXT", ddlBuilder.getSqlType(column));
     }
 
+    @Test
+    void testGetSqlType_uuidColumnMappedAsVarchar_keepsUuid() {
+        PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
+        Column column = new Column("id", false, Types.VARCHAR, 36, 0);
+        column.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "uuid", -1, -1, null));
+        assertEquals("uuid", ddlBuilder.getSqlType(column));
+    }
+
     @ParameterizedTest(name = "[{index}] source={1}({0}) target={3}({2}) => {4}")
     @MethodSource("areMappedTypesTheSameCases")
     void testAreMappedTypesTheSame(int sourceTypeCode, String sourcePlatformType,
