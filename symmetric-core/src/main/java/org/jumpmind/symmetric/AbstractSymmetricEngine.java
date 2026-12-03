@@ -1614,6 +1614,11 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     }
 
     @Override
+    public boolean isRegistrationNode() {
+        return parameterService.isRegistrationServer();
+    }
+
+    @Override
     public String getTablePrefix() {
         return parameterService.getTablePrefix();
     }

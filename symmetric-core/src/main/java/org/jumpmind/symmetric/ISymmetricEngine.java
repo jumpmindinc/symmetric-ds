@@ -314,6 +314,12 @@ public interface ISymmetricEngine {
 
     public IEngineMetricsService getMetricsService();
 
+    /**
+     * Returns true for the node that other nodes register with: its registration.url is blank or equals its own sync.url. A node of a lower tier registers with
+     * another node and returns false, even when it accepts registrations itself.
+     */
+    public boolean isRegistrationNode();
+
     public ITransformService getTransformService();
 
     public ILoadFilterService getLoadFilterService();

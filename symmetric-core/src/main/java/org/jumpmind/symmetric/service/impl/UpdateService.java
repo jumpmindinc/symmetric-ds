@@ -46,6 +46,8 @@ import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.service.IContextService;
 import org.jumpmind.symmetric.service.IUpdateService;
 import org.jumpmind.symmetric.update.CheckInEnvSection;
+import org.jumpmind.symmetric.update.CheckInHealthGenerator;
+import org.jumpmind.symmetric.update.CheckInHealthSection;
 import org.jumpmind.symmetric.update.CheckInRequest;
 import org.jumpmind.symmetric.update.ICheckInSection;
 import org.jumpmind.symmetric.update.CheckInAnswerLatestRelease;
@@ -130,10 +132,31 @@ public class UpdateService extends AbstractService implements IUpdateService {
         if (sendUsage) {
             CheckInEnvSection envSection = new CheckInEnvSection();
             addEnvSection(envSection);
-            checkIn.withSection(envSection);
+            addSection(checkIn, envSection);
+            addSection(checkIn, generateHealthSection());
         }
-        getCheckInSections().forEach(checkIn::withSection);
+        getCheckInSections().forEach(section -> addSection(checkIn, section));
         return checkIn;
+    }
+
+    private static void addSection(CheckInRequest checkIn, ICheckInSection section) {
+        if (section != null && section.toJsonObject().size() > 0) {
+            checkIn.withSection(section);
+        }
+    }
+
+    protected CheckInHealthSection generateHealthSection() {
+        try {
+            return getHealthGenerator().generate(new Date(CheckInHealthSection.toHourStart(new Date())));
+        } catch (Exception e) {
+            log.debug("Leaving out the health section of the check-in", e);
+            return null;
+        }
+    }
+
+    protected CheckInHealthGenerator getHealthGenerator() {
+        return new CheckInHealthGenerator(engine, sqlTemplateDirty, new CheckInHealthGenerator.HealthQueries(getSql("selectHealthIntervalsInt64"),
+                getSql("selectHealthIntervalsFloat64"), getSql("selectHealthOutgoingBatchIntervals")));
     }
 
     protected String getInstanceId() {

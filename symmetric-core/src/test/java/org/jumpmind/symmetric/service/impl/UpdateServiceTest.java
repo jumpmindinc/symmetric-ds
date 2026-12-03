@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
@@ -40,10 +41,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.Version;
@@ -52,6 +55,8 @@ import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.update.CheckInAnswerLatestRelease;
+import org.jumpmind.symmetric.update.CheckInHealthMetric;
+import org.jumpmind.symmetric.update.CheckInHealthSection;
 import org.jumpmind.symmetric.update.ICheckInSection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -191,6 +196,55 @@ class UpdateServiceTest {
         };
         JsonObject checkIn = proLikeService.buildCheckIn().toJsonObject();
         assertEquals("Example Corp", checkIn.getAsJsonObject("license").get("holder").getAsString());
+    }
+
+    @Test
+    void testBuildCheckInLeavesOutHealthOnAClientNode() {
+        updateService.sendUsage = true;
+        JsonObject checkIn = updateService.buildCheckIn().toJsonObject();
+        assertTrue(checkIn.has("usage"));
+        assertFalse(checkIn.has("health"));
+    }
+
+    @Test
+    void testBuildCheckInLeavesOutAnEmptyHealthSection() {
+        when(engine.isRegistrationNode()).thenReturn(true);
+        updateService.sendUsage = true;
+        assertFalse(updateService.buildCheckIn().toJsonObject().has("health"));
+    }
+
+    @Test
+    void testBuildCheckInLeavesOutHealthWhenTheMetricsQueryFails() {
+        when(engine.isRegistrationNode()).thenReturn(true);
+        when(sqlTemplateDirty.query(anyString(), any(ISqlRowMapper.class), any(Object[].class))).thenThrow(new IllegalStateException("no metric tables"));
+        updateService.sendUsage = true;
+        JsonObject checkIn = updateService.buildCheckIn().toJsonObject();
+        assertTrue(checkIn.has("usage"));
+        assertFalse(checkIn.has("health"));
+    }
+
+    @Test
+    void testBuildCheckInAddsTheHealthSectionWithData() {
+        UpdateService registrationService = new UpdateService(engine) {
+            @Override
+            protected CheckInHealthSection generateHealthSection() {
+                return new CheckInHealthSection().addInterval(CheckInHealthMetric.ENGINE_RESTARTS, new Date(), 0, 1, 1);
+            }
+        };
+        registrationService.sendUsage = true;
+        JsonObject health = registrationService.buildCheckIn().toJsonObject().getAsJsonObject("health");
+        assertEquals(1, health.getAsJsonArray("hours").get(0).getAsJsonObject().get("engineRestarts").getAsLong());
+    }
+
+    @Test
+    void testBuildCheckInSkipsEmptySectionsOfASubclass() {
+        UpdateService proLikeService = new UpdateService(engine) {
+            @Override
+            protected List<ICheckInSection> getCheckInSections() {
+                return List.of(newSection("license", new JsonObject()));
+            }
+        };
+        assertFalse(proLikeService.buildCheckIn().toJsonObject().has("license"));
     }
 
     private static ICheckInSection newSection(String name, JsonObject body) {

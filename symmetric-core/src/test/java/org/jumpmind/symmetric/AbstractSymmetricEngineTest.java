@@ -216,4 +216,32 @@ class AbstractSymmetricEngineTest {
         setField("databaseHealthTracker", databaseHealthTracker);
         assertEquals(result, engine.getLastDbHealthCheckResult());
     }
+
+    @Test
+    void testIsRegistrationNode_rootWithBlankRegistrationUrl() throws Exception {
+        assertTrue(isRegistrationNode("", "http://corp:31415/sync/corp-000"));
+    }
+
+    @Test
+    void testIsRegistrationNode_rootRegisteringWithItself() throws Exception {
+        assertTrue(isRegistrationNode("http://CORP:31415/sync/corp-000", "http://corp:31415/sync/corp-000"));
+    }
+
+    @Test
+    void testIsRegistrationNode_secondTierRegisteringWithTheRoot() throws Exception {
+        assertFalse(isRegistrationNode("http://corp:31415/sync/corp-000", "http://region-1:31415/sync/region-1"));
+    }
+
+    @Test
+    void testIsRegistrationNode_thirdTierRegisteringWithTheSecondTier() throws Exception {
+        assertFalse(isRegistrationNode("http://region-1:31415/sync/region-1", "http://store-0042:31415/sync/store-0042"));
+    }
+
+    private boolean isRegistrationNode(String registrationUrl, String syncUrl) throws Exception {
+        ParameterService parameterService = mock(ParameterService.class, Mockito.CALLS_REAL_METHODS);
+        Mockito.doReturn(registrationUrl).when(parameterService).getRegistrationUrl();
+        Mockito.doReturn(syncUrl).when(parameterService).getSyncUrl();
+        setField("parameterService", parameterService);
+        return engine.isRegistrationNode();
+    }
 }
