@@ -656,6 +656,8 @@ public class PurgeService extends AbstractService implements IPurgeService {
         long ts = System.currentTimeMillis();
         int totalCount = 0;
         int totalDeleteStmts = 0;
+        int consecutiveEmptyChunks = 0;
+        int emptyChunkLimit = parameterService.getInt(ParameterConstants.PURGE_RANGE_EMPTY_CHUNK_LIMIT);
         int idSqlType = symmetricDialect.getSqlTypeForIds();
         Timestamp cutoffTime = new Timestamp(context.getRetentionCutoff().getTime().getTime());
         identifier = getIdentifierIfUsingExists(identifier);
@@ -754,6 +756,7 @@ public class PurgeService extends AbstractService implements IPurgeService {
             log.debug("Deleted {} rows", count);
             statConsumer.accept(count);
             totalCount += count;
+            consecutiveEmptyChunks = count == 0 ? consecutiveEmptyChunks + 1 : 0;
             long currentRunTimeMs = System.currentTimeMillis() - ts;
             if (count == 0 && (identifier == MinMaxDeleteSql.STRANDED_DATA || identifier == MinMaxDeleteSql.STRANDED_DATA_EVENT)) {
                 long runtimeLimit = parameterService.getLong(ParameterConstants.PURGE_STRANDED_DATA_TIME_LIMIT_MS);
@@ -773,6 +776,22 @@ public class PurgeService extends AbstractService implements IPurgeService {
                 ts = System.currentTimeMillis();
                 clusterService.refreshLock(ClusterConstants.PURGE_OUTGOING);
                 saveContextLastId(identifier, maxId);
+            }
+            if ((identifier == MinMaxDeleteSql.DATA_EVENT_RANGE || identifier == MinMaxDeleteSql.OUTGOING_BATCH_RANGE)
+                    && emptyChunkLimit > 0 && consecutiveEmptyChunks >= emptyChunkLimit) {
+                Long nextId = sqlTemplateDirty.queryForObject(identifier == MinMaxDeleteSql.DATA_EVENT_RANGE
+                        ? getSql("minDataEventBatchIdAfterSql") : getSql("minOutgoingBatchIdAfterSql"), Long.class, maxId);
+                consecutiveEmptyChunks = 0;
+                if (nextId == null || nextId > purgeUpToId) {
+                    log.info("Ending purge of {} early at {} after finding empty space through {}. Total rows purged={}",
+                            name, maxId, purgeUpToId, totalCount);
+                    break;
+                }
+                if (nextId > maxId + 1) {
+                    log.info("Skipping empty space in {} from {} to {}", name, maxId + 1, nextId - 1);
+                    minId = nextId;
+                    continue;
+                }
             }
             minId = maxId + 1;
         }
