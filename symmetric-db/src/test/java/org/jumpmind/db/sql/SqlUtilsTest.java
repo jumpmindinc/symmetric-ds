@@ -301,6 +301,26 @@ class SqlUtilsTest {
     }
 
     @Test
+    void testToStringLiteral_quotesPlainValue() {
+        assertEquals("'node1'", SqlUtils.toStringLiteral("node1"));
+    }
+
+    @Test
+    void testToStringLiteral_doublesSingleQuotes() {
+        assertEquals("'a''b'''", SqlUtils.toStringLiteral("a'b'"));
+    }
+
+    @Test
+    void testToStringLiteral_returnsEmptyLiteralForEmptyValue() {
+        assertEquals("''", SqlUtils.toStringLiteral(""));
+    }
+
+    @Test
+    void testToStringLiteral_returnsNullKeywordForNullValue() {
+        assertEquals("null", SqlUtils.toStringLiteral(null));
+    }
+
+    @Test
     void testSanitizeDelimitedIdentifier_keepsDoubleQuotesAndSeparators() {
         assertEquals("\"APP\".\"item\"", SqlUtils.sanitizeDelimitedIdentifier("\"APP\".\"item\""));
     }
