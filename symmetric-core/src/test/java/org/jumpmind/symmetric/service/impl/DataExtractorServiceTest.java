@@ -362,6 +362,24 @@ class DataExtractorServiceTest {
     }
 
     @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_queriesBySourceAndTarget() {
+        ExtractRequest request = new ExtractRequest();
+        when(sqlTemplate.query(any(String.class), any(), eq(LOAD_ID), eq("store2"), eq("hub"))).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(LOAD_ID, "store2", "hub"));
+    }
+
+    @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_withTransaction_queriesThroughTransaction() {
+        ExtractRequest request = new ExtractRequest();
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        when(transaction.query(any(String.class), any(), aryEq(new Object[] { LOAD_ID, "store2", "hub" }), isNull())).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(transaction, LOAD_ID, "store2", "hub"));
+        verifyNoInteractions(sqlTemplate);
+    }
+
+    @Test
     void testGetTablesForExtractByLoadIdAndNodeId_withTransaction_queriesThroughTransaction() {
         ExtractRequest request = new ExtractRequest();
         ISqlTransaction transaction = mock(ISqlTransaction.class);
@@ -809,5 +827,28 @@ class DataExtractorServiceTest {
         rule.setTargetTableName(tableName);
         rule.addTransformColumn(column);
         return rule;
+    }
+
+    @Test
+    void testIsLoadDataPending_beforeDataBatchesAreCounted() {
+        assertTrue(DataExtractorService.isLoadDataPending(loadStatus(-1, 0)));
+    }
+
+    @Test
+    void testIsLoadDataPending_whileDataBatchesAreLoading() {
+        assertTrue(DataExtractorService.isLoadDataPending(loadStatus(5, 3)));
+    }
+
+    @Test
+    void testIsLoadDataPending_afterAllDataBatchesLoaded() {
+        assertFalse(DataExtractorService.isLoadDataPending(loadStatus(5, 5)));
+        assertFalse(DataExtractorService.isLoadDataPending(loadStatus(0, 0)));
+    }
+
+    private static TableReloadStatus loadStatus(int dataBatchCount, int dataBatchLoaded) {
+        TableReloadStatus status = new TableReloadStatus();
+        status.setDataBatchCount(dataBatchCount);
+        status.setDataBatchLoaded(dataBatchLoaded);
+        return status;
     }
 }
