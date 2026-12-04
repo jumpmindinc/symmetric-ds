@@ -18,7 +18,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.jumpmind.symmetric.db;
+package org.jumpmind.symmetric.db.firebird;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -28,17 +28,11 @@ import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.IDdlBuilder;
 import org.jumpmind.db.sql.ISqlTemplate;
-import org.jumpmind.symmetric.db.db2.Db2SymmetricDialect;
-import org.jumpmind.symmetric.db.firebird.FirebirdSymmetricDialect;
-import org.jumpmind.symmetric.db.hsqldb2.HsqlDb2SymmetricDialect;
-import org.jumpmind.symmetric.db.interbase.InterbaseSymmetricDialect;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class TruncateTableTest {
-    private static final String TABLE_NAME_WITH_STATEMENT = "\"item\";drop table x'";
-    private static final String EXPECTED_DELETE = "delete from \"item\"drop table x";
+class FirebirdSymmetricDialectTest {
     private IParameterService parameterService;
     private IDatabasePlatform platform;
     private ISqlTemplate sqlTemplate;
@@ -58,26 +52,20 @@ class TruncateTableTest {
     }
 
     @Test
-    void db2_stripsStatementCharactersFromTableName() {
-        new Db2SymmetricDialect(parameterService, platform).truncateTable(TABLE_NAME_WITH_STATEMENT);
-        verify(sqlTemplate).update(EXPECTED_DELETE);
+    void testTruncateTable() {
+        new FirebirdSymmetricDialect(parameterService, platform).truncateTable("item");
+        verify(sqlTemplate).update("delete from item");
     }
 
     @Test
-    void hsqlDb2_stripsStatementCharactersFromTableName() {
-        new HsqlDb2SymmetricDialect(parameterService, platform).truncateTable(TABLE_NAME_WITH_STATEMENT);
-        verify(sqlTemplate).update(EXPECTED_DELETE);
+    void testTruncateTable_keepsQuotedQualifiedName() {
+        new FirebirdSymmetricDialect(parameterService, platform).truncateTable("\"APP\".\"item\"");
+        verify(sqlTemplate).update("delete from \"APP\".\"item\"");
     }
 
     @Test
-    void firebird_stripsStatementCharactersFromTableName() {
-        new FirebirdSymmetricDialect(parameterService, platform).truncateTable(TABLE_NAME_WITH_STATEMENT);
-        verify(sqlTemplate).update(EXPECTED_DELETE);
-    }
-
-    @Test
-    void interbase_stripsStatementCharactersFromTableName() {
-        new InterbaseSymmetricDialect(parameterService, platform).truncateTable(TABLE_NAME_WITH_STATEMENT);
-        verify(sqlTemplate).update(EXPECTED_DELETE);
+    void testTruncateTable_stripsStatementCharacters() {
+        new FirebirdSymmetricDialect(parameterService, platform).truncateTable("\"item\";drop table x'");
+        verify(sqlTemplate).update("delete from \"item\"drop table x");
     }
 }

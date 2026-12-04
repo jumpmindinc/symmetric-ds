@@ -22,10 +22,40 @@ package org.jumpmind.symmetric.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.util.List;
+
+import org.jumpmind.db.platform.DatabaseInfo;
+import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.symmetric.ISymmetricEngine;
+import org.jumpmind.symmetric.db.ISymmetricDialect;
+import org.jumpmind.symmetric.service.FilterCriterion;
+import org.jumpmind.symmetric.service.FilterCriterion.FilterOption;
+import org.jumpmind.symmetric.service.IExtensionService;
+import org.jumpmind.symmetric.service.IParameterService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class NodeServiceTest {
+    private NodeService nodeService;
+
+    @BeforeEach
+    void setUp() {
+        ISymmetricEngine engine = mock(ISymmetricEngine.class);
+        IParameterService parameterService = mock(IParameterService.class);
+        ISymmetricDialect symmetricDialect = mock(ISymmetricDialect.class);
+        IDatabasePlatform platform = mock(IDatabasePlatform.class);
+        when(engine.getParameterService()).thenReturn(parameterService);
+        when(engine.getSymmetricDialect()).thenReturn(symmetricDialect);
+        when(engine.getExtensionService()).thenReturn(mock(IExtensionService.class));
+        when(parameterService.getTablePrefix()).thenReturn("sym");
+        when(symmetricDialect.getPlatform()).thenReturn(platform);
+        when(platform.getDatabaseInfo()).thenReturn(new DatabaseInfo());
+        nodeService = new NodeService(engine);
+    }
+
     @Test
     void toColumnName_convertsCamelCasePropertyId() {
         assertEquals("node_group_id", NodeService.toColumnName("nodeGroupId"));
@@ -44,5 +74,43 @@ class NodeServiceTest {
     @Test
     void toColumnName_rejectsPropertyIdWithQuote() {
         assertThrows(IllegalArgumentException.class, () -> NodeService.toColumnName("node'Id"));
+    }
+
+    @Test
+    void buildWhere_convertsPropertyIdsToColumnNames() {
+        List<FilterCriterion> filter = List.of(new FilterCriterion("nodeGroupId", "corp", FilterOption.EQUALS),
+                new FilterCriterion("symmetricVersion", "3.18", FilterOption.NOT_EQUALS));
+        assertEquals(" where node_group_id = :0 and symmetric_version <> :1", nodeService.buildWhere(filter));
+    }
+
+    @Test
+    void buildWhere_returnsEmptyForEmptyFilter() {
+        assertEquals("", nodeService.buildWhere(List.of()));
+    }
+
+    @Test
+    void buildWhere_rejectsPropertyIdWithSqlCharacters() {
+        List<FilterCriterion> filter = List.of(new FilterCriterion("nodeId = nodeId or 1=1 --", "x", FilterOption.EQUALS));
+        assertThrows(IllegalArgumentException.class, () -> nodeService.buildWhere(filter));
+    }
+
+    @Test
+    void buildOrderBy_sortsByNodeIdDescendingWithoutColumn() {
+        assertEquals(" order by node_id desc", nodeService.buildOrderBy(null, null));
+    }
+
+    @Test
+    void buildOrderBy_convertsColumnAscending() {
+        assertEquals(" order by database_type", nodeService.buildOrderBy("databaseType", "ASCENDING"));
+    }
+
+    @Test
+    void buildOrderBy_convertsColumnDescending() {
+        assertEquals(" order by database_type desc", nodeService.buildOrderBy("databaseType", "DESCENDING"));
+    }
+
+    @Test
+    void buildOrderBy_rejectsColumnWithSqlCharacters() {
+        assertThrows(IllegalArgumentException.class, () -> nodeService.buildOrderBy("nodeId; drop table sym_node", "ASCENDING"));
     }
 }

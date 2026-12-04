@@ -154,21 +154,20 @@ public class DerbyFunctions {
                         context.getOldRow(), dataBuilder);
                 pkData = dataBuilder.substring(0, dataBuilder.length() - 1);
             }
-            Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
-            PreparedStatement ps = conn.prepareStatement(buildInsertDataSql(schemaName, prefixName));
-            ps.setString(1, tableName);
-            ps.setString(2, dmlType);
-            ps.setLong(3, triggerHistId);
-            ps.setString(4, pkData);
-            ps.setString(5, rowData);
-            ps.setString(6, oldData);
-            ps.setString(7, channelName);
-            ps.setString(8, transactionId);
-            ps.setString(9, getSyncNodeDisabled());
-            ps.setString(10, externalData);
-            ps.executeUpdate();
-            ps.close();
-            conn.close();
+            try (Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
+                    PreparedStatement ps = conn.prepareStatement(buildInsertDataSql(schemaName, prefixName))) {
+                ps.setString(1, tableName);
+                ps.setString(2, dmlType);
+                ps.setLong(3, triggerHistId);
+                ps.setString(4, pkData);
+                ps.setString(5, rowData);
+                ps.setString(6, oldData);
+                ps.setString(7, channelName);
+                ps.setString(8, transactionId);
+                ps.setString(9, getSyncNodeDisabled());
+                ps.setString(10, externalData);
+                ps.executeUpdate();
+            }
         }
     }
 
@@ -184,21 +183,20 @@ public class DerbyFunctions {
             String pkData, String rowData, String oldRowData) throws SQLException {
         if (((dmlType.equals("I") || dmlType.equals("U")) && rowData != null)
                 || dmlType.equals("D")) {
-            Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
-            PreparedStatement ps = conn.prepareStatement(buildInsertDataSql(schemaName, prefixName));
-            ps.setString(1, tableName);
-            ps.setString(2, dmlType);
-            ps.setLong(3, triggerHistId);
-            ps.setString(4, pkData);
-            ps.setString(5, rowData);
-            ps.setString(6, oldRowData);
-            ps.setString(7, channelName);
-            ps.setString(8, transactionId);
-            ps.setString(9, getSyncNodeDisabled());
-            ps.setString(10, externalData);
-            ps.executeUpdate();
-            ps.close();
-            conn.close();
+            try (Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
+                    PreparedStatement ps = conn.prepareStatement(buildInsertDataSql(schemaName, prefixName))) {
+                ps.setString(1, tableName);
+                ps.setString(2, dmlType);
+                ps.setLong(3, triggerHistId);
+                ps.setString(4, pkData);
+                ps.setString(5, rowData);
+                ps.setString(6, oldRowData);
+                ps.setString(7, channelName);
+                ps.setString(8, transactionId);
+                ps.setString(9, getSyncNodeDisabled());
+                ps.setString(10, externalData);
+                ps.executeUpdate();
+            }
         }
     }
 

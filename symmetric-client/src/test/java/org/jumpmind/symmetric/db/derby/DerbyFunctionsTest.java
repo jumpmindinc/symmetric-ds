@@ -22,26 +22,61 @@ package org.jumpmind.symmetric.db.derby;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.Driver;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.Properties;
 
+import org.apache.derby.iapi.db.Factory;
+import org.apache.derby.iapi.db.TriggerExecutionContext;
+import org.apache.derby.iapi.sql.conn.LanguageConnectionContext;
+import org.apache.derby.impl.jdbc.EmbedConnection;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 class DerbyFunctionsTest {
+    private static final String CURRENT_CONNECTION_URL = "jdbc:default:connection";
     private ResultSet resultSet;
     private ResultSetMetaData metaData;
+    private Driver currentConnectionDriver;
+    private EmbedConnection connection;
+    private PreparedStatement statement;
 
     @BeforeEach
     void setUp() throws SQLException {
         resultSet = mock(ResultSet.class);
         metaData = mock(ResultSetMetaData.class);
         when(resultSet.getMetaData()).thenReturn(metaData);
+        LanguageConnectionContext languageConnection = mock(LanguageConnectionContext.class);
+        when(languageConnection.getDbname()).thenReturn("symdb");
+        connection = mock(EmbedConnection.class);
+        when(connection.getLanguageConnection()).thenReturn(languageConnection);
+        statement = mock(PreparedStatement.class);
+        when(connection.prepareStatement(anyString())).thenReturn(statement);
+        currentConnectionDriver = mock(Driver.class);
+        when(currentConnectionDriver.acceptsURL(CURRENT_CONNECTION_URL)).thenReturn(true);
+        when(currentConnectionDriver.connect(eq(CURRENT_CONNECTION_URL), any(Properties.class))).thenReturn(connection);
+        DriverManager.registerDriver(currentConnectionDriver);
+    }
+
+    @AfterEach
+    void tearDown() throws SQLException {
+        DriverManager.deregisterDriver(currentConnectionDriver);
     }
 
     @Test
@@ -244,13 +279,6 @@ class DerbyFunctionsTest {
         assertEquals("", DerbyFunctions.clobToString("NOTES", "ITEM", null));
     }
 
-    private void givenColumns(String... columnNames) throws SQLException {
-        when(metaData.getColumnCount()).thenReturn(columnNames.length);
-        for (int i = 0; i < columnNames.length; i++) {
-            when(metaData.getColumnName(i + 1)).thenReturn(columnNames[i]);
-        }
-    }
-
     @Test
     void testBuildInsertDataSql_keepsQuotedSchemaAndPrefix() {
         assertEquals("insert into \"APP\".sym_data (table_name, event_type, trigger_hist_id, pk_data, row_data, old_data, channel_id,"
@@ -262,5 +290,73 @@ class DerbyFunctionsTest {
     void testBuildInsertDataSql_stripsStatementCharactersFromSchemaAndPrefix() {
         String sql = DerbyFunctions.buildInsertDataSql("APP;drop table x;'.", "sym;x");
         assertEquals("insert into APPdrop table x.sym_x_data", sql.substring(0, sql.indexOf(" (")));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void testInsertData_insertsCapturedRow() throws SQLException {
+        DerbyFunctions.insertData("APP.", "sym", "ITEM", "default", "I", 7, "tx-1", "ext", "\"1\"", "\"1\",\"Bob\"", null);
+        verify(connection).prepareStatement(DerbyFunctions.buildInsertDataSql("APP.", "sym"));
+        verify(statement).setString(1, "ITEM");
+        verify(statement).setString(2, "I");
+        verify(statement).setLong(3, 7);
+        verify(statement).setString(4, "\"1\"");
+        verify(statement).setString(5, "\"1\",\"Bob\"");
+        verify(statement).setString(6, null);
+        verify(statement).setString(7, "default");
+        verify(statement).setString(8, "tx-1");
+        verify(statement).setString(10, "ext");
+        verify(statement).executeUpdate();
+        verify(statement).close();
+        verify(connection).close();
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void testInsertData_skipsInsertWithoutRowData() throws SQLException {
+        DerbyFunctions.insertData("APP.", "sym", "ITEM", "default", "I", 7, "tx-1", "ext", "\"1\"", null, null);
+        verify(connection, never()).prepareStatement(anyString());
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void testInsertData_closesStatementWhenInsertFails() throws SQLException {
+        when(statement.executeUpdate()).thenThrow(new SQLException("insert failed"));
+        assertThrows(SQLException.class,
+                () -> DerbyFunctions.insertData("APP.", "sym", "ITEM", "default", "D", 7, "tx-1", "ext", "\"1\"", null, "\"1\""));
+        verify(statement).close();
+        verify(connection).close();
+    }
+
+    @Test
+    void testInsertDataFromTrigger_insertsOldRowOfDelete() throws SQLException {
+        givenColumns("ID", "NAME");
+        when(resultSet.getString(1)).thenReturn("1");
+        when(resultSet.getString(2)).thenReturn("Bob");
+        TriggerExecutionContext triggerContext = mock(TriggerExecutionContext.class);
+        when(triggerContext.getOldRow()).thenReturn(resultSet);
+        try (MockedStatic<Factory> factory = mockStatic(Factory.class)) {
+            factory.when(Factory::getTriggerExecutionContext).thenReturn(triggerContext);
+            DerbyFunctions.insertData(1, "APP.", "sym", "ITEM", "default", "D", 7, "tx-1", "ext", "ID,NAME", "ID");
+        }
+        verify(statement).setString(4, "\"1\"");
+        verify(statement).setString(5, null);
+        verify(statement).setString(6, "\"1\",\"Bob\"");
+        verify(statement).executeUpdate();
+        verify(statement).close();
+        verify(connection).close();
+    }
+
+    @Test
+    void testInsertDataFromTrigger_skipsInsertWhenDisabled() throws SQLException {
+        DerbyFunctions.insertData(0, "APP.", "sym", "ITEM", "default", "D", 7, "tx-1", "ext", "ID,NAME", "ID");
+        verify(connection, never()).prepareStatement(anyString());
+    }
+
+    private void givenColumns(String... columnNames) throws SQLException {
+        when(metaData.getColumnCount()).thenReturn(columnNames.length);
+        for (int i = 0; i < columnNames.length; i++) {
+            when(metaData.getColumnName(i + 1)).thenReturn(columnNames[i]);
+        }
     }
 }

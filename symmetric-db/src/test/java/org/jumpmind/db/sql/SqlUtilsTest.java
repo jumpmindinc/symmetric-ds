@@ -301,4 +301,15 @@ class SqlUtilsTest {
     void testSanitizeDelimitedIdentifier_returnsNullForNull() {
         assertNull(SqlUtils.sanitizeDelimitedIdentifier(null));
     }
+
+    @Test
+    void testSanitizeDelimitedIdentifier_keepsNameAtMaxLength() {
+        String nameAtMaxLength = "a".repeat(255);
+        assertEquals(nameAtMaxLength, SqlUtils.sanitizeDelimitedIdentifier(nameAtMaxLength));
+    }
+
+    @Test
+    void testSanitizeDelimitedIdentifier_truncatesBeforeStatementCharacters() {
+        assertEquals("a".repeat(255), SqlUtils.sanitizeDelimitedIdentifier("a".repeat(255) + ";drop table x"));
+    }
 }

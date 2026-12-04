@@ -108,9 +108,7 @@ public class NuoDbSymmetricDialect extends AbstractSymmetricDialect implements I
     @Override
     protected boolean doesTriggerExistOnPlatform(StringBuilder sqlBuffer, String catalog, String schema, String tableName,
             String triggerName) {
-        schema = schema == null ? (platform.getDefaultSchema() == null ? null
-                : platform
-                        .getDefaultSchema()) : schema;
+        schema = schema == null ? platform.getDefaultSchema() : schema;
         String sql = "select count(*) from system.triggers where triggername = ? and tablename = ?";
         if (StringUtils.isNotEmpty(schema)) {
             return platform.getSqlTemplate().queryForInt(sql + " and schema = ?", triggerName, tableName, schema) > 0;
