@@ -2,13 +2,10 @@ package org.jumpmind.db.platform.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-<<<<<<< HEAD
-=======
 import java.sql.Types;
 import java.util.stream.Stream;
 
 import org.jumpmind.db.model.Column;
->>>>>>> c2deeff943 (SYM-8228: Reload with create table creates uuid/varchar as text on PostgreSQL targets and rebuilds the table on every load (#1415))
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Table;
@@ -46,8 +43,6 @@ public class PostgreSqlDdlBuilderTest {
         String expectedDdl = "CREATE UNIQUE INDEX \"test_index\" ON \"test_table\" (\"test_column1\") INCLUDE (\"test_column2\")";
         assertEquals(expectedDdl, ddl.toString().trim());
     }
-<<<<<<< HEAD
-=======
 
     @Test
     void testWriteGeneratedColumn_persisted_emitsStoredKeyword() {
@@ -169,5 +164,4 @@ public class PostgreSqlDdlBuilderTest {
         computedCol.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "INTEGER", 0, 0, null));
         return new Table("test_computed", idCol, aCol, bCol, computedCol);
     }
->>>>>>> c2deeff943 (SYM-8228: Reload with create table creates uuid/varchar as text on PostgreSQL targets and rebuilds the table on every load (#1415))
 }
