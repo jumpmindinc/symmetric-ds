@@ -777,9 +777,8 @@ public class PurgeService extends AbstractService implements IPurgeService {
                 clusterService.refreshLock(ClusterConstants.PURGE_OUTGOING);
                 saveContextLastId(identifier, maxId);
             }
-            if ((identifier == MinMaxDeleteSql.DATA_EVENT_RANGE || identifier == MinMaxDeleteSql.OUTGOING_BATCH_RANGE)
-                    && emptyChunkLimit > 0 && consecutiveEmptyChunks >= emptyChunkLimit) {
-                Long nextId = sqlTemplateDirty.queryForObject(identifier == MinMaxDeleteSql.DATA_EVENT_RANGE
+            if (isEmptySpaceProbeEligible(identifier) && emptyChunkLimit > 0 && consecutiveEmptyChunks >= emptyChunkLimit) {
+                Long nextId = sqlTemplateDirty.queryForObject(isDataEventStep(identifier)
                         ? getSql("minDataEventBatchIdAfterSql")
                         : getSql("minOutgoingBatchIdAfterSql"), Long.class, maxId);
                 consecutiveEmptyChunks = 0;
@@ -799,6 +798,16 @@ public class PurgeService extends AbstractService implements IPurgeService {
         saveContextLastId(identifier, maxId);
         log.info("Done purging {} of {} rows", totalCount, name);
         return totalCount;
+    }
+
+    private boolean isDataEventStep(MinMaxDeleteSql identifier) {
+        return identifier == MinMaxDeleteSql.DATA_EVENT || identifier == MinMaxDeleteSql.DATA_EVENT_EXISTS
+                || identifier == MinMaxDeleteSql.DATA_EVENT_RANGE;
+    }
+
+    private boolean isEmptySpaceProbeEligible(MinMaxDeleteSql identifier) {
+        return isDataEventStep(identifier) || identifier == MinMaxDeleteSql.OUTGOING_BATCH
+                || identifier == MinMaxDeleteSql.OUTGOING_BATCH_EXISTS || identifier == MinMaxDeleteSql.OUTGOING_BATCH_RANGE;
     }
 
     protected MinMaxDeleteSql getIdentifierIfUsingExists(MinMaxDeleteSql identifier) {
