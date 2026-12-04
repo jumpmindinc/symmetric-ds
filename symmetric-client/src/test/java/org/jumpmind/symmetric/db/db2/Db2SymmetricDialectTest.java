@@ -61,4 +61,22 @@ class Db2SymmetricDialectTest {
         new Db2SymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, NODE_ID_WITH_QUOTE);
         verify(transaction).prepareAndExecute("set sym_source_node_id = " + ESCAPED_NODE_ID_LITERAL);
     }
+
+    @Test
+    void testTruncateTable() {
+        new Db2SymmetricDialect(parameterService, platform).truncateTable("item");
+        verify(sqlTemplate).update("delete from item");
+    }
+
+    @Test
+    void testTruncateTable_keepsQuotedQualifiedName() {
+        new Db2SymmetricDialect(parameterService, platform).truncateTable("\"APP\".\"item\"");
+        verify(sqlTemplate).update("delete from \"APP\".\"item\"");
+    }
+
+    @Test
+    void testTruncateTable_stripsStatementCharacters() {
+        new Db2SymmetricDialect(parameterService, platform).truncateTable("\"item\";drop table x'");
+        verify(sqlTemplate).update("delete from \"item\"drop table x");
+    }
 }

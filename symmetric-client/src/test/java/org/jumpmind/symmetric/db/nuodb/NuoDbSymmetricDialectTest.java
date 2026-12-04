@@ -20,6 +20,8 @@
  */
 package org.jumpmind.symmetric.db.nuodb;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class NuoDbSymmetricDialectTest {
+    private static final String TRIGGER_EXISTS_SQL = "select count(*) from system.triggers where triggername = ? and tablename = ?";
     private static final String NODE_ID_WITH_QUOTE = "a'b";
     private IParameterService parameterService;
     private IDatabasePlatform platform;
@@ -59,5 +62,43 @@ class NuoDbSymmetricDialectTest {
     void testDisableSyncTriggers_bindsNodeIdContainingQuote() {
         new NuoDbSymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, NODE_ID_WITH_QUOTE);
         verify(transaction).prepareAndExecute("select sym_set_session_variable('sync_node_disabled',?) from dual", NODE_ID_WITH_QUOTE);
+    }
+
+    @Test
+    void doesTriggerExistOnPlatform_bindsSchemaName() {
+        String schema = "s'1";
+        when(sqlTemplate.queryForInt(TRIGGER_EXISTS_SQL + " and schema = ?", "SYM_ON_I", "item", schema)).thenReturn(1);
+        NuoDbSymmetricDialect dialect = new NuoDbSymmetricDialect(parameterService, platform);
+        assertTrue(dialect.doesTriggerExistOnPlatform(null, null, schema, "item", "SYM_ON_I"));
+    }
+
+    @Test
+    void doesTriggerExistOnPlatform_omitsSchemaFilterWhenSchemaMissing() {
+        when(sqlTemplate.queryForInt(TRIGGER_EXISTS_SQL, "SYM_ON_I", "item")).thenReturn(0);
+        NuoDbSymmetricDialect dialect = new NuoDbSymmetricDialect(parameterService, platform);
+        assertFalse(dialect.doesTriggerExistOnPlatform(null, null, null, "item", "SYM_ON_I"));
+    }
+
+    @Test
+    void doesTriggerExistOnPlatform_bindsDefaultSchemaWhenSchemaMissing() {
+        when(platform.getDefaultSchema()).thenReturn("USER");
+        when(sqlTemplate.queryForInt(TRIGGER_EXISTS_SQL + " and schema = ?", "SYM_ON_I", "item", "USER")).thenReturn(1);
+        NuoDbSymmetricDialect dialect = new NuoDbSymmetricDialect(parameterService, platform);
+        assertTrue(dialect.doesTriggerExistOnPlatform(null, null, null, "item", "SYM_ON_I"));
+    }
+
+    @Test
+    void doesTriggerExistOnPlatform_prefersGivenSchemaOverDefaultSchema() {
+        when(platform.getDefaultSchema()).thenReturn("USER");
+        when(sqlTemplate.queryForInt(TRIGGER_EXISTS_SQL + " and schema = ?", "SYM_ON_I", "item", "SALES")).thenReturn(1);
+        NuoDbSymmetricDialect dialect = new NuoDbSymmetricDialect(parameterService, platform);
+        assertTrue(dialect.doesTriggerExistOnPlatform(null, null, "SALES", "item", "SYM_ON_I"));
+    }
+
+    @Test
+    void doesTriggerExistOnPlatform_omitsSchemaFilterWhenSchemaEmpty() {
+        when(sqlTemplate.queryForInt(TRIGGER_EXISTS_SQL, "SYM_ON_I", "item")).thenReturn(1);
+        NuoDbSymmetricDialect dialect = new NuoDbSymmetricDialect(parameterService, platform);
+        assertTrue(dialect.doesTriggerExistOnPlatform(null, null, "", "item", "SYM_ON_I"));
     }
 }

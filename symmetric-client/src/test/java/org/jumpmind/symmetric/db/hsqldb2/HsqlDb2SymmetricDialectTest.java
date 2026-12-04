@@ -66,4 +66,22 @@ class HsqlDb2SymmetricDialectTest {
         new HsqlDb2SymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, null);
         verify(transaction).prepareAndExecute("CALL sym_set_session('node_value',null)");
     }
+
+    @Test
+    void testTruncateTable() {
+        new HsqlDb2SymmetricDialect(parameterService, platform).truncateTable("item");
+        verify(sqlTemplate).update("delete from item");
+    }
+
+    @Test
+    void testTruncateTable_keepsQuotedQualifiedName() {
+        new HsqlDb2SymmetricDialect(parameterService, platform).truncateTable("\"APP\".\"item\"");
+        verify(sqlTemplate).update("delete from \"APP\".\"item\"");
+    }
+
+    @Test
+    void testTruncateTable_stripsStatementCharacters() {
+        new HsqlDb2SymmetricDialect(parameterService, platform).truncateTable("\"item\";drop table x'");
+        verify(sqlTemplate).update("delete from \"item\"drop table x");
+    }
 }
