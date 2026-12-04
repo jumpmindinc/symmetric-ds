@@ -154,6 +154,10 @@ public class PurgeServiceSqlMap extends AbstractSqlMap {
 
         putSql("deleteOutgoingBatchByRangeSql", "delete from $(outgoing_batch) where batch_id between ? and ?");
 
+        putSql("minDataEventBatchIdAfterSql", "select min(batch_id) from $(data_event) where batch_id > ?");
+
+        putSql("minOutgoingBatchIdAfterSql", "select min(batch_id) from $(outgoing_batch) where batch_id > ?");
+
         putSql("countOutgoingBatchNotStatusSql",
                 "select count(*) from $(outgoing_batch) where status != ?");
 

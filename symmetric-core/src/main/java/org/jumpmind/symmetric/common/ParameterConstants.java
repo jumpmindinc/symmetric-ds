@@ -338,6 +338,7 @@ final public class ParameterConstants {
     public static final String PURGE_MAX_EXPIRED_DATA_GAPS_READ = "job.purge.max.data.gaps.read";
     public static final String PURGE_FIRST_PASS = "job.purge.first.pass";
     public static final String PURGE_FIRST_PASS_OUTSTANDING_BATCHES_THRESHOLD = "job.purge.first.pass.outstanding.batches.threshold";
+    public static final String PURGE_RANGE_EMPTY_CHUNK_LIMIT = "job.purge.range.empty.chunk.limit";
     public static final String JMX_LINE_FEED = "jmx.line.feed";
     public static final String IP_FILTERS = "ip.filters";
     public static final String NODE_COPY_MODE_ENABLED = "node.copy.mode.enabled";
