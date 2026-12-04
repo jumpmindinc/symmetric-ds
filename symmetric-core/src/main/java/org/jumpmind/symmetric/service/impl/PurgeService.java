@@ -785,6 +785,9 @@ public class PurgeService extends AbstractService implements IPurgeService {
                 if (nextId == null || nextId > purgeUpToId) {
                     log.info("Ending purge of {} early at {} after finding empty space through {}. Total rows purged={}",
                             name, maxId, purgeUpToId, totalCount);
+                    if (identifier == MinMaxDeleteSql.DATA_EVENT_RANGE || identifier == MinMaxDeleteSql.OUTGOING_BATCH_RANGE) {
+                        maxId = purgeUpToId;
+                    }
                     break;
                 }
                 if (nextId > maxId + 1) {
