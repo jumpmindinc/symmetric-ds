@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -20,6 +22,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import org.jumpmind.exception.IoException;
+import org.jumpmind.extension.IProgressListener;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.io.stage.IStagingManager;
@@ -29,6 +32,7 @@ import org.jumpmind.util.AppUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.InOrder;
 
 public class SnapshotUtilTest {
     @TempDir
@@ -113,6 +117,7 @@ public class SnapshotUtilTest {
         Files.writeString(snapshotDir.toPath().resolve("config-export.csv"), "secret");
         ISnapshotUtilListener sanitizer = new ISnapshotUtilListener() {
             public void beforeSnapshot(ISymmetricEngine snapshotEngine, File dir) {
+                // this test only checks afterSnapshot
             }
 
             public void afterSnapshot(ISymmetricEngine snapshotEngine, File dir) {
@@ -154,12 +159,6 @@ public class SnapshotUtilTest {
         }
     }
 
-    private void whenListeners(ISnapshotUtilListener... listeners) {
-        IExtensionService extensionService = mock(IExtensionService.class);
-        when(engine.getExtensionService()).thenReturn(extensionService);
-        when(extensionService.getExtensionPointList(ISnapshotUtilListener.class)).thenReturn(Arrays.asList(listeners));
-    }
-
     @Test
     void packageSnapshot_includeHostnameParameter_prefixesZipName() throws IOException {
         File snapshotDir = Files.createDirectory(tempDir.resolve("engine-snapshot")).toFile();
@@ -178,5 +177,39 @@ public class SnapshotUtilTest {
         when(engine.getParameterService()).thenReturn(parameterService);
         when(parameterService.getTempDirectory()).thenReturn(tempDir.toString());
         assertThrows(IoException.class, () -> SnapshotUtil.packageSnapshot(engine, missingDir));
+    }
+
+    @Test
+    void finishSnapshot_notifiesListenersBeforePackagingAndReportsEachStep() throws IOException {
+        File snapshotDir = Files.createDirectory(tempDir.resolve("engine-snapshot")).toFile();
+        Files.writeString(snapshotDir.toPath().resolve("config-export.csv"), "secret");
+        ISnapshotUtilListener sanitizer = mock(ISnapshotUtilListener.class);
+        doAnswer(invocation -> {
+            Path file = snapshotDir.toPath().resolve("config-export.csv");
+            Files.writeString(file, Files.readString(file).replace("secret", "*****"));
+            return null;
+        }).when(sanitizer).afterSnapshot(engine, snapshotDir);
+        whenListeners(sanitizer);
+        IParameterService parameterService = mock(IParameterService.class);
+        when(engine.getParameterService()).thenReturn(parameterService);
+        when(parameterService.getTempDirectory()).thenReturn(tempDir.toString());
+        when(engine.getEngineName()).thenReturn("corp");
+        IProgressListener progressListener = mock(IProgressListener.class);
+        File zipFile = SnapshotUtil.finishSnapshot(engine, progressListener, snapshotDir, 20, 22);
+        assertFalse(snapshotDir.exists());
+        try (ZipFile zip = new ZipFile(zipFile)) {
+            ZipEntry entry = zip.stream().filter(e -> e.getName().endsWith("config-export.csv")).findFirst().orElseThrow();
+            assertEquals("*****", new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8));
+        }
+        InOrder progress = inOrder(progressListener);
+        progress.verify(progressListener).checkpoint("corp", 20, 22);
+        progress.verify(progressListener).checkpoint("corp", 21, 22);
+        progress.verify(progressListener).checkpoint("corp", 22, 22);
+    }
+
+    private void whenListeners(ISnapshotUtilListener... listeners) {
+        IExtensionService extensionService = mock(IExtensionService.class);
+        when(engine.getExtensionService()).thenReturn(extensionService);
+        when(extensionService.getExtensionPointList(ISnapshotUtilListener.class)).thenReturn(Arrays.asList(listeners));
     }
 }

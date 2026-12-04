@@ -511,13 +511,18 @@ public class SnapshotUtil {
         }
         log.info("Writing logging configuration");
         writeLoggingConfigFiles(tmpDir);
-        checkpoint(engine, listener, stepNumber++, totalSteps);
+        return finishSnapshot(engine, listener, tmpDir, stepNumber, totalSteps);
+    }
+
+    protected static File finishSnapshot(ISymmetricEngine engine, IProgressListener listener, File tmpDir, int stepNumber, int totalSteps) {
+        checkpoint(engine, listener, stepNumber, totalSteps);
         notifyAfterSnapshot(engine, tmpDir);
         log.info("Packaging ZIP file");
-        checkpoint(engine, listener, stepNumber++, totalSteps);
+        checkpoint(engine, listener, stepNumber + 1, totalSteps);
         File jarFile = packageSnapshot(engine, tmpDir);
-        checkpoint(engine, listener, stepNumber, totalSteps);
-        log.info("Done creating snapshot file in {} steps", stepNumber);
+        int lastStepNumber = stepNumber + 2;
+        checkpoint(engine, listener, lastStepNumber, totalSteps);
+        log.info("Done creating snapshot file in {} steps", lastStepNumber);
         return jarFile;
     }
 
