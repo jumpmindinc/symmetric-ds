@@ -64,6 +64,7 @@ final public class Constants {
     public static final String DEPLOYMENT_SUB_TYPE_LOG_BASED = "log-based";
     public static final String DEPLOYMENT_SUB_TYPE_TRIGGER_BASED = "trigger-based";
     public static final String DEPLOYMENT_SUB_TYPE_TIME_BASED = "time-based";
+    public static final String DEPLOYMENT_SUB_TYPE_REST_SOURCE = "rest-source";
     /**
      * Use this value for the router_id in {@link DataEvent} if the router is unknown.
      */
