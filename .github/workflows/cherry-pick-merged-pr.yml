@@ -217,19 +217,36 @@ jobs:
         env:
           UNIQUE_BRANCH: ${{ steps.git-setup.outputs.unique_branch }}
           COMMIT_HASH: ${{ needs.compute-destination-branches.outputs.commit_hash }}
+          TARGET_BRANCH: ${{ matrix.branch }}
         run: |
           git status
           git checkout -b "$UNIQUE_BRANCH"
-          if ! git cherry-pick "$COMMIT_HASH"; then
-            echo "has_conflict=true" >> $GITHUB_OUTPUT
+          git cat-file -e "$COMMIT_HASH^{commit}"
+          git cherry-pick --no-commit "$COMMIT_HASH" || echo "Cherry-pick stopped on conflicts; resolving lockfiles first."
+          # Each release branch generates its own lockfiles (SYM-8402): keep the target's lockfiles and drop the ones it lacks.
+          git diff --name-only HEAD -- ':(glob)**/gradle.lockfile' | while IFS= read -r lockfile; do
+            if git cat-file -e "HEAD:$lockfile" 2>/dev/null; then
+              git checkout HEAD -- "$lockfile"
+            else
+              git rm -q -f -- "$lockfile"
+            fi
+          done
+          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+            echo "has_conflict=true" >> "$GITHUB_OUTPUT"
             git status
-            git add -u
-            git cherry-pick --continue --no-edit
           fi
+          git add -u
+          if git diff --cached --quiet; then
+            echo "is_empty=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$COMMIT_HASH changes only lockfiles, which $TARGET_BRANCH generates itself; no PR needed."
+            exit 0
+          fi
+          git commit --no-edit -C "$COMMIT_HASH"
           git push --set-upstream origin "$UNIQUE_BRANCH"
 
       - name: Open PR
         id: open-pr
+        if: steps.cherry-pick.outputs.is_empty != 'true'
         uses: actions/github-script@v8.0.0
         env:
           PR_NUMBER: ${{ needs.compute-destination-branches.outputs.pr_number }}
