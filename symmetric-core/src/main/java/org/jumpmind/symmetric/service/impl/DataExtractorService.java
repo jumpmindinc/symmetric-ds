@@ -1515,6 +1515,32 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
     }
 
     @Override
+<<<<<<< HEAD
+=======
+    public List<ExtractRequest> getTablesForExtractByLoadId(ISqlTransaction transaction, long loadId) {
+        return transaction.query(getSql("selectTablesForExtractByLoadId"), new ExtractRequestMapper(), new Object[] { loadId, engine.getNodeId() }, null);
+    }
+
+    @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndNodeId(ISqlTransaction transaction, long loadId, String nodeId) {
+        return transaction.query(getSql("selectTablesForExtractByLoadIdAndNodeId"), new ExtractRequestMapper(), new Object[] { loadId, nodeId }, null);
+    }
+
+    @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(long loadId, String sourceNodeId, String nodeId) {
+        return sqlTemplate.query(getSql("selectTablesForExtractByLoadIdAndSourceNodeIdAndNodeId"), new ExtractRequestMapper(), loadId, sourceNodeId,
+                nodeId);
+    }
+
+    @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(ISqlTransaction transaction, long loadId, String sourceNodeId,
+            String nodeId) {
+        return transaction.query(getSql("selectTablesForExtractByLoadIdAndSourceNodeIdAndNodeId"), new ExtractRequestMapper(),
+                new Object[] { loadId, sourceNodeId, nodeId }, null);
+    }
+
+    @Override
+>>>>>>> fb0a2d0636 (SYM-8347: Look up a load's extract requests by source node and target node (#1392))
     public void updateExtractRequestLoadTime(ISqlTransaction transaction, Date loadTime, OutgoingBatch outgoingBatch) {
         if (platform.supportsParametersInSelect()) {
             transaction.prepareAndExecute(getSql("updateExtractRequestLoadTime"), outgoingBatch.getBatchId(), new Date(),
