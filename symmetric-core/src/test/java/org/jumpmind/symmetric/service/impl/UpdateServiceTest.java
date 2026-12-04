@@ -40,16 +40,21 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.common.ContextConstants;
+import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.update.CheckInAnswerLatestRelease;
+import org.jumpmind.symmetric.update.CheckInEnvSection;
+import org.jumpmind.symmetric.update.CheckInHealthMetric;
+import org.jumpmind.symmetric.update.CheckInHealthSection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +74,7 @@ class UpdateServiceTest {
     private static final String INSTANCE_ID = "testhost-0b5e1c52-6f0e-4bd4-a1f6-3f3c1d7e9a10";
     private ISymmetricEngine engine;
     private ISqlTemplate sqlTemplateDirty;
+    private IParameterService parameterService;
     private UpdateService updateService;
     private HttpServer httpServer;
     private URI updateUri;
@@ -77,7 +83,7 @@ class UpdateServiceTest {
     @BeforeEach
     void setUp() {
         engine = mock(ISymmetricEngine.class, RETURNS_DEEP_STUBS);
-        IParameterService parameterService = mock(IParameterService.class);
+        parameterService = mock(IParameterService.class);
         when(parameterService.getTablePrefix()).thenReturn("sym");
         ISymmetricDialect symmetricDialect = mock(ISymmetricDialect.class, RETURNS_DEEP_STUBS);
         sqlTemplateDirty = mock(ISqlTemplate.class);
@@ -202,6 +208,27 @@ class UpdateServiceTest {
     }
 
     @Test
+    void testSendUsageStatsFalseLeavesOutUsageAndHealth() {
+        UpdateService registrationService = startWithUsageStatsOff(new UpdateService(engine) {
+            @Override
+            protected CheckInHealthSection generateHealthSection() {
+                return new CheckInHealthSection().addInterval(CheckInHealthMetric.ENGINE_RESTARTS, new Date(), 0, 1, 1);
+            }
+        });
+        JsonObject checkIn = registrationService.buildCheckIn().toJsonObject();
+        assertFalse(checkIn.has(CheckInEnvSection.SECTION_NAME));
+        assertFalse(checkIn.has(CheckInHealthSection.SECTION_NAME));
+    }
+
+    @Test
+    void testCheckSoftwareUpdatesFindsTheLatestVersionWithUsageStatsOff() throws IOException {
+        startServer("{\"version\":\"3.19.5\",\"link\":\"https://example.com/d\"}");
+        startWithUsageStatsOff(updateService).checkForUpdates();
+        assertEquals("3.19.5", updateService.getLatestVersion());
+        assertTrue(updateService.isNewVersionAvailable());
+    }
+
+    @Test
     void testIsNewVersionAvailableIsFalseBeforeAnyAnswer() {
         assertFalse(updateService.isNewVersionAvailable());
     }
@@ -222,5 +249,14 @@ class UpdateServiceTest {
         });
         httpServer.start();
         updateUri = URI.create("http://127.0.0.1:" + httpServer.getAddress().getPort() + UPDATE_PATH);
+    }
+
+    private UpdateService startWithUsageStatsOff(UpdateService service) {
+        when(parameterService.is(ParameterConstants.SEND_USAGE_STATS, true)).thenReturn(false);
+        when(parameterService.is(ParameterConstants.CHECK_SOFTWARE_UPDATES, true)).thenReturn(true);
+        when(engine.isRegistrationNode()).thenReturn(true);
+        service.init();
+        service.stop();
+        return service;
     }
 }
