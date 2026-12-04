@@ -48,25 +48,9 @@ public interface IContextService {
 
     public int delete(ISqlTransaction transaction, String name);
 
-    /**
-     * Deletes the value only while it is still the expected value, so a value that was replaced meanwhile is kept.
-     * 
-     * @return the number of rows deleted
-     */
-    public int delete(ISqlTransaction transaction, String name, String expectedValue);
-
     public int delete(String name);
 
     public void save(String name, String value);
 
     public void save(ISqlTransaction transaction, String name, String value);
-
-    /**
-     * Saves the value only while the stored value is still the expected one, as a single atomic statement.
-     * 
-     * @param expectedValue
-     *            the value read earlier, or null when the name was not stored yet
-     * @return false when another writer changed or created the value first, so the caller can read it again and retry
-     */
-    public boolean saveIfUnchanged(String name, String expectedValue, String value);
 }

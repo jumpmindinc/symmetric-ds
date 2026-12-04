@@ -25,7 +25,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.jumpmind.db.sql.ISqlTransaction;
-import org.jumpmind.db.sql.UniqueKeyException;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.service.IContextService;
 import org.jumpmind.symmetric.service.IParameterService;
@@ -68,15 +67,11 @@ public class ContextService extends AbstractService implements IContextService {
         return sqlTemplate.queryForString(getSql("selectSql"), name);
     }
 
+    @Override
     public Map<String, String> getStrings(String namePrefix) {
-        Map<String, String> valuesByName = new LinkedHashMap<>();
-        sqlTemplate.query(getSql("selectByPrefixSql"), row -> {
-            String name = row.getString("name");
-            if (name.startsWith(namePrefix)) {
-                valuesByName.put(name, row.getString("context_value"));
-            }
-            return name;
-        }, namePrefix + "%");
+        Map<String, String> storedByName = sqlTemplate.queryForMap(getSql("selectByPrefixSql"), "name", "context_value", namePrefix + "%");
+        Map<String, String> valuesByName = new LinkedHashMap<>(storedByName);
+        valuesByName.keySet().removeIf(name -> !name.startsWith(namePrefix));
         return valuesByName;
     }
 
@@ -90,10 +85,6 @@ public class ContextService extends AbstractService implements IContextService {
 
     public int delete(ISqlTransaction transaction, String name) {
         return transaction.prepareAndExecute(getSql("deleteSql"), name);
-    }
-
-    public int delete(ISqlTransaction transaction, String name, String expectedValue) {
-        return transaction.prepareAndExecute(getSql("deleteIfUnchangedSql"), name, expectedValue);
     }
 
     public int delete(String name) {
@@ -115,18 +106,6 @@ public class ContextService extends AbstractService implements IContextService {
             if (count <= 0) {
                 sqlTemplate.update(getSql("insertSql"), name, value, new Date());
             }
-        }
-    }
-
-    @Override
-    public boolean saveIfUnchanged(String name, String expectedValue, String value) {
-        if (expectedValue != null) {
-            return sqlTemplate.update(getSql("updateIfUnchangedSql"), value, new Date(), name, expectedValue) > 0;
-        }
-        try {
-            return sqlTemplate.update(getSql("insertSql"), name, value, new Date()) > 0;
-        } catch (UniqueKeyException e) {
-            return false;
         }
     }
 }
