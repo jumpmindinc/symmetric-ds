@@ -791,7 +791,7 @@ public class PurgeService extends AbstractService implements IPurgeService {
                     break;
                 }
                 if (nextId > maxId + 1) {
-                    log.info("Skipping empty space in {} from {} to {}", name, maxId + 1, nextId - 1);
+                    log.debug("Skipping empty space in {} from {} to {}", name, maxId + 1, nextId - 1);
                     minId = nextId;
                     continue;
                 }
