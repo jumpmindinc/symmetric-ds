@@ -2,12 +2,19 @@ package org.jumpmind.db.platform.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Types;
+import java.util.List;
 import java.util.stream.Stream;
 
+import org.jumpmind.db.alter.ColumnSizeChange;
+import org.jumpmind.db.alter.IModelChange;
+import org.jumpmind.db.alter.ModelComparator;
 import org.jumpmind.db.model.Column;
+import org.jumpmind.db.model.ColumnTypes;
+import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.TypeMap;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
@@ -171,21 +178,88 @@ public class PostgreSqlDdlBuilderTest {
         return new Table("test_computed", idCol, aCol, bCol, computedCol);
     }
 
-    @Test
-    void testAreColumnSizesTheSame_timestamptzWithoutDesiredSize_matchesDefaultPrecision() {
+    @ParameterizedTest(name = "[{index}] {1} live=({2},{3}) desired=({4},{5}) => {6}")
+    @MethodSource("areColumnSizesTheSameCases")
+    void testAreColumnSizesTheSame(int typeCode, String platformType, String liveSize, int livePlatformSize, String desiredSize,
+            int desiredPlatformSize, boolean expected) {
         PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
-        Column live = timestamptzColumn(null, 6);
-        assertTrue(ddlBuilder.areColumnSizesTheSame(live, timestamptzColumn(null, -1)));
-        assertTrue(ddlBuilder.areColumnSizesTheSame(live, timestamptzColumn("6", -1)));
-        assertTrue(ddlBuilder.areColumnSizesTheSame(live, timestamptzColumn(null, 6)));
+        Column live = new Column("c1");
+        live.setMappedTypeCode(typeCode);
+        live.setSize(liveSize);
+        live.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, platformType, livePlatformSize, -1, null));
+        Column desired = new Column("c1");
+        desired.setMappedTypeCode(typeCode);
+        desired.setSize(desiredSize);
+        desired.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, platformType, desiredPlatformSize, -1, null));
+        assertEquals(expected, ddlBuilder.areColumnSizesTheSame(live, desired));
+    }
+
+    private static Stream<Arguments> areColumnSizesTheSameCases() {
+        return Stream.of(
+                Arguments.of(ColumnTypes.TIMESTAMPTZ, "TIMESTAMPTZ", "6", 6, null, -1, true),
+                Arguments.of(ColumnTypes.TIMESTAMPTZ, "TIMESTAMPTZ", "6", 6, "6", -1, true),
+                Arguments.of(ColumnTypes.TIMESTAMPTZ, "TIMESTAMPTZ", "6", 6, null, 6, true),
+                Arguments.of(ColumnTypes.TIMESTAMPTZ, "TIMESTAMPTZ", null, -1, null, 6, true),
+                Arguments.of(ColumnTypes.TIMESTAMPTZ, "TIMESTAMPTZ", "6", 6, "3", -1, false),
+                Arguments.of(ColumnTypes.TIMESTAMPTZ, "TIMESTAMPTZ", "6", 6, null, 3, false),
+                Arguments.of(ColumnTypes.TIMESTAMPTZ, "TIMESTAMPTZ", "0", 0, null, -1, false),
+                Arguments.of(Types.TIMESTAMP, "TIMESTAMP", "6", 6, null, -1, true),
+                Arguments.of(Types.TIME, "TIME", "6", 6, null, -1, true),
+                Arguments.of(ColumnTypes.TIMETZ, "TIMETZ", "6", 6, null, -1, true),
+                Arguments.of(Types.VARCHAR, "UUID", "36", -1, "36", -1, true),
+                Arguments.of(Types.VARCHAR, "VARCHAR", "2147483647", -1, "2147483647", -1, true),
+                Arguments.of(Types.VARCHAR, "VARCHAR", "50", 50, "100", 100, false));
     }
 
     @Test
-    void testAreColumnSizesTheSame_timestamptzWithDifferentDesiredSize_detectsChange() {
+    void testCompareTables_uuidColumnReadFromBothSides_hasNoChanges() {
         PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
-        Column live = timestamptzColumn(null, 6);
-        assertFalse(ddlBuilder.areColumnSizesTheSame(live, timestamptzColumn("3", -1)));
-        assertFalse(ddlBuilder.areColumnSizesTheSame(live, timestamptzColumn(null, 3)));
+        Column liveUid = new Column("uid");
+        liveUid.setMappedTypeCode(Types.VARCHAR);
+        liveUid.setSize("36");
+        liveUid.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "UUID", -1, -1, null));
+        Table live = new Table("item", new Column("id", true, Types.INTEGER, 10, 0), liveUid);
+        Column desiredUid = new Column("uid");
+        desiredUid.setMappedTypeCode(Types.VARCHAR);
+        desiredUid.setSize("36");
+        desiredUid.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "UUID", -1, -1, null));
+        Table desired = new Table("item", new Column("id", true, Types.INTEGER, 10, 0), desiredUid);
+        ModelComparator comparator = new ModelComparator(ddlBuilder, ddlBuilder.getDatabaseInfo(), false);
+        assertEquals(List.of(), comparator.compareTables(new Database(), live, new Database(), desired));
+    }
+
+    @Test
+    void testCompareTables_timestamptzWithoutDesiredSize_hasNoChanges() {
+        PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
+        Column liveCreatedAt = new Column("created_at");
+        liveCreatedAt.setMappedType(TypeMap.TIMESTAMPTZ);
+        liveCreatedAt.setSize("6");
+        liveCreatedAt.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "TIMESTAMPTZ", 6, -1, null));
+        Table live = new Table("item", new Column("id", true, Types.INTEGER, 10, 0), liveCreatedAt);
+        Column desiredCreatedAt = new Column("created_at");
+        desiredCreatedAt.setMappedType(TypeMap.TIMESTAMPTZ);
+        desiredCreatedAt.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "TIMESTAMPTZ", -1, -1, null));
+        Table desired = new Table("item", new Column("id", true, Types.INTEGER, 10, 0), desiredCreatedAt);
+        ModelComparator comparator = new ModelComparator(ddlBuilder, ddlBuilder.getDatabaseInfo(), false);
+        assertEquals(List.of(), comparator.compareTables(new Database(), live, new Database(), desired));
+    }
+
+    @Test
+    void testCompareTables_timestamptzWithSmallerDesiredSize_changesSize() {
+        PostgreSqlDdlBuilder ddlBuilder = new PostgreSqlDdlBuilder();
+        Column liveCreatedAt = new Column("created_at");
+        liveCreatedAt.setMappedType(TypeMap.TIMESTAMPTZ);
+        liveCreatedAt.setSize("6");
+        liveCreatedAt.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "TIMESTAMPTZ", 6, -1, null));
+        Table live = new Table("item", new Column("id", true, Types.INTEGER, 10, 0), liveCreatedAt);
+        Column desiredCreatedAt = new Column("created_at");
+        desiredCreatedAt.setMappedType(TypeMap.TIMESTAMPTZ);
+        desiredCreatedAt.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "TIMESTAMPTZ", 3, -1, null));
+        Table desired = new Table("item", new Column("id", true, Types.INTEGER, 10, 0), desiredCreatedAt);
+        ModelComparator comparator = new ModelComparator(ddlBuilder, ddlBuilder.getDatabaseInfo(), false);
+        List<IModelChange> changes = comparator.compareTables(new Database(), live, new Database(), desired);
+        assertEquals(1, changes.size());
+        assertInstanceOf(ColumnSizeChange.class, changes.get(0));
     }
 
     @Test
@@ -203,13 +277,5 @@ public class PostgreSqlDdlBuilderTest {
         assertEquals("time(6) without time zone", PostgreSqlDdlBuilder.moveSizeBeforeTimeZoneClause("time without time zone(6)"));
         assertEquals("TIMESTAMPTZ(6)", PostgreSqlDdlBuilder.moveSizeBeforeTimeZoneClause("TIMESTAMPTZ(6)"));
         assertEquals("TIMESTAMP WITH TIME ZONE", PostgreSqlDdlBuilder.moveSizeBeforeTimeZoneClause("TIMESTAMP WITH TIME ZONE"));
-    }
-
-    private static Column timestamptzColumn(String size, int platformSize) {
-        Column column = new Column("created_at");
-        column.setMappedType(TypeMap.TIMESTAMPTZ);
-        column.setSize(size);
-        column.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "TIMESTAMPTZ", platformSize, -1, null));
-        return column;
     }
 }

@@ -164,6 +164,23 @@ public class DatabasePlatformTest {
     }
 
     @Test
+    public void testUuidReadFromDatabaseIsNotAltered() {
+        assumeTrue(platform.getName().startsWith(DatabaseNamesConstants.POSTGRESQL));
+        Table table = new Table("TEST_UUID_SIZE");
+        table.addColumn(new Column("ID1", true));
+        table.getColumnWithName("ID1").setTypeCode(Types.INTEGER);
+        table.getColumnWithName("ID1").setRequired(true);
+        Column uid = new Column("UID");
+        uid.setTypeCode(Types.VARCHAR);
+        uid.setSize("36");
+        uid.addPlatformColumn(new PlatformColumn(DatabaseNamesConstants.POSTGRESQL, "UUID", -1, -1, null));
+        table.addColumn(uid);
+        Table tableFromDatabase = dropCreateAndThenReadTable(table);
+        assertEquals("UUID", tableFromDatabase.getColumnWithName("UID").findPlatformColumn(platform.getName()).getType().toUpperCase());
+        assertEquals("", platform.getDdlBuilder().alterTable(tableFromDatabase, tableFromDatabase.copy()).trim());
+    }
+
+    @Test
     public void testChangeNotNullToNullColumn() throws Exception {
         Table table = new Table("TEST_NULL_DEFAULT");
         table.addColumn(new Column("ID1", true));
