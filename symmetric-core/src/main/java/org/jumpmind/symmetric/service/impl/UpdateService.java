@@ -20,26 +20,16 @@
  */
 package org.jumpmind.symmetric.service.impl;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.io.UnsupportedEncodingException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
-import java.net.HttpURLConnection;
-import java.net.MalformedURLException;
 import java.net.URI;
-import java.net.URL;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
+import java.time.Duration;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -55,18 +45,23 @@ import org.jumpmind.symmetric.model.Router;
 import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.service.IContextService;
 import org.jumpmind.symmetric.service.IUpdateService;
+import org.jumpmind.symmetric.update.CheckInEnvSection;
+import org.jumpmind.symmetric.update.CheckInRequest;
+import org.jumpmind.symmetric.update.ICheckInSection;
+import org.jumpmind.symmetric.update.CheckInAnswerLatestRelease;
+import org.jumpmind.symmetric.update.UpdateCheckClient;
 import org.jumpmind.util.AppUtils;
 import org.slf4j.MDC;
 
-import com.google.gson.Gson;
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonToken;
-
 public class UpdateService extends AbstractService implements IUpdateService {
+    public static final String EDITION_COMMUNITY = "community";
+    protected static final String UPDATE_URL_PREFIX = "https://status.jumpmind.com/api/public/v1/getlatest/symmetricds/";
+    protected static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+    protected static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+    private static final Set<String> SYSTEM_CHANNEL_IDS = Set.of(Constants.CHANNEL_CONFIG, Constants.CHANNEL_DYNAMIC, Constants.CHANNEL_FILESYNC,
+            Constants.CHANNEL_FILESYNC_RELOAD, Constants.CHANNEL_HEARTBEAT, Constants.CHANNEL_RELOAD);
     protected final long MILLIS_BETWEEN_CHECKS = 86400000l;
     protected final long MILLIS_AFTER_NODE_OFFLINE = 86400000l;
-    protected static final int CONNECT_TIMEOUT_MILLIS = 10000;
-    protected static final int READ_TIMEOUT_MILLIS = 30000;
     protected ISymmetricEngine engine;
     protected boolean sendUsage;
     protected boolean checkUpdates;
@@ -74,6 +69,7 @@ public class UpdateService extends AbstractService implements IUpdateService {
     protected String downloadUrl;
     protected Thread sleepThread;
     protected boolean stopped = false;
+    private UpdateCheckClient updateCheckClient;
 
     public UpdateService(ISymmetricEngine engine) {
         super(engine.getParameterService(), engine.getSymmetricDialect());
@@ -109,17 +105,14 @@ public class UpdateService extends AbstractService implements IUpdateService {
     public void checkForUpdates() {
         try {
             log.debug("Starting check for updates");
-            Map<String, Object> prop = getProperties();
-            if (sendUsage) {
-                addUsageProperties(prop);
-            }
-            byte[] postData = getPostData(prop);
-            postDataForVersion(getUpdateUrl(), postData);
-            if (checkUpdates && latestVersion != null && Version.isOlderThanVersion(Version.version(), latestVersion)) {
+            Optional<CheckInAnswerLatestRelease> answer = getUpdateCheckClient().postCheckIn(getUpdateUri(), buildCheckIn());
+            answer.ifPresent(this::acceptAnswer);
+            if (checkUpdates && isNewVersionAvailable()) {
                 log.warn("New version of SymmetricDS (" + latestVersion + ") is available for download from " + downloadUrl);
             }
-        } catch (MalformedURLException e) {
-            log.debug("Failed to obtain URL for checking updates", e);
+        } catch (InterruptedException e) {
+            log.debug("Interrupted while checking for updates");
+            Thread.currentThread().interrupt();
         } catch (Exception e) {
             log.debug("Failed to communicate for checking updates", e);
         } finally {
@@ -127,116 +120,88 @@ public class UpdateService extends AbstractService implements IUpdateService {
         }
     }
 
-    protected byte[] getPostData(Map<String, Object> prop) throws UnsupportedEncodingException {
-        StringBuilder sb = new StringBuilder();
-        for (Object key : prop.keySet()) {
-            Object value = prop.get(key);
-            sb.append(URLEncoder.encode(key.toString(), StandardCharsets.UTF_8.name())).append("=");
-            sb.append(URLEncoder.encode(value == null ? "" : value.toString(), StandardCharsets.UTF_8.name())).append("&");
+    protected void acceptAnswer(CheckInAnswerLatestRelease answer) {
+        latestVersion = answer.getVersion();
+        downloadUrl = answer.getLink().orElse(null);
+    }
+
+    protected CheckInRequest buildCheckIn() {
+        CheckInRequest checkIn = CheckInRequest.of(getInstanceId(), getLegacyGuid(), getEdition(), Version.version(), AppUtils.getTimezoneOffset());
+        if (sendUsage) {
+            CheckInEnvSection envSection = new CheckInEnvSection();
+            addEnvSection(envSection);
+            checkIn.withSection(envSection);
         }
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
+        getCheckInSections().forEach(checkIn::withSection);
+        return checkIn;
     }
 
-    protected int getConnectTimeoutMillis() {
-        return CONNECT_TIMEOUT_MILLIS;
+    protected String getInstanceId() {
+        return engine.getClusterService().getInstanceId();
     }
 
-    protected int getReadTimeoutMillis() {
-        return READ_TIMEOUT_MILLIS;
-    }
-
-    protected void postDataForVersion(URL url, byte[] postData) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        try {
-            conn.setConnectTimeout(getConnectTimeoutMillis());
-            conn.setReadTimeout(getReadTimeoutMillis());
-            conn.setRequestMethod("POST");
-            conn.setDoOutput(true);
-            conn.setFixedLengthStreamingMode(postData.length);
-            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-            conn.connect();
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(postData);
-            }
-            int responseCode = conn.getResponseCode();
-            if (responseCode == HttpURLConnection.HTTP_OK) {
-                parseHeaders(conn);
-                parseResponse(conn);
-            } else {
-                log.debug("Check for updates at {} returned HTTP response code {}", url, responseCode);
-                drainErrorStream(conn);
-            }
-        } finally {
-            conn.disconnect();
-        }
-    }
-
-    protected void drainErrorStream(HttpURLConnection conn) throws IOException {
-        try (InputStream errorStream = conn.getErrorStream()) {
-            if (errorStream != null) {
-                errorStream.transferTo(OutputStream.nullOutputStream());
-            }
-        }
-    }
-
-    protected void parseHeaders(HttpURLConnection conn) {
-    }
-
-    protected void parseResponse(HttpURLConnection conn) throws IOException {
-        Gson gson = new Gson();
-        try (JsonReader reader = gson.newJsonReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-            reader.beginObject();
-            while (reader.hasNext()) {
-                String fieldName = reader.nextName();
-                if (reader.peek() != JsonToken.STRING) {
-                    reader.skipValue();
-                } else if ("version".equals(fieldName)) {
-                    latestVersion = reader.nextString();
-                } else if ("link".equals(fieldName)) {
-                    downloadUrl = reader.nextString();
-                } else {
-                    reader.skipValue();
-                }
-            }
-            reader.endObject();
-        }
-    }
-
-    protected Map<String, Object> getProperties() {
-        Map<String, Object> prop = new HashMap<String, Object>();
+    protected String getLegacyGuid() {
         IContextService contextService = engine.getContextService();
         String guid = contextService.getString(ContextConstants.GUID);
         if (guid == null) {
             guid = UUID.randomUUID().toString();
             contextService.save(ContextConstants.GUID, guid);
         }
-        prop.put(ContextConstants.GUID, guid.replace("-", ""));
-        prop.put("time_zone", AppUtils.getTimezoneOffset());
-        prop.put("version", Version.version());
-        return prop;
+        return guid.replace("-", "");
     }
 
-    protected void addUsageProperties(Map<String, Object> prop) {
+    protected String getEdition() {
+        return EDITION_COMMUNITY;
+    }
+
+    protected URI getUpdateUri() {
+        return URI.create(UPDATE_URL_PREFIX + getEdition());
+    }
+
+    protected List<ICheckInSection> getCheckInSections() {
+        return Collections.emptyList();
+    }
+
+    protected synchronized UpdateCheckClient getUpdateCheckClient() {
+        if (updateCheckClient == null) {
+            updateCheckClient = new UpdateCheckClient(getConnectTimeout(), getRequestTimeout());
+        }
+        return updateCheckClient;
+    }
+
+    protected Duration getConnectTimeout() {
+        return CONNECT_TIMEOUT;
+    }
+
+    protected Duration getRequestTimeout() {
+        return REQUEST_TIMEOUT;
+    }
+
+    protected void addEnvSection(CheckInEnvSection envSection) {
+        addHostFacts(envSection);
+        addConfigurationCounts(envSection);
+        addDatabaseFacts(envSection);
+        addTrafficCounts(envSection);
+    }
+
+    private void addHostFacts(CheckInEnvSection envSection) {
         Node node = engine.getNodeService().findIdentity();
-        prop.put("node_id", node.getNodeId());
-        prop.put("node_group_id", node.getNodeGroupId());
-        prop.put("hostname", AppUtils.getHostName());
-        prop.put("ip_address", AppUtils.getIpAddress());
-        OperatingSystemMXBean osBean = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
-        prop.put("os_processors", String.valueOf(osBean.getAvailableProcessors()));
-        prop.put("os_name", System.getProperty("os.name"));
-        prop.put("os_arch", System.getProperty("os.arch"));
-        prop.put("os_version", System.getProperty("os.version"));
-        prop.put("jvm_title", Runtime.class.getPackage().getImplementationTitle());
-        prop.put("jvm_vendor", Runtime.class.getPackage().getImplementationVendor());
-        prop.put("jvm_version", Runtime.class.getPackage().getImplementationVersion());
-        prop.put("jvm_memory", String.valueOf(Runtime.getRuntime().maxMemory()));
-        prop.put("nodes", engine.getNodeService().findAllNodeSecurity(true).size());
+        OperatingSystemMXBean osBean = ManagementFactory.getOperatingSystemMXBean();
+        envSection.set("nodeId", node.getNodeId()).set("nodeGroupId", node.getNodeGroupId()).set("hostname", AppUtils.getHostName())
+                .set("ipAddress", AppUtils.getIpAddress()).set("osProcessors", osBean.getAvailableProcessors())
+                .set("osName", System.getProperty("os.name")).set("osArch", System.getProperty("os.arch"))
+                .set("osVersion", System.getProperty("os.version")).set("jvmTitle", Runtime.class.getPackage().getImplementationTitle())
+                .set("jvmVendor", Runtime.class.getPackage().getImplementationVendor())
+                .set("jvmVersion", Runtime.class.getPackage().getImplementationVersion()).set("jvmMemory", Runtime.getRuntime().maxMemory())
+                .set("nodes", engine.getNodeService().findAllNodeSecurity(true).size());
+        addClusterFacts(envSection, node);
+    }
+
+    private void addClusterFacts(CheckInEnvSection envSection, Node node) {
         int clusterNodeCount = 0;
         Date nodeCreateDate = null;
-        boolean isClustered = engine.getParameterService().is(ParameterConstants.CLUSTER_LOCKING_ENABLED);
+        boolean isClustered = parameterService.is(ParameterConstants.CLUSTER_LOCKING_ENABLED);
         long offlineTime = System.currentTimeMillis() - MILLIS_AFTER_NODE_OFFLINE;
-        SimpleDateFormat dateFormat = new SimpleDateFormat("yyyyMMdd");
         for (NodeHost host : engine.getNodeService().findNodeHosts(node.getNodeId())) {
             if (isClustered && host.getHeartbeatTime() != null && host.getHeartbeatTime().getTime() >= offlineTime) {
                 clusterNodeCount++;
@@ -245,36 +210,27 @@ public class UpdateService extends AbstractService implements IUpdateService {
                 nodeCreateDate = host.getCreateTime();
             }
         }
-        prop.put("cluster.nodes", clusterNodeCount);
-        prop.put("node_create_date", nodeCreateDate == null ? "" : dateFormat.format(nodeCreateDate));
-        prop.put("node_groups", engine.getConfigurationService().getNodeGroups().size());
-        Map<String, Channel> channels = engine.getConfigurationService().getChannels(false);
+        envSection.set("clusterNodes", clusterNodeCount).setDate("nodeCreateDate", nodeCreateDate);
+    }
+
+    private void addConfigurationCounts(CheckInEnvSection envSection) {
         int channelCount = 0;
-        int advChannelCount = 0;
-        for (String name : channels.keySet()) {
-            if (!(name.equals("config") || name.equals("dynamic") || name.equals("filesync") || name.equals("filesync_reload")
-                    || name.equals("heartbeat") || name.equals("reload"))) {
+        int advancedChannelCount = 0;
+        for (Map.Entry<String, Channel> entry : engine.getConfigurationService().getChannels(false).entrySet()) {
+            if (!SYSTEM_CHANNEL_IDS.contains(entry.getKey())) {
                 channelCount++;
             }
-            Channel channel = channels.get(name);
-            if (!channel.getDataLoaderType().equals("default")) {
-                advChannelCount++;
+            if (!entry.getValue().getDataLoaderType().equals("default")) {
+                advancedChannelCount++;
             }
         }
-        prop.put("channels", channelCount);
-        prop.put("channels_advanced", advChannelCount);
-        engine.getConfigurationService().getNodeGroupLinks(false).size();
         List<Router> routers = engine.getTriggerRouterService().getRouters(false);
-        int advRouterCount = 0;
+        int advancedRouterCount = 0;
         for (Router router : routers) {
             if (!router.getRouterType().equals("default")) {
-                advRouterCount++;
+                advancedRouterCount++;
             }
         }
-        prop.put("routers", routers.size());
-        prop.put("routers_advanced", advRouterCount);
-        prop.put("triggers", engine.getTriggerRouterService().getTriggers().size());
-        prop.put("trigger_routers", engine.getTriggerRouterService().getTriggerRouters(false).size());
         int tableCount = 0;
         int columnCount = 0;
         for (TriggerHistory hist : engine.getTriggerRouterService().getActiveTriggerHistoriesFromCache()) {
@@ -283,46 +239,46 @@ public class UpdateService extends AbstractService implements IUpdateService {
                 columnCount += hist.getParsedColumnNames().length;
             }
         }
-        prop.put("tables", tableCount);
-        prop.put("table_columns", columnCount);
-        prop.put("file_triggers", engine.getFileSyncService().getFileTriggers().size());
-        prop.put("conflicts", engine.getDataLoaderService().getConflictSettingsNodeGroupLinks().size());
-        prop.put("transforms", engine.getTransformService().getTransformTables(false).size());
-        prop.put("load_filters", engine.getLoadFilterService().getLoadFilterNodeGroupLinks().size());
-        prop.put("extensions", engine.getExtensionService().getExtensions().size());
-        prop.put("db_type", symmetricDialect.getName());
-        prop.put("db_version", symmetricDialect.getVersion());
-        long mobileNodeCount = 0;
-        Set<String> databaseTypes = new HashSet<String>();
+        envSection.set("nodeGroups", engine.getConfigurationService().getNodeGroups().size()).set("channels", channelCount)
+                .set("channelsAdvanced", advancedChannelCount).set("routers", routers.size()).set("routersAdvanced", advancedRouterCount)
+                .set("triggers", engine.getTriggerRouterService().getTriggers().size())
+                .set("triggerRouters", engine.getTriggerRouterService().getTriggerRouters(false).size()).set("tables", tableCount)
+                .set("tableColumns", columnCount).set("fileTriggers", engine.getFileSyncService().getFileTriggers().size())
+                .set("conflicts", engine.getDataLoaderService().getConflictSettingsNodeGroupLinks().size())
+                .set("transforms", engine.getTransformService().getTransformTables(false).size())
+                .set("loadFilters", engine.getLoadFilterService().getLoadFilterNodeGroupLinks().size())
+                .set("extensions", engine.getExtensionService().getExtensions().size());
+    }
+
+    private void addDatabaseFacts(CheckInEnvSection envSection) {
+        int mobileNodeCount = 0;
         for (Node clientNode : engine.getNodeService().findAllNodes()) {
-            String databaseType = clientNode.getDatabaseType() + " " + clientNode.getDatabaseVersion();
-            if (databaseTypes.add(databaseType)) {
-                prop.put("db_type_" + databaseTypes.size(), clientNode.getDatabaseType());
-                prop.put("db_version_" + databaseTypes.size(), clientNode.getDatabaseVersion());
-                if (databaseTypes.size() == 10) {
-                    break;
-                }
-            }
+            envSection.addClientDatabase(clientNode.getDatabaseType(), clientNode.getDatabaseVersion());
             String deployType = clientNode.getDeploymentType();
-            if (deployType.equals("android") || deployType.equals(Constants.DEPLOYMENT_TYPE_CCLIENT)) {
+            if ("android".equals(deployType) || Constants.DEPLOYMENT_TYPE_CCLIENT.equals(deployType)) {
                 mobileNodeCount++;
             }
         }
-        prop.put("mobile_nodes", mobileNodeCount);
-        Calendar cal = Calendar.getInstance();
-        cal.add(Calendar.DATE, -1);
-        Map<String, Object> outMap = sqlTemplateDirty.queryForMap(getSql("countOutgoing"), cal.getTime());
-        prop.put("out_batches", outMap.get("batch_count"));
-        prop.put("out_bytes", outMap.get("byte_count") == null ? 0L : outMap.get("byte_count"));
-        prop.put("out_rows", outMap.get("rows_count") == null ? 0L : outMap.get("rows_count"));
-        Map<String, Object> inMap = sqlTemplateDirty.queryForMap(getSql("countIncoming"), cal.getTime());
-        prop.put("in_batches", inMap.get("batch_count"));
-        prop.put("in_bytes", inMap.get("byte_count") == null ? 0L : inMap.get("byte_count"));
-        prop.put("in_rows", inMap.get("rows_count") == null ? 0L : inMap.get("rows_count"));
+        envSection.set("dbType", symmetricDialect.getName()).set("dbVersion", symmetricDialect.getVersion()).set("mobileNodes", mobileNodeCount);
     }
 
-    protected URL getUpdateUrl() throws MalformedURLException {
-        return URI.create("https://status.symmetricds.org/api/getlatest.php").toURL();
+    private void addTrafficCounts(CheckInEnvSection envSection) {
+        Calendar cal = Calendar.getInstance();
+        cal.add(Calendar.DATE, -1);
+        Map<String, Object> outMap = queryTrafficCounts("countOutgoing", cal.getTime());
+        Map<String, Object> inMap = queryTrafficCounts("countIncoming", cal.getTime());
+        envSection.set("outBatches", toLong(outMap.get("batch_count"))).set("outBytes", toLong(outMap.get("byte_count")))
+                .set("outRows", toLong(outMap.get("rows_count"))).set("inBatches", toLong(inMap.get("batch_count")))
+                .set("inBytes", toLong(inMap.get("byte_count"))).set("inRows", toLong(inMap.get("rows_count")));
+    }
+
+    private Map<String, Object> queryTrafficCounts(String sqlKey, Date since) {
+        Map<String, Object> counts = sqlTemplateDirty.queryForMap(getSql(sqlKey), since);
+        return counts != null ? counts : Collections.emptyMap();
+    }
+
+    private static long toLong(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
     }
 
     public boolean isNewVersionAvailable() {
