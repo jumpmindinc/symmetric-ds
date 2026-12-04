@@ -24,33 +24,48 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
-
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 
 class SqlUtilsTest {
     private Logger logger;
-    private ListAppender<ILoggingEvent> appender;
+    private MessageCollectingAppender appender;
+
+    private static class MessageCollectingAppender extends AbstractAppender {
+        private final List<String> messages = new ArrayList<>();
+
+        MessageCollectingAppender() {
+            super("SqlUtilsTestAppender", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        @Override
+        public void append(LogEvent event) {
+            messages.add(event.getMessage().getFormattedMessage());
+        }
+    }
 
     @BeforeEach
     void setUp() {
-        logger = (Logger) LoggerFactory.getLogger(SqlUtils.class);
-        appender = new ListAppender<>();
+        logger = (Logger) LogManager.getLogger(SqlUtils.class);
+        appender = new MessageCollectingAppender();
         appender.start();
         logger.addAppender(appender);
     }
 
     @AfterEach
     void tearDown() {
-        logger.detachAppender(appender);
+        logger.removeAppender(appender);
+        appender.stop();
     }
 
     @SuppressWarnings("unchecked")
@@ -173,8 +188,7 @@ class SqlUtilsTest {
         SqlUtils.addSqlTransaction(txMock);
         try {
             SqlUtils.logOpenResources();
-            assertTrue(appender.list.stream().anyMatch(event -> "The following stack contains the owner of an open database transaction"
-                    .equals(event.getFormattedMessage())));
+            assertTrue(appender.messages.contains("The following stack contains the owner of an open database transaction"));
         } finally {
             SqlUtils.removeSqlTransaction(txMock);
             SqlUtils.setCaptureOwner(false);
@@ -188,8 +202,7 @@ class SqlUtilsTest {
         SqlUtils.addSqlReadCursor(cursorMock);
         try {
             SqlUtils.logOpenResources();
-            assertTrue(appender.list.stream().anyMatch(
-                    event -> "The following stack contains the owner of an open read cursor".equals(event.getFormattedMessage())));
+            assertTrue(appender.messages.contains("The following stack contains the owner of an open read cursor"));
         } finally {
             SqlUtils.removeSqlReadCursor(cursorMock);
             SqlUtils.setCaptureOwner(false);
@@ -202,7 +215,7 @@ class SqlUtilsTest {
         SqlUtils.addSqlTransaction(txMock);
         try {
             SqlUtils.logOpenResources();
-            assertTrue(appender.list.isEmpty());
+            assertTrue(appender.messages.isEmpty());
         } finally {
             SqlUtils.removeSqlTransaction(txMock);
         }

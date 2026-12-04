@@ -22,13 +22,8 @@ package org.jumpmind.symmetric.db.nuodb;
 
 import java.util.List;
 
-<<<<<<< HEAD
-import org.jumpmind.db.model.Table;
-=======
 import org.apache.commons.lang3.StringUtils;
-
-import org.jumpmind.db.model.SchemaObject;
->>>>>>> 5cb74fc1a9 (SYM-8383: Sanitize configuration values in dynamically built SQL (#1368))
+import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.PermissionType;
 import org.jumpmind.db.sql.ISqlTransaction;

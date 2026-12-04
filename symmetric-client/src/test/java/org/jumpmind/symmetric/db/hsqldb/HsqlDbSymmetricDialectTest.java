@@ -63,7 +63,7 @@ class HsqlDbSymmetricDialectTest {
         when(platform.getDdlBuilder()).thenReturn(new HsqlDbDdlBuilder());
         when(platform.getDatabaseInfo()).thenReturn(new DatabaseInfo());
         when(platform.getDefaultSchema()).thenReturn("");
-        when(platform.getRelationFromCache(isNull(), isNull(), anyString(), anyBoolean())).thenReturn(dualTable);
+        when(platform.getTableFromCache(isNull(), isNull(), anyString(), anyBoolean())).thenReturn(dualTable);
     }
 
     @Test
@@ -131,7 +131,7 @@ class HsqlDbSymmetricDialectTest {
 
     @Test
     void testConstructor_createsDualTableWhenMissing() {
-        when(platform.getRelationFromCache(isNull(), isNull(), anyString(), anyBoolean())).thenReturn(null);
+        when(platform.getTableFromCache(isNull(), isNull(), anyString(), anyBoolean())).thenReturn(null);
         newDialect();
         verify(sqlTemplate).update("CREATE MEMORY TABLE DUAL(DUMMY VARCHAR(1))");
         verify(sqlTemplate).update("INSERT INTO DUAL VALUES(NULL)");
