@@ -1187,18 +1187,15 @@ public class DataServiceTest {
         when(sqlTransaction.queryForRow(ArgumentMatchers.eq("queryData"))).thenReturn(row);
     }
 
-    /**
-     * Holds test fixtures and mocks for reload event tests.
-     */
     @Test
     void buildDeleteTableReloadRequestSql_escapesQuotedValues() {
-        TableReloadRequest request = new TableReloadRequest();
-        request.setTargetNodeId("t'1");
-        request.setSourceNodeId("s'1");
-        request.setTriggerId("tr'1");
-        request.setRouterId("r'1");
+        TableReloadRequest reloadRequest = new TableReloadRequest();
+        reloadRequest.setTargetNodeId("t'1");
+        reloadRequest.setSourceNodeId("s'1");
+        reloadRequest.setTriggerId("tr'1");
+        reloadRequest.setRouterId("r'1");
         assertEquals("delete from sym_table_reload_request where target_node_id='t''1' and source_node_id='s''1'"
-                + " and trigger_id='tr''1' and router_id='r''1'", ((DataService) dataService).buildDeleteTableReloadRequestSql(request));
+                + " and trigger_id='tr''1' and router_id='r''1'", ((DataService) dataService).buildDeleteTableReloadRequestSql(reloadRequest));
     }
 
     @Test
@@ -1206,6 +1203,9 @@ public class DataServiceTest {
         assertEquals(" t.node_id = 'a''b'", DataService.buildNodeIdWhereClause("a'b"));
     }
 
+    /**
+     * Holds test fixtures and mocks for reload event tests.
+     */
     private static class ReloadTestFixture {
         Node targetNode;
         List<TableReloadRequest> reloadRequests;
