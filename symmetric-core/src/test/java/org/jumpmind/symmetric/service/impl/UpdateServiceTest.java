@@ -40,38 +40,31 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.zip.GZIPInputStream;
 
-import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.symmetric.ISymmetricEngine;
-import org.jumpmind.symmetric.Version;
 import org.jumpmind.symmetric.common.ContextConstants;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.update.CheckInAnswerLatestRelease;
-import org.jumpmind.symmetric.update.CheckInHealthMetric;
-import org.jumpmind.symmetric.update.CheckInHealthSection;
-import org.jumpmind.symmetric.update.ICheckInSection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 
+/**
+ * Covers the answer side of the update check: the latest release and its download link. The check-in body is covered by the PRO test suite.
+ */
 class UpdateServiceTest {
     private static final Duration SHORT_TIMEOUT = Duration.ofMillis(300);
     private static final Duration RESPONSIVE_SERVER_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration HANG_GUARD = Duration.ofSeconds(3);
+    private static final String RUNNING_VERSION = "3.19.4";
     private static final String UPDATE_PATH = "/api/public/v1/getlatest/symmetricds/community";
     private static final String INSTANCE_ID = "testhost-0b5e1c52-6f0e-4bd4-a1f6-3f3c1d7e9a10";
     private ISymmetricEngine engine;
@@ -79,7 +72,6 @@ class UpdateServiceTest {
     private UpdateService updateService;
     private HttpServer httpServer;
     private URI updateUri;
-    private String receivedBody;
     private Duration requestTimeout = RESPONSIVE_SERVER_TIMEOUT;
 
     @BeforeEach
@@ -108,6 +100,11 @@ class UpdateServiceTest {
             protected URI getUpdateUri() {
                 return updateUri;
             }
+
+            @Override
+            protected String getRunningVersion() {
+                return RUNNING_VERSION;
+            }
         };
     }
 
@@ -124,151 +121,9 @@ class UpdateServiceTest {
     }
 
     @Test
-    void testBuildCheckInWithoutUsage() {
-        JsonObject checkIn = updateService.buildCheckIn().toJsonObject();
-        assertEquals(1, checkIn.get("payloadVersion").getAsInt());
-        assertEquals(INSTANCE_ID, checkIn.get("instanceId").getAsString());
-        assertEquals("0b5e1c526f0e4bd4a1f63f3c1d7e9a10", checkIn.get("guid").getAsString());
-        assertEquals("community", checkIn.get("edition").getAsString());
-        assertEquals(Version.version(), checkIn.get("version").getAsString());
-        assertFalse(checkIn.has("usage"));
-        assertFalse(checkIn.has("license"));
-    }
-
-    @Test
-    void testBuildCheckInSavesANewGuidWhenNoneIsStored() {
-        when(engine.getContextService().getString(ContextConstants.GUID)).thenReturn(null);
-        String guid = updateService.buildCheckIn().toJsonObject().get("guid").getAsString();
-        assertEquals(32, guid.length());
-    }
-
-    @Test
-    void testBuildCheckInWithUsage() {
-        Map<String, Object> outgoing = new HashMap<>();
-        outgoing.put("batch_count", 11L);
-        outgoing.put("byte_count", 2048);
-        Map<String, Object> incoming = new HashMap<>();
-        incoming.put("batch_count", 22L);
-        when(sqlTemplateDirty.queryForMap(anyString(), any(Object[].class))).thenReturn(outgoing).thenReturn(incoming);
-        updateService.sendUsage = true;
-        JsonObject usage = updateService.buildCheckIn().toJsonObject().getAsJsonObject("usage");
-        assertEquals("server", usage.get("nodeId").getAsString());
-        assertEquals("server", usage.get("nodeGroupId").getAsString());
-        assertEquals("PostgreSQL", usage.get("dbType").getAsString());
-        assertEquals("17.2", usage.get("dbVersion").getAsString());
-        assertEquals(11L, usage.get("outBatches").getAsLong());
-        assertEquals(2048L, usage.get("outBytes").getAsLong());
-        assertEquals(0L, usage.get("outRows").getAsLong());
-        assertEquals(22L, usage.get("inBatches").getAsLong());
-        assertEquals(0, usage.get("clusterNodes").getAsInt());
-        assertFalse(usage.has("node_id"));
-    }
-
-    @Test
-    void testBuildCheckInListsClientDatabasesAndCountsMobileNodes() {
-        when(engine.getNodeService().findAllNodes()).thenReturn(Arrays.asList(newClientNode("PostgreSQL", "17.2", "server"),
-                newClientNode("PostgreSQL", "17.2", "server"), newClientNode("SQLite", "3.46", "android")));
-        updateService.sendUsage = true;
-        JsonObject usage = updateService.buildCheckIn().toJsonObject().getAsJsonObject("usage");
-        JsonArray clientDatabases = usage.getAsJsonArray("clientDatabases");
-        assertEquals(2, clientDatabases.size());
-        assertEquals("SQLite", clientDatabases.get(1).getAsJsonObject().get("type").getAsString());
-        assertEquals(1, usage.get("mobileNodes").getAsInt());
-    }
-
-    @Test
-    void testBuildCheckInCountsZeroTrafficWhenTheCountQueryReturnsNoRow() {
-        when(sqlTemplateDirty.queryForMap(anyString(), any(Object[].class))).thenReturn(null);
-        updateService.sendUsage = true;
-        JsonObject usage = updateService.buildCheckIn().toJsonObject().getAsJsonObject("usage");
-        assertEquals(0L, usage.get("outBatches").getAsLong());
-        assertEquals(0L, usage.get("inRows").getAsLong());
-    }
-
-    @Test
-    void testBuildCheckInAddsTheSectionsOfASubclass() {
-        JsonObject extra = new JsonObject();
-        extra.addProperty("holder", "Example Corp");
-        UpdateService proLikeService = new UpdateService(engine) {
-            @Override
-            protected List<ICheckInSection> getCheckInSections() {
-                return List.of(newSection("license", extra));
-            }
-        };
-        JsonObject checkIn = proLikeService.buildCheckIn().toJsonObject();
-        assertEquals("Example Corp", checkIn.getAsJsonObject("license").get("holder").getAsString());
-    }
-
-    @Test
-    void testBuildCheckInLeavesOutHealthOnAClientNode() {
-        updateService.sendUsage = true;
-        JsonObject checkIn = updateService.buildCheckIn().toJsonObject();
-        assertTrue(checkIn.has("usage"));
-        assertFalse(checkIn.has("health"));
-    }
-
-    @Test
-    void testBuildCheckInLeavesOutAnEmptyHealthSection() {
-        when(engine.isRegistrationNode()).thenReturn(true);
-        updateService.sendUsage = true;
-        assertFalse(updateService.buildCheckIn().toJsonObject().has("health"));
-    }
-
-    @Test
-    void testBuildCheckInLeavesOutHealthWhenTheMetricsQueryFails() {
-        when(engine.isRegistrationNode()).thenReturn(true);
-        when(sqlTemplateDirty.query(anyString(), any(ISqlRowMapper.class), any(Object[].class))).thenThrow(new IllegalStateException("no metric tables"));
-        updateService.sendUsage = true;
-        JsonObject checkIn = updateService.buildCheckIn().toJsonObject();
-        assertTrue(checkIn.has("usage"));
-        assertFalse(checkIn.has("health"));
-    }
-
-    @Test
-    void testBuildCheckInAddsTheHealthSectionWithData() {
-        UpdateService registrationService = new UpdateService(engine) {
-            @Override
-            protected CheckInHealthSection generateHealthSection() {
-                return new CheckInHealthSection().addInterval(CheckInHealthMetric.ENGINE_RESTARTS, new Date(), 0, 1, 1);
-            }
-        };
-        registrationService.sendUsage = true;
-        JsonObject health = registrationService.buildCheckIn().toJsonObject().getAsJsonObject("health");
-        assertEquals(1, health.getAsJsonArray("hours").get(0).getAsJsonObject().get("engineRestarts").getAsLong());
-    }
-
-    @Test
-    void testBuildCheckInSkipsEmptySectionsOfASubclass() {
-        UpdateService proLikeService = new UpdateService(engine) {
-            @Override
-            protected List<ICheckInSection> getCheckInSections() {
-                return List.of(newSection("license", new JsonObject()));
-            }
-        };
-        assertFalse(proLikeService.buildCheckIn().toJsonObject().has("license"));
-    }
-
-    private static ICheckInSection newSection(String name, JsonObject body) {
-        return new ICheckInSection() {
-            @Override
-            public String getName() {
-                return name;
-            }
-
-            @Override
-            public JsonObject toJsonObject() {
-                return body;
-            }
-        };
-    }
-
-    @Test
-    void testCheckForUpdatesPostsTheCheckInAndKeepsTheAnswer() throws IOException {
+    void testCheckForUpdatesKeepsTheAnswer() throws IOException {
         startServer("{\"version\":\"99.0.0\",\"link\":\"https://example.com/d\"}");
         updateService.checkForUpdates();
-        JsonObject sent = JsonParser.parseString(receivedBody).getAsJsonObject();
-        assertEquals("community", sent.get("edition").getAsString());
-        assertEquals(INSTANCE_ID, sent.get("instanceId").getAsString());
         assertEquals("99.0.0", updateService.getLatestVersion());
         assertEquals("https://example.com/d", updateService.getDownloadUrl());
     }
@@ -306,22 +161,61 @@ class UpdateServiceTest {
         assertFalse(updateService.isNewVersionAvailable());
     }
 
-    private Node newClientNode(String databaseType, String databaseVersion, String deploymentType) {
-        Node node = new Node("client", "client");
-        node.setDatabaseType(databaseType);
-        node.setDatabaseVersion(databaseVersion);
-        node.setDeploymentType(deploymentType);
-        return node;
+    @Test
+    void testCheckForUpdatesKeepsNoLinkThatIsMissing() throws IOException {
+        startServer("{\"version\":\"99.0.0\"}");
+        updateService.checkForUpdates();
+        assertEquals("99.0.0", updateService.getLatestVersion());
+        assertNull(updateService.getDownloadUrl());
+    }
+
+    @Test
+    void testCheckForUpdatesKeepsThePreviousAnswerWhenTheServerFails() throws IOException {
+        startServer("{\"version\":\"99.0.0\",\"link\":\"https://example.com/d\"}");
+        updateService.checkForUpdates();
+        httpServer.stop(0);
+        startServer(503, "{\"version\":\"98.0.0\"}");
+        updateService.checkForUpdates();
+        assertEquals("99.0.0", updateService.getLatestVersion());
+        assertEquals("https://example.com/d", updateService.getDownloadUrl());
+    }
+
+    @Test
+    void testIsNewVersionAvailableWhenTheLatestReleaseIsNewer() throws IOException {
+        startServer("{\"version\":\"3.19.5\"}");
+        updateService.checkForUpdates();
+        assertTrue(updateService.isNewVersionAvailable());
+    }
+
+    @Test
+    void testIsNewVersionAvailableIsFalseForTheRunningVersion() throws IOException {
+        startServer("{\"version\":\"" + RUNNING_VERSION + "\"}");
+        updateService.checkForUpdates();
+        assertFalse(updateService.isNewVersionAvailable());
+    }
+
+    @Test
+    void testIsNewVersionAvailableIsFalseForAnOlderRelease() throws IOException {
+        startServer("{\"version\":\"3.19.3\"}");
+        updateService.checkForUpdates();
+        assertFalse(updateService.isNewVersionAvailable());
+    }
+
+    @Test
+    void testIsNewVersionAvailableIsFalseBeforeAnyAnswer() {
+        assertFalse(updateService.isNewVersionAvailable());
     }
 
     private void startServer(String body) throws IOException {
+        startServer(200, body);
+    }
+
+    private void startServer(int responseCode, String body) throws IOException {
         httpServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         httpServer.createContext(UPDATE_PATH, exchange -> {
-            try (GZIPInputStream gzipStream = new GZIPInputStream(exchange.getRequestBody())) {
-                receivedBody = new String(gzipStream.readAllBytes(), StandardCharsets.UTF_8);
-            }
+            exchange.getRequestBody().readAllBytes();
             byte[] responseBytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, responseBytes.length);
+            exchange.sendResponseHeaders(responseCode, responseBytes.length);
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write(responseBytes);
             }

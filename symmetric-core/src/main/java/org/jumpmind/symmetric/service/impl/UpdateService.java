@@ -23,15 +23,19 @@ package org.jumpmind.symmetric.service.impl;
 import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.Version;
@@ -60,6 +64,7 @@ public class UpdateService extends AbstractService implements IUpdateService {
     protected static final String UPDATE_URL_PREFIX = "https://status.jumpmind.com/api/public/v1/getlatest/symmetricds/";
     protected static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     protected static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+    private static final Pattern TRAILING_UUID = Pattern.compile("\\p{XDigit}{8}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{12}$");
     private static final Set<String> SYSTEM_CHANNEL_IDS = Set.of(Constants.CHANNEL_CONFIG, Constants.CHANNEL_DYNAMIC, Constants.CHANNEL_FILESYNC,
             Constants.CHANNEL_FILESYNC_RELOAD, Constants.CHANNEL_HEARTBEAT, Constants.CHANNEL_RELOAD);
     protected final long MILLIS_BETWEEN_CHECKS = 86400000l;
@@ -128,7 +133,7 @@ public class UpdateService extends AbstractService implements IUpdateService {
     }
 
     protected CheckInRequest buildCheckIn() {
-        CheckInRequest checkIn = CheckInRequest.of(getInstanceId(), getLegacyGuid(), getEdition(), Version.version(), AppUtils.getTimezoneOffset());
+        CheckInRequest checkIn = CheckInRequest.of(getInstanceId(), getLegacyGuid(), getEdition(), getRunningVersion(), AppUtils.getTimezoneOffset());
         if (sendUsage) {
             CheckInEnvSection envSection = new CheckInEnvSection();
             addEnvSection(envSection);
@@ -159,8 +164,24 @@ public class UpdateService extends AbstractService implements IUpdateService {
                 getSql("selectHealthIntervalsFloat64"), getSql("selectHealthOutgoingBatchIntervals")));
     }
 
+    protected String getRunningVersion() {
+        return Version.version();
+    }
+
     protected String getInstanceId() {
-        return engine.getClusterService().getInstanceId();
+        return toCheckInInstanceId(engine.getClusterService().getInstanceId());
+    }
+
+    /**
+     * The cluster instance id starts with the host name, which is sent only in the usage section. The check-in carries the trailing UUID instead, or a
+     * name-based UUID of a custom id from an IClusterInstanceGenerator.
+     */
+    static String toCheckInInstanceId(String clusterInstanceId) {
+        Matcher matcher = TRAILING_UUID.matcher(clusterInstanceId);
+        if (matcher.find()) {
+            return matcher.group().toLowerCase(Locale.ROOT);
+        }
+        return UUID.nameUUIDFromBytes(clusterInstanceId.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     protected String getLegacyGuid() {
@@ -305,7 +326,7 @@ public class UpdateService extends AbstractService implements IUpdateService {
     }
 
     public boolean isNewVersionAvailable() {
-        return latestVersion != null && Version.isOlderThanVersion(Version.version(), latestVersion);
+        return latestVersion != null && Version.isOlderThanVersion(getRunningVersion(), latestVersion);
     }
 
     public String getLatestVersion() {
