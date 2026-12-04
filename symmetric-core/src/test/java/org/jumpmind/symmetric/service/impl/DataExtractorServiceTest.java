@@ -22,9 +22,12 @@ package org.jumpmind.symmetric.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -34,12 +37,15 @@ import java.util.List;
 
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlReadCursor;
+import org.jumpmind.db.sql.ISqlTemplate;
+import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.extract.SelectFromSymDataSource;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.io.data.transform.TransformColumn;
 import org.jumpmind.symmetric.model.Data;
+import org.jumpmind.symmetric.model.ExtractRequest;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.model.OutgoingBatch;
 import org.jumpmind.symmetric.model.ProcessInfo;
@@ -53,7 +59,9 @@ import org.junit.jupiter.api.Test;
 
 public class DataExtractorServiceTest {
     private static final Node SELF = new Node("server", "server");
+    private static final long LOAD_ID = 42L;
     protected ISymmetricEngine engine;
+    private ISqlTemplate sqlTemplate;
     private DataExtractorService service;
 
     @BeforeEach
@@ -72,6 +80,8 @@ public class DataExtractorServiceTest {
         IDatabasePlatform platform = mock(IDatabasePlatform.class);
         when(engine.getDatabasePlatform()).thenReturn(platform);
         when(symmetricDialect.getPlatform()).thenReturn(platform);
+        sqlTemplate = mock(ISqlTemplate.class);
+        when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
         when(symmetricDialect.getSqlReplacementTokens()).thenReturn(new HashMap<String, String>());
         IDataService dataService = mock(IDataService.class);
         when(engine.getDataService()).thenReturn(dataService);
@@ -131,6 +141,24 @@ public class DataExtractorServiceTest {
         List<TransformTableNodeGroupLink> transforms = new ArrayList<>(List.of(smtpPasswordRule));
         service.removeSmtpPasswordDecryptTransformIfExportingToSelf(transforms, SELF, new Node("client", "client"));
         assertEquals(List.of(smtpPasswordRule), transforms);
+    }
+
+    @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_queriesBySourceAndTarget() {
+        ExtractRequest request = new ExtractRequest();
+        when(sqlTemplate.query(any(String.class), any(), eq(LOAD_ID), eq("store2"), eq("hub"))).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(LOAD_ID, "store2", "hub"));
+    }
+
+    @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_withTransaction_queriesThroughTransaction() {
+        ExtractRequest request = new ExtractRequest();
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        when(transaction.query(any(String.class), any(), aryEq(new Object[] { LOAD_ID, "store2", "hub" }), isNull())).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(transaction, LOAD_ID, "store2", "hub"));
+        verifyNoInteractions(sqlTemplate);
     }
 
     private TransformTableNodeGroupLink transformRule(String tableName, String expression) {
