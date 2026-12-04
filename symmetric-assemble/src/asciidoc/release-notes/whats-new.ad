@@ -54,6 +54,11 @@ SymmetricDS Pro can now load data into a https://clickhouse.com/[ClickHouse] dat
 ClickHouse always reports zero rows changed for an update or delete, so the loader treats them as successful and conflict detection does not work on this target. ClickHouse Cloud is supported as well. Capture and use as a source are not supported. Inserts on a bulk channel, including the reload channel, are sent in JDBC batches of rows. See <<ClickHouse>> for details.
 --
 
+=== Single Sign-On License Requirement
+--
+SAML, OAuth 2.0 / OpenID Connect, and LDAP sign-in to the web console now require a license key with SSO enabled. Existing customers who use single sign-on can request an SSO-enabled license key from mailto:sales@jumpmind.com[sales@jumpmind.com] and install it either before or after upgrading, because earlier versions ignore the setting. Internal users can still sign in without an SSO-enabled license key. See <<Single Sign-On>> for details.
+--
+
 endif::pro[]
 
 === Post-Quantum Key Exchange
