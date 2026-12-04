@@ -24,13 +24,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.BufferedWriter;
@@ -45,6 +48,7 @@ import java.util.stream.Stream;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlReadCursor;
 import org.jumpmind.db.sql.ISqlTemplate;
+import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
@@ -54,6 +58,7 @@ import org.jumpmind.symmetric.io.data.IDataWriter;
 import org.jumpmind.symmetric.io.data.transform.TransformColumn;
 import org.jumpmind.symmetric.model.AbstractBatch.Status;
 import org.jumpmind.symmetric.model.Data;
+import org.jumpmind.symmetric.model.ExtractRequest;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.model.NodeChannels;
 import org.jumpmind.symmetric.model.OutgoingBatch;
@@ -81,8 +86,10 @@ public class DataExtractorServiceTest {
     private static final String EXTRACT_SECOND_CHANNEL = "othertestchannel";
     private static final String EXTRACT_QUEUE = "default";
     private static final Node SELF = new Node("server", "server");
+    private static final long LOAD_ID = 42L;
     protected ISymmetricEngine engine;
     private IParameterService parameterService;
+    private ISqlTemplate sqlTemplate;
     private IConfigurationService configurationService;
     private IOutgoingBatchService outgoingBatchService;
     private IRouterService routerService;
@@ -127,7 +134,7 @@ public class DataExtractorServiceTest {
         when(engine.getDatabasePlatform()).thenReturn(platform);
         when(symmetricDialect.getPlatform()).thenReturn(platform);
         when(symmetricDialect.getSqlReplacementTokens()).thenReturn(new HashMap<String, String>());
-        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        sqlTemplate = mock(ISqlTemplate.class);
         when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
         ISqlTemplate sqlTemplateDirty = mock(ISqlTemplate.class);
         when(platform.getSqlTemplateDirty()).thenReturn(sqlTemplateDirty);
@@ -161,271 +168,6 @@ public class DataExtractorServiceTest {
     }
 
     @Test
-<<<<<<< HEAD
-=======
-    void checkSendDeferredForeignKeys_deferConstraintsDisabled_neverSends() {
-        when(parameterService.is(ParameterConstants.INITIAL_LOAD_DEFER_CREATE_CONSTRAINTS, false)).thenReturn(false);
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(0, service.sendPasses.get(), "nothing should be sent when constraint deferral is off");
-    }
-
-    @Test
-    void checkSendDeferredForeignKeys_extractThreadsStillRunning_skipsWithoutConsumingClaim() {
-        when(sqlTemplateDirty.queryForLong(any(), anyLong(), any())).thenReturn(3L).thenReturn(0L);
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(0, service.sendPasses.get(), "should skip while other extract threads are incomplete");
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(1, service.sendPasses.get(),
-                "a skipped call must not consume the claim; the last thread to finish still has to send");
-    }
-
-    @Test
-    void checkSendDeferredForeignKeys_calledAgainForSameLoad_sendsOnlyOnce() {
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(1, service.sendPasses.get(), "second call for the same load must be a no-op");
-    }
-
-    @Test
-    void checkSendDeferredForeignKeys_differentLoads_eachLoadSendsOnce() {
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        service.checkSendDeferredForeignKeys(LOAD_ID + 1, targetNode);
-        assertEquals(2, service.sendPasses.get(), "the claim is per load, not global");
-    }
-
-    @Test
-    void checkSendDeferredForeignKeys_concurrentExtractThreads_exactlyOneSends() throws Exception {
-        int threadCount = 8;
-        CyclicBarrier lineUp = new CyclicBarrier(threadCount);
-        Callable<Void> race = () -> {
-            lineUp.await();
-            service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-            return null;
-        };
-        ExecutorService threads = Executors.newFixedThreadPool(threadCount);
-        try {
-            for (Future<Void> result : threads.invokeAll(Collections.nCopies(threadCount, race))) {
-                result.get();
-            }
-        } finally {
-            threads.shutdown();
-        }
-        assertEquals(1, service.sendPasses.get(),
-                "all racing extract threads see zero incomplete requests, but only one may send (SYM-7929)");
-    }
-
-    @Test
-    void handleLoadTerminated_releasesClaim_soANewLoadRunCanSendAgain() {
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(1, service.sendPasses.get());
-        TableReloadStatus status = new TableReloadStatus();
-        status.setLoadId((int) LOAD_ID);
-        status.setFullLoad(true);
-        status.setCompleted(true);
-        service.handleLoadTerminated(mock(ISqlTransaction.class), status, "target");
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(2, service.sendPasses.get(),
-                "terminating the load must release its claim so a later load with the same id could send");
-    }
-
-    @Test
-    void handleLoadTerminated_partialLoad_marksPartialLoadEndedAndReleasesClaim() {
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        TableReloadStatus status = new TableReloadStatus();
-        status.setLoadId((int) LOAD_ID);
-        status.setFullLoad(false);
-        status.setCompleted(true);
-        ISqlTransaction transaction = mock(ISqlTransaction.class);
-        service.handleLoadTerminated(transaction, status, "target");
-        verify(nodeService).setPartialLoadEnded(transaction, "target");
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(2, service.sendPasses.get(), "a terminated partial load must release its claim too");
-    }
-
-    @Test
-    void updateExtractRequestLoadTime_loadReachesTerminalState_marksInitialLoadEndedAndReleasesClaim() {
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(1, service.sendPasses.get());
-        TableReloadStatus status = new TableReloadStatus();
-        status.setLoadId((int) LOAD_ID);
-        status.setFullLoad(true);
-        status.setCompleted(true);
-        when(dataService.updateTableReloadStatusDataLoaded(any(), anyLong(), any(), anyLong(), anyInt(), anyBoolean())).thenReturn(status);
-        OutgoingBatch outgoingBatch = new OutgoingBatch();
-        outgoingBatch.setBatchId(1);
-        outgoingBatch.setNodeId("target");
-        outgoingBatch.setLoadId(LOAD_ID);
-        ISqlTransaction transaction = mock(ISqlTransaction.class);
-        service.updateExtractRequestLoadTime(transaction, new Date(), outgoingBatch);
-        verify(nodeService).setInitialLoadEnded(transaction, "target");
-        service.checkSendDeferredForeignKeys(LOAD_ID, targetNode);
-        assertEquals(2, service.sendPasses.get(),
-                "a load completed through the batch-loaded path must release its deferred-constraints claim");
-    }
-
-    @Test
-    void testUpdateExtractRequestLoadTime_withTerminatedLoadNotifiesListeners() {
-        TableReloadStatus status = new TableReloadStatus();
-        status.setLoadId((int) LOAD_ID);
-        status.setFullLoad(true);
-        status.setCompleted(true);
-        when(dataService.updateTableReloadStatusDataLoaded(any(), anyLong(), any(), anyLong(), anyInt(), anyBoolean())).thenReturn(status);
-        ISyncEventListener listener = mock(ISyncEventListener.class);
-        when(extensionService.getExtensionPointList(ISyncEventListener.class)).thenReturn(List.of(listener));
-        OutgoingBatch outgoingBatch = new OutgoingBatch();
-        outgoingBatch.setBatchId(1);
-        outgoingBatch.setNodeId("target");
-        outgoingBatch.setLoadId(LOAD_ID);
-        ISqlTransaction transaction = mock(ISqlTransaction.class);
-        service.updateExtractRequestLoadTime(transaction, new Date(), outgoingBatch);
-        verify(listener).loadTerminated(transaction, status, "target");
-    }
-
-    @Test
-    void testUpdateExtractRequestLoadTime_withRunningLoadSkipsListeners() {
-        TableReloadStatus status = new TableReloadStatus();
-        status.setLoadId((int) LOAD_ID);
-        status.setFullLoad(true);
-        when(dataService.updateTableReloadStatusDataLoaded(any(), anyLong(), any(), anyLong(), anyInt(), anyBoolean())).thenReturn(status);
-        ISyncEventListener listener = mock(ISyncEventListener.class);
-        when(extensionService.getExtensionPointList(ISyncEventListener.class)).thenReturn(List.of(listener));
-        OutgoingBatch outgoingBatch = new OutgoingBatch();
-        outgoingBatch.setBatchId(1);
-        outgoingBatch.setNodeId("target");
-        outgoingBatch.setLoadId(LOAD_ID);
-        ISqlTransaction transaction = mock(ISqlTransaction.class);
-        service.updateExtractRequestLoadTime(transaction, new Date(), outgoingBatch);
-        verify(listener, never()).loadTerminated(any(), any(), any());
-    }
-
-    @Test
-    void testGetTablesForExtractByLoadId_withTransaction_queriesThroughTransaction() {
-        ExtractRequest request = new ExtractRequest();
-        ISqlTransaction transaction = mock(ISqlTransaction.class);
-        when(transaction.query(any(String.class), any(), aryEq(new Object[] { LOAD_ID, "source" }), isNull())).thenReturn(List.of(request));
-        DataExtractorService extractorService = new DataExtractorService(engine);
-        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadId(transaction, LOAD_ID));
-        verifyNoInteractions(sqlTemplate);
-    }
-
-    @Test
-    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_queriesBySourceAndTarget() {
-        ExtractRequest request = new ExtractRequest();
-        when(sqlTemplate.query(any(String.class), any(), eq(LOAD_ID), eq("store2"), eq("hub"))).thenReturn(List.of(request));
-        DataExtractorService extractorService = new DataExtractorService(engine);
-        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(LOAD_ID, "store2", "hub"));
-    }
-
-    @Test
-    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_withTransaction_queriesThroughTransaction() {
-        ExtractRequest request = new ExtractRequest();
-        ISqlTransaction transaction = mock(ISqlTransaction.class);
-        when(transaction.query(any(String.class), any(), aryEq(new Object[] { LOAD_ID, "store2", "hub" }), isNull())).thenReturn(List.of(request));
-        DataExtractorService extractorService = new DataExtractorService(engine);
-        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(transaction, LOAD_ID, "store2", "hub"));
-        verifyNoInteractions(sqlTemplate);
-    }
-
-    @Test
-    void testGetTablesForExtractByLoadIdAndNodeId_withTransaction_queriesThroughTransaction() {
-        ExtractRequest request = new ExtractRequest();
-        ISqlTransaction transaction = mock(ISqlTransaction.class);
-        when(transaction.query(any(String.class), any(), aryEq(new Object[] { LOAD_ID, "target" }), isNull())).thenReturn(List.of(request));
-        DataExtractorService extractorService = new DataExtractorService(engine);
-        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndNodeId(transaction, LOAD_ID, "target"));
-        verifyNoInteractions(sqlTemplate);
-    }
-
-    @Test
-    void extract_failureDuringSendPhase_incrementsDataSentErrorsOnly() throws Exception {
-        IStatisticManager statisticManager = mock(IStatisticManager.class);
-        IOutgoingBatchService failingOutgoingBatchService = mock(IOutgoingBatchService.class);
-        DataExtractorService extractService = spy(buildExtractService(statisticManager, failingOutgoingBatchService));
-        OutgoingBatch batch = new OutgoingBatch("target1", "testchannel", Status.NE);
-        batch.setBatchId(1);
-        when(failingOutgoingBatchService.findOutgoingBatch(1, "target1")).thenReturn(batch);
-        doReturn(new DataExtractorService.FutureOutgoingBatch(batch, false)).when(extractService)
-                .extractBatch(any(OutgoingBatch.class), any(), any(ProcessInfo.class), any(Node.class), any(), any(), anyList());
-        doThrow(new RuntimeException("simulated send failure")).when(extractService)
-                .sendOutgoingBatch(any(ProcessInfo.class), any(Node.class), any(OutgoingBatch.class), anyBoolean(), any(), any(), any());
-        Node extractTargetNode = new Node();
-        extractTargetNode.setNodeId("target1");
-        ProcessInfo extractInfo = new ProcessInfo(new ProcessInfoKey("source1", "target1", null));
-        List<OutgoingBatch> activeBatches = new ArrayList<OutgoingBatch>();
-        activeBatches.add(batch);
-        extractService.extract(extractInfo, extractTargetNode, activeBatches, mock(IDataWriter.class), null, ExtractMode.FOR_PAYLOAD_CLIENT);
-        verify(statisticManager).incrementDataSentErrors("testchannel", 1);
-        verify(statisticManager, never()).incrementDataExtractedErrors(any(), anyLong());
-    }
-
-    @Test
-    void extract_failureDuringExtractPhase_incrementsDataExtractedErrorsOnly() throws Exception {
-        IStatisticManager statisticManager = mock(IStatisticManager.class);
-        IOutgoingBatchService failingOutgoingBatchService = mock(IOutgoingBatchService.class);
-        DataExtractorService extractService = spy(buildExtractService(statisticManager, failingOutgoingBatchService));
-        OutgoingBatch batch = new OutgoingBatch("target1", "testchannel", Status.NE);
-        batch.setBatchId(1);
-        when(failingOutgoingBatchService.findOutgoingBatch(1, "target1")).thenReturn(batch);
-        doThrow(new RuntimeException("simulated extract failure")).when(extractService)
-                .extractBatch(any(OutgoingBatch.class), any(), any(ProcessInfo.class), any(Node.class), any(), any(), anyList());
-        Node extractTargetNode = new Node();
-        extractTargetNode.setNodeId("target1");
-        ProcessInfo extractInfo = new ProcessInfo(new ProcessInfoKey("source1", "target1", null));
-        List<OutgoingBatch> activeBatches = new ArrayList<OutgoingBatch>();
-        activeBatches.add(batch);
-        extractService.extract(extractInfo, extractTargetNode, activeBatches, mock(IDataWriter.class), null, ExtractMode.FOR_PAYLOAD_CLIENT);
-        verify(statisticManager).incrementDataExtractedErrors("testchannel", 1);
-        verify(statisticManager, never()).incrementDataSentErrors(any(), anyLong());
-    }
-
-    private DataExtractorService buildExtractService(IStatisticManager statisticManager, IOutgoingBatchService failingOutgoingBatchService) {
-        IParameterService testParameterService = mock(IParameterService.class);
-        when(testParameterService.getTablePrefix()).thenReturn("sym");
-        when(testParameterService.getEngineName()).thenReturn("Test");
-        when(testParameterService.is(ParameterConstants.STREAM_TO_FILE_ENABLED)).thenReturn(false);
-        when(testParameterService.is(ParameterConstants.SYNCHRONIZE_ALL_JOBS)).thenReturn(false);
-        when(testParameterService.getLong(ParameterConstants.DATA_LOADER_SEND_ACK_KEEPALIVE)).thenReturn(30000L);
-        when(testParameterService.getLong(ParameterConstants.INITIAL_LOAD_TRANSPORT_MAX_BYTES_TO_SYNC)).thenReturn(Long.MAX_VALUE);
-        when(engine.getParameterService()).thenReturn(testParameterService);
-        IDatabasePlatform testPlatform = mock(IDatabasePlatform.class);
-        ISymmetricDialect testSymmetricDialect = mock(ISymmetricDialect.class);
-        when(testSymmetricDialect.getPlatform()).thenReturn(testPlatform);
-        when(engine.getSymmetricDialect()).thenReturn(testSymmetricDialect);
-        when(engine.getOutgoingBatchService()).thenReturn(failingOutgoingBatchService);
-        IRouterService testRouterService = mock(IRouterService.class);
-        when(engine.getRouterService()).thenReturn(testRouterService);
-        IDataService testDataService = mock(IDataService.class);
-        when(engine.getDataService()).thenReturn(testDataService);
-        IConfigurationService testConfigurationService = mock(IConfigurationService.class);
-        when(engine.getConfigurationService()).thenReturn(testConfigurationService);
-        ITriggerRouterService testTriggerRouterService = mock(ITriggerRouterService.class);
-        when(engine.getTriggerRouterService()).thenReturn(testTriggerRouterService);
-        INodeService testNodeService = mock(INodeService.class);
-        Node sourceNode = new Node();
-        sourceNode.setNodeId("source1");
-        when(testNodeService.findIdentity()).thenReturn(sourceNode);
-        when(testNodeService.findIdentityNodeId()).thenReturn("source1");
-        when(engine.getNodeService()).thenReturn(testNodeService);
-        ITransformService testTransformService = mock(ITransformService.class);
-        when(engine.getTransformService()).thenReturn(testTransformService);
-        when(statisticManager.newProcessInfo(any(ProcessInfoKey.class)))
-                .thenAnswer(invocation -> new ProcessInfo(invocation.getArgument(0)));
-        when(engine.getStatisticManager()).thenReturn(statisticManager);
-        IStagingManager testStagingManager = mock(IStagingManager.class);
-        when(engine.getStagingManager()).thenReturn(testStagingManager);
-        INodeCommunicationService testNodeCommunicationService = mock(INodeCommunicationService.class);
-        when(engine.getNodeCommunicationService()).thenReturn(testNodeCommunicationService);
-        IClusterService testClusterService = mock(IClusterService.class);
-        when(engine.getClusterService()).thenReturn(testClusterService);
-        ISequenceService testSequenceService = mock(ISequenceService.class);
-        when(engine.getSequenceService()).thenReturn(testSequenceService);
-        IInitialLoadService testInitialLoadService = mock(IInitialLoadService.class);
-        when(engine.getInitialLoadService()).thenReturn(testInitialLoadService);
-        return new DataExtractorService(engine);
-    }
-
-    @Test
->>>>>>> fb0a2d0636 (SYM-8347: Look up a load's extract requests by source node and target node (#1392))
     void extract_localSuspendListRemovesEveryBatch_neverAsksTransportForReservation() {
         IOutgoingTransport transport = reservingTransport();
         service.pendingBatches = batchesOn(EXTRACT_CHANNEL);
@@ -724,6 +466,24 @@ public class DataExtractorServiceTest {
         List<TransformTableNodeGroupLink> transforms = new ArrayList<>(List.of(smtpPasswordRule));
         service.removeSmtpPasswordDecryptTransformIfExportingToSelf(transforms, SELF, new Node("client", "client"));
         assertEquals(List.of(smtpPasswordRule), transforms);
+    }
+
+    @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_queriesBySourceAndTarget() {
+        ExtractRequest request = new ExtractRequest();
+        when(sqlTemplate.query(any(String.class), any(), eq(LOAD_ID), eq("store2"), eq("hub"))).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(LOAD_ID, "store2", "hub"));
+    }
+
+    @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_withTransaction_queriesThroughTransaction() {
+        ExtractRequest request = new ExtractRequest();
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        when(transaction.query(any(String.class), any(), aryEq(new Object[] { LOAD_ID, "store2", "hub" }), isNull())).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(transaction, LOAD_ID, "store2", "hub"));
+        verifyNoInteractions(sqlTemplate);
     }
 
     private IOutgoingTransport reservingTransport() {

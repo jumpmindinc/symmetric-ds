@@ -75,18 +75,11 @@ public interface IDataExtractorService {
 
     public List<ExtractRequest> getTablesForExtractByLoadIdAndNodeId(long loadId, String nodeId);
 
-<<<<<<< HEAD
-=======
-    public List<ExtractRequest> getTablesForExtractByLoadId(ISqlTransaction transaction, long loadId);
-
-    public List<ExtractRequest> getTablesForExtractByLoadIdAndNodeId(ISqlTransaction transaction, long loadId, String nodeId);
-
     public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(long loadId, String sourceNodeId, String nodeId);
 
     public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(ISqlTransaction transaction, long loadId, String sourceNodeId,
             String nodeId);
 
->>>>>>> fb0a2d0636 (SYM-8347: Look up a load's extract requests by source node and target node (#1392))
     public void updateExtractRequestLoadTime(ISqlTransaction transaction, Date loadTime, OutgoingBatch batch);
 
     public void updateExtractRequestTransferred(OutgoingBatch batch, long transferMillis);
