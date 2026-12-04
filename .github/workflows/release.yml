@@ -25,9 +25,11 @@ jobs:
             
             - name: Validate release version input
               shell: bash
+              env:
+                VERSION: ${{ github.event.inputs.version }}
               run: |
-                echo "Validating release version: ${{ github.event.inputs.version }}"
-                if [[ ! "${{ github.event.inputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "Validating release version: $VERSION"
+                if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
                     echo "ERROR: Invalid version input. Must be of the format major.minor.patch, e.g. 3.16.6."
                     exit 1
                 fi
@@ -79,7 +81,7 @@ jobs:
               run: |
                 ./gradlew clean jar releaseSymmetric publishDocker \
                     -Platest="$LATEST" \
-                    -Pversion=${{ github.event.inputs.version }} \
+                    -Pversion="$VERSION" \
                     -PdockerPassword=${{ secrets.DOCKERHUB_PASSWORD }} \
                     -PdockerUser=${{ secrets.DOCKERHUB_USER }} \
                     -PsourceforgeApiKey=${{ secrets.SOURCEFORGE_API_KEY }} \
@@ -89,11 +91,14 @@ jobs:
               working-directory: symmetric-assemble
               env:
                   LATEST: ${{ github.event.inputs.latest }}
+                  VERSION: ${{ github.event.inputs.version }}
 
             - name: Does Tag Exist?
               id: check_tag_exists
+              env:
+                VERSION: ${{ github.event.inputs.version }}
               run: |
-                TAG="${{ github.event.inputs.version }}"
+                TAG="$VERSION"
                 if git ls-remote --tags origin | grep "refs/tags/$TAG$" >/dev/null; then
                     echo "Tag $TAG already exists. Skipping tagging."
                 else
@@ -103,10 +108,12 @@ jobs:
             - name: Create Tag
               if: steps.check_tag_exists.outputs.should_tag
               id: create_tag
+              env:
+                VERSION: ${{ github.event.inputs.version }}
               run: |
-                TAG="${{ github.event.inputs.version }}"
-                git tag $TAG
-                git push origin $TAG
+                TAG="$VERSION"
+                git tag "$TAG"
+                git push origin "$TAG"
           
                 echo "TAG=$TAG" >> $GITHUB_OUTPUT
                 
