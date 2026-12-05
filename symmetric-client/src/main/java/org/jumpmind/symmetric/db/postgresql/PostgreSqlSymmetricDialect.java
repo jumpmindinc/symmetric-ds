@@ -20,16 +20,10 @@
  */
 package org.jumpmind.symmetric.db.postgresql;
 
-<<<<<<< HEAD
-=======
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
-import java.sql.Statement;
->>>>>>> d09c890f1a (SYM-8382: Bind or escape node ids in dynamically built SQL (#1367))
 import java.sql.Types;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.model.Table;
@@ -282,74 +276,18 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
         }
     }
 
-<<<<<<< HEAD
     @Override
     public void disableSyncTriggers(ISqlTransaction transaction, String nodeId) {
         transaction.prepareAndExecute("select set_config('" + SYNC_TRIGGERS_DISABLED_VARIABLE + "', '1', false)");
-        if (nodeId == null) {
-            nodeId = "";
-        }
-        transaction.prepareAndExecute("select set_config('" + SYNC_NODE_DISABLED_VARIABLE + "', '" + nodeId + "', false)");
-=======
-    private String getDisableSyncTriggersSql() {
-        triggersDisabledCount++;
-        return "select set_config('" + SYNC_TRIGGERS_DISABLED_VARIABLE + "', '1', false)";
-    }
-
-    private String getDisableSyncNodeSql() {
-        nodeDisabledCount++;
-        return "select set_config('" + SYNC_NODE_DISABLED_VARIABLE + "', ?, false)";
-    }
-
-    private String getEnableSyncTriggersSql() {
-        triggersEnabledCount++;
-        return "select set_config('" + SYNC_TRIGGERS_DISABLED_VARIABLE + "', '', false)";
-    }
-
-    private String getEnableSyncNodeSql() {
-        nodeEnabledCount++;
-        return "select set_config('" + SYNC_NODE_DISABLED_VARIABLE + "', '', false)";
-    }
-
-    @Override
-    public void disableSyncTriggers(ISqlTransaction transaction, String nodeId) {
-        transaction.prepareAndExecute(getDisableSyncTriggersSql());
-        transaction.prepareAndExecute(getDisableSyncNodeSql(), Objects.toString(nodeId, ""));
->>>>>>> d09c890f1a (SYM-8382: Bind or escape node ids in dynamically built SQL (#1367))
+        transaction.prepareAndExecute("select set_config('" + SYNC_NODE_DISABLED_VARIABLE + "', ?, false)", Objects.toString(nodeId, ""));
     }
 
     @Override
     public void enableSyncTriggers(ISqlTransaction transaction) {
-<<<<<<< HEAD
         transaction.prepareAndExecute("select set_config('" + SYNC_TRIGGERS_DISABLED_VARIABLE
                 + "', '', false)");
         transaction.prepareAndExecute("select set_config('" + SYNC_NODE_DISABLED_VARIABLE
                 + "', '', false)");
-=======
-        transaction.prepareAndExecute(getEnableSyncTriggersSql());
-        transaction.prepareAndExecute(getEnableSyncNodeSql());
-    }
-
-    @Override
-    public void disableSyncTriggers(Connection connection, String nodeId) {
-        try (Statement stmt = connection.createStatement(); PreparedStatement nodeStmt = connection.prepareStatement(getDisableSyncNodeSql())) {
-            stmt.execute(getDisableSyncTriggersSql());
-            nodeStmt.setString(1, Objects.toString(nodeId, ""));
-            nodeStmt.execute();
-        } catch (SQLException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    @Override
-    public void enableSyncTriggers(Connection connection) {
-        try (Statement stmt = connection.createStatement()) {
-            stmt.execute(getEnableSyncTriggersSql());
-            stmt.execute(getEnableSyncNodeSql());
-        } catch (SQLException e) {
-            throw new RuntimeException(e);
-        }
->>>>>>> d09c890f1a (SYM-8382: Bind or escape node ids in dynamically built SQL (#1367))
     }
 
     @Override

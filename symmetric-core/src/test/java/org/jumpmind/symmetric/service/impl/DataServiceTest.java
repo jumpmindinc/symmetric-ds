@@ -958,8 +958,6 @@ public class DataServiceTest {
         }
         when(sqlTransaction.queryForRow(ArgumentMatchers.eq("queryData"))).thenReturn(row);
     }
-<<<<<<< HEAD
-=======
 
     @Test
     void buildDeleteTableReloadRequestSql_escapesQuotedValues() {
@@ -976,19 +974,4 @@ public class DataServiceTest {
     void buildNodeIdWhereClause_escapesQuotedNodeId() {
         assertEquals(" t.node_id = 'a''b'", DataService.buildNodeIdWhereClause("a'b"));
     }
-
-    /**
-     * Holds test fixtures and mocks for reload event tests.
-     */
-    private static class ReloadTestFixture {
-        Node targetNode;
-        List<TableReloadRequest> reloadRequests;
-        ProcessInfo processInfo;
-        List<TriggerRouter> triggerRouters;
-        Map<Integer, ExtractRequest> extractRequests;
-        IReloadGenerator reloadGenerator;
-        IOutgoingBatchService outgoingBatchService;
-        TriggerRouterService triggerRouterService;
-    }
->>>>>>> d09c890f1a (SYM-8382: Bind or escape node ids in dynamically built SQL (#1367))
 }

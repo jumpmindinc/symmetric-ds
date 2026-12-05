@@ -38,13 +38,8 @@ import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.mysql.MySqlDdlBuilder;
 import org.jumpmind.db.sql.ISqlTemplate;
-<<<<<<< HEAD
-import org.jumpmind.db.util.BasicDataSourcePropertyConstants;
-=======
 import org.jumpmind.db.sql.ISqlTransaction;
-import org.jumpmind.db.util.DataSourceProperties;
-import org.jumpmind.symmetric.common.ParameterConstants;
->>>>>>> d09c890f1a (SYM-8382: Bind or escape node ids in dynamically built SQL (#1367))
+import org.jumpmind.db.util.BasicDataSourcePropertyConstants;
 import org.jumpmind.symmetric.db.SequenceIdentifier;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.service.impl.ParameterService;
