@@ -28,14 +28,18 @@ import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.IDdlBuilder;
 import org.jumpmind.db.sql.ISqlTemplate;
+import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class Db2SymmetricDialectTest {
+    private static final String NODE_ID_WITH_QUOTE = "a'b";
+    private static final String ESCAPED_NODE_ID_LITERAL = "'a''b'";
     private IParameterService parameterService;
     private IDatabasePlatform platform;
     private ISqlTemplate sqlTemplate;
+    private ISqlTransaction transaction;
 
     @BeforeEach
     void setUp() {
@@ -49,6 +53,13 @@ class Db2SymmetricDialectTest {
         when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
         when(platform.getDdlBuilder()).thenReturn(ddlBuilder);
         when(platform.getDatabaseInfo()).thenReturn(databaseInfo);
+        transaction = mock(ISqlTransaction.class);
+    }
+
+    @Test
+    void testDisableSyncTriggers_escapesNodeIdContainingQuote() {
+        new Db2SymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, NODE_ID_WITH_QUOTE);
+        verify(transaction).prepareAndExecute("set sym_source_node_id = " + ESCAPED_NODE_ID_LITERAL);
     }
 
     @Test
