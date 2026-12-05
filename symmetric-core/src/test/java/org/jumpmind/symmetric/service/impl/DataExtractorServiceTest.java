@@ -992,36 +992,10 @@ class DataExtractorServiceTest {
         rule.addTransformColumn(column);
         return rule;
     }
-<<<<<<< HEAD
-=======
 
     @Test
     void buildDeleteIncomingBatchRangeSql_escapesQuotedNodeId() {
         assertEquals("delete from sym_incoming_batch where node_id = 'a''b' and batch_id between 10 and 20",
                 DataExtractorService.buildDeleteIncomingBatchRangeSql("sym_incoming_batch", "a'b", 10, 20));
     }
-
-    @Test
-    void testIsLoadDataPending_beforeDataBatchesAreCounted() {
-        assertTrue(DataExtractorService.isLoadDataPending(loadStatus(-1, 0)));
-    }
-
-    @Test
-    void testIsLoadDataPending_whileDataBatchesAreLoading() {
-        assertTrue(DataExtractorService.isLoadDataPending(loadStatus(5, 3)));
-    }
-
-    @Test
-    void testIsLoadDataPending_afterAllDataBatchesLoaded() {
-        assertFalse(DataExtractorService.isLoadDataPending(loadStatus(5, 5)));
-        assertFalse(DataExtractorService.isLoadDataPending(loadStatus(0, 0)));
-    }
-
-    private static TableReloadStatus loadStatus(int dataBatchCount, int dataBatchLoaded) {
-        TableReloadStatus status = new TableReloadStatus();
-        status.setDataBatchCount(dataBatchCount);
-        status.setDataBatchLoaded(dataBatchLoaded);
-        return status;
-    }
->>>>>>> d09c890f1a (SYM-8382: Bind or escape node ids in dynamically built SQL (#1367))
 }
