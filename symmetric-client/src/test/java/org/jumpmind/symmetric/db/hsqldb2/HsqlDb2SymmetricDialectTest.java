@@ -28,14 +28,17 @@ import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.IDdlBuilder;
 import org.jumpmind.db.sql.ISqlTemplate;
+import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class HsqlDb2SymmetricDialectTest {
+    private static final String NODE_ID_WITH_QUOTE = "a'b";
     private IParameterService parameterService;
     private IDatabasePlatform platform;
     private ISqlTemplate sqlTemplate;
+    private ISqlTransaction transaction;
 
     @BeforeEach
     void setUp() {
@@ -49,6 +52,19 @@ class HsqlDb2SymmetricDialectTest {
         when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
         when(platform.getDdlBuilder()).thenReturn(ddlBuilder);
         when(platform.getDatabaseInfo()).thenReturn(databaseInfo);
+        transaction = mock(ISqlTransaction.class);
+    }
+
+    @Test
+    void testDisableSyncTriggers_bindsNodeIdContainingQuote() {
+        new HsqlDb2SymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, NODE_ID_WITH_QUOTE);
+        verify(transaction).prepareAndExecute("CALL sym_set_session('node_value',?)", NODE_ID_WITH_QUOTE);
+    }
+
+    @Test
+    void testDisableSyncTriggers_setsNullNodeValueWhenNodeIdMissing() {
+        new HsqlDb2SymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, null);
+        verify(transaction).prepareAndExecute("CALL sym_set_session('node_value',null)");
     }
 
     @Test

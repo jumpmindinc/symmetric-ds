@@ -23,21 +23,25 @@ package org.jumpmind.symmetric.db.nuodb;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.IDdlBuilder;
 import org.jumpmind.db.sql.ISqlTemplate;
+import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class NuoDbSymmetricDialectTest {
     private static final String TRIGGER_EXISTS_SQL = "select count(*) from system.triggers where triggername = ? and tablename = ?";
+    private static final String NODE_ID_WITH_QUOTE = "a'b";
     private IParameterService parameterService;
     private IDatabasePlatform platform;
     private ISqlTemplate sqlTemplate;
+    private ISqlTransaction transaction;
 
     @BeforeEach
     void setUp() {
@@ -51,6 +55,13 @@ class NuoDbSymmetricDialectTest {
         when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
         when(platform.getDdlBuilder()).thenReturn(ddlBuilder);
         when(platform.getDatabaseInfo()).thenReturn(databaseInfo);
+        transaction = mock(ISqlTransaction.class);
+    }
+
+    @Test
+    void testDisableSyncTriggers_bindsNodeIdContainingQuote() {
+        new NuoDbSymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, NODE_ID_WITH_QUOTE);
+        verify(transaction).prepareAndExecute("select sym_set_session_variable('sync_node_disabled',?) from dual", NODE_ID_WITH_QUOTE);
     }
 
     @Test
