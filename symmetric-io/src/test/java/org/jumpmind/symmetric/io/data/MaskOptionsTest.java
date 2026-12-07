@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Arrays;
+
 import org.jumpmind.symmetric.io.data.MaskOptions.Mode;
 import org.junit.jupiter.api.Test;
 
@@ -124,6 +126,44 @@ class MaskOptionsTest {
     @Test
     void parseAllowsSpacesAroundTheCount() {
         assertEquals(4, MaskOptions.parse("first, 4 ").getKeepCount());
+    }
+
+    @Test
+    void modeTokensAreTheLowercaseExpressionNamesInOrder() {
+        assertEquals(Arrays.asList("full", "first", "last", "hash", "null"), MaskOptions.MODE_TOKENS);
+    }
+
+    @Test
+    void modeTokensAreUnmodifiable() {
+        assertThrows(UnsupportedOperationException.class, () -> MaskOptions.MODE_TOKENS.add("other"));
+    }
+
+    @Test
+    void eachModeHasATokenThatMapsBackToIt() {
+        for (Mode mode : Mode.values()) {
+            assertEquals(mode, Mode.fromToken(mode.getToken()));
+        }
+    }
+
+    @Test
+    void fromTokenIgnoresCaseAndSurroundingSpaces() {
+        assertEquals(Mode.FIRST, Mode.fromToken("FIRST"));
+        assertEquals(Mode.HASH, Mode.fromToken("  Hash "));
+    }
+
+    @Test
+    void fromTokenReturnsNullForUnknownBlankOrNull() {
+        assertNull(Mode.fromToken("bogus"));
+        assertNull(Mode.fromToken(""));
+        assertNull(Mode.fromToken(null));
+    }
+
+    @Test
+    void parseAcceptsEveryModeToken() {
+        for (String token : MaskOptions.MODE_TOKENS) {
+            String expression = Mode.fromToken(token) == Mode.FIRST || Mode.fromToken(token) == Mode.LAST ? token + ",1" : token;
+            assertEquals(Mode.fromToken(token), MaskOptions.parse(expression).getMode());
+        }
     }
 
     @Test

@@ -20,7 +20,11 @@
  */
 package org.jumpmind.symmetric.io.data;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 /**
  * Immutable settings for {@link SensitiveDataMasker}, built with the factory methods or parsed from a transform expression (see {@link #EXPECTED_SYNTAX}). For
@@ -32,9 +36,36 @@ public class MaskOptions {
     public static final String EXPECTED_SYNTAX = "full[,replacement] | first,N | last,N | hash[,salt] | null";
 
     public enum Mode {
-        FULL, FIRST, LAST, HASH, NULL
+        FULL("full"), FIRST("first"), LAST("last"), HASH("hash"), NULL("null");
+
+        private final String token;
+
+        Mode(String token) {
+            this.token = token;
+        }
+
+        public String getToken() {
+            return token;
+        }
+
+        /**
+         * @return the mode for the token, ignoring case and surrounding spaces, or null if there is none
+         */
+        public static Mode fromToken(String token) {
+            if (token != null) {
+                String trimmed = token.trim();
+                for (Mode mode : values()) {
+                    if (mode.token.equalsIgnoreCase(trimmed)) {
+                        return mode;
+                    }
+                }
+            }
+            return null;
+        }
     }
 
+    public static final List<String> MODE_TOKENS = Collections
+            .unmodifiableList(Arrays.stream(Mode.values()).map(Mode::getToken).collect(Collectors.toList()));
     private final Mode mode;
     private final String replacement;
     private final int keepCount;
@@ -95,22 +126,25 @@ public class MaskOptions {
         int comma = expression.indexOf(',');
         String modeToken = (comma < 0 ? expression : expression.substring(0, comma)).trim().toLowerCase(Locale.ROOT);
         String argument = comma < 0 ? null : expression.substring(comma + 1);
-        switch (modeToken) {
-            case "full":
+        Mode mode = Mode.fromToken(modeToken);
+        if (mode == null) {
+            throw new IllegalArgumentException("Unknown mask mode '" + modeToken + "'. Expected: " + EXPECTED_SYNTAX);
+        }
+        switch (mode) {
+            case FULL:
                 return full(argument);
-            case "hash":
+            case HASH:
                 return hash(argument);
-            case "null":
+            case NULL:
                 if (argument != null) {
                     throw new IllegalArgumentException("The 'null' mode does not take any options. Expected: " + EXPECTED_SYNTAX);
                 }
                 return nullValue();
-            case "first":
-                return partial(Mode.FIRST, parseCount(modeToken, argument));
-            case "last":
-                return partial(Mode.LAST, parseCount(modeToken, argument));
+            case FIRST:
+            case LAST:
+                return partial(mode, parseCount(mode.getToken(), argument));
             default:
-                throw new IllegalArgumentException("Unknown mask mode '" + modeToken + "'. Expected: " + EXPECTED_SYNTAX);
+                throw new IllegalStateException("Unsupported mask mode");
         }
     }
 
