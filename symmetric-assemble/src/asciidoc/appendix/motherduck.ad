@@ -48,11 +48,11 @@ service, so always include the token in the URL.
 ==== Driver Version
 
 MotherDuck accepts connections only from certain DuckDB versions. The DuckDB JDBC driver installed by the `duckdb` module must be a version that
-MotherDuck supports. See the MotherDuck documentation for the supported versions.
+MotherDuck supports. SymmetricDS has been tested with MotherDuck using DuckDB JDBC driver versions 1.5.6.0 and 2.0.1.0.
+See the MotherDuck documentation for more information.
 
 ==== Known Limitations
 * MotherDuck is supported as a load-only (write-only) target. Triggers, change capture, initial load extraction, and log mining are not supported.
-* Bulk loading is not supported. Data is loaded using JDBC statements.
 * Tables, keys, and data types are created the same way as for a <<DuckDB>> target.
 
 endif::pro[]
