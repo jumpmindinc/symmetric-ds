@@ -9,7 +9,7 @@ ifdef::pro[]
 .Required Fields
 endif::pro[]
 
-Authentication Method:: Method to authenticate the user.  
+Authentication Method:: Method to authenticate the user. LDAP, SAML, and OAuth 2.0 / OpenID Connect require a license key with SSO enabled (see <<Single Sign-On>>). Without one, new users can only be created with Internal authentication; existing SSO users are kept but can't sign in.
 !===
 
 |Internal|Internal refers to users being stored in the SYM_CONSOLE_USER table.  
