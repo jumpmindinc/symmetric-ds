@@ -28,6 +28,7 @@ Calculate the difference between the old and new source number and apply the dif
 |<<Null Value Transform,isNull>>|If value is null, then replace its value.
 |<<Left Transform,left>>|Copy the leftmost characters of the value.
 |<<Lookup Transform,lookup>>|Run a SQL query to return a value.
+|<<Mask Transform,mask>>|Mask the value so that the original data is not stored or sent.
 |<<Mathematical Transform,math>>|Perform a math expression.
 |<<Multiply Transform,multiply>>|Run a SQL query with the primary key to create multiple rows.
 |<<Remove Transform,remove>>|Remove the column from the row.
@@ -706,3 +707,70 @@ INSERT INTO SYM_TRANSFORM_COLUMN (
 ----
 endif::pro[]
 
+
+===== Mask Transform
+
+Mask the value of a column so the original data does not reach the target. The transform runs when data is
+extracted and when it is loaded, depending on the transform point of the transform. Both the new value and
+the old value of an update are masked. The transform expression holds the mode and its options, separated by commas.
+
+.Transform Expression Modes
+[cols="25%,75%", options="header"]
+|===
+|Expression|Description
+
+|full|Replace the value with `********`.
+|full,_replacement_|Replace the value with the replacement text. Everything after the first comma is the replacement, so it can contain commas.
+|first,_N_|Keep the first N characters and replace each remaining character with `*`.
+|last,_N_|Keep the last N characters and replace each remaining character with `*`.
+|hash,_key_|Replace the value with a keyed one-way hash (HMAC-SHA256), written as 64 lowercase hexadecimal characters. The same value and key always produce the same hash, so equal values can still be compared. A key is required. Everything after the first comma is the key.
+|null|Replace the value with null.
+
+|===
+
+The mode name is not case sensitive. In every mode a null value stays null and an empty string stays empty.
+For `first` and `last`, N can be zero, which masks every character. If the value has N characters or fewer, the whole value is
+kept as it is, so choose N based on the shortest value the column can hold.
+
+A hash of a value with few possible choices, such as a phone number or a social security number, can be found by trying
+all the choices. The key is stored in the transform expression, so it is visible to anyone who can read the SymmetricDS
+configuration, including the sym_ tables, the console and support snapshots. A keyed hash only protects against people who
+can see the masked data but not the configuration. Where both can be seen, use `full`, `first`, `last` or `null` instead.
+
+An expression that is empty, has an unknown mode, has a missing or invalid number for `first` or `last`, or has no key for `hash`
+causes the transform to fail.
+
+The mask transform cannot be used on a primary key column, in any mode. Masking can make different keys the same or remove a key,
+and a masked key no longer matches the foreign keys that refer to it. A transform column that is marked as a primary key fails
+with an error each time the transform runs.
+
+IMPORTANT: The masked value is text, and it replaces the original value before the target is loaded.
+The target column must be a text type that can hold the masked value. When a numeric or date column is masked,
+change the target column to a text type, or use the `null` mode. The target column must also be long enough for the
+masked value. For example, a hash needs 64 characters.
+
+.Mask Transform Examples
+====
+* `first,4` on `4111111111111111` produces `4111************`.
+* `last,4` on `123-45-6789` produces `*******6789`.
+* `hash,mykey` on `jane@example.com` produces the same 64 character value each time it is used.
+====
+
+ifndef::pro[]
+[source, SQL]
+----
+insert into SYM_TRANSFORM_COLUMN (
+	transform_id, include_on, target_column_name, source_column_name, pk,
+	transform_type, transform_expression, transform_order, last_update_time,
+	last_update_by, create_time
+) values (
+	'MaskTest', '*', 'last_name', 'last_name', 0,
+	'mask', 'last,3', 1, current_timestamp, 'Documentation',
+	current_timestamp
+);
+----
+endif::pro[]
+
+ifdef::pro[]
+image::images/transforms/transform-type-mask.png[]
+endif::pro[]
