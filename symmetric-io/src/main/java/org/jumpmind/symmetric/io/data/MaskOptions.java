@@ -28,15 +28,47 @@ import java.util.stream.Collectors;
 
 /**
  * Immutable settings for {@link SensitiveDataMasker}, built with the factory methods or parsed from a transform expression (see {@link #EXPECTED_SYNTAX}). For
- * full and hash, everything after the first comma is the replacement or salt.
+ * full and hash, everything after the first comma is the replacement or key.
  */
 public class MaskOptions {
     public static final String DEFAULT_REPLACEMENT = "********";
     public static final char DEFAULT_MASK_CHAR = '*';
-    public static final String EXPECTED_SYNTAX = "full[,replacement] | first,N | last,N | hash[,salt] | null";
+    public static final String EXPECTED_SYNTAX = "full[,replacement] | first,N | last,N | hash,key | null";
 
     public enum Mode {
-        FULL("full"), FIRST("first"), LAST("last"), HASH("hash"), NULL("null");
+        FULL("full") {
+            @Override
+            MaskStrategy create(String argument) {
+                return new FullMask(argument);
+            }
+        },
+        FIRST("first") {
+            @Override
+            MaskStrategy create(String argument) {
+                return new PartialMask(true, parseCount(getToken(), argument));
+            }
+        },
+        LAST("last") {
+            @Override
+            MaskStrategy create(String argument) {
+                return new PartialMask(false, parseCount(getToken(), argument));
+            }
+        },
+        HASH("hash") {
+            @Override
+            MaskStrategy create(String argument) {
+                return new HashMask(argument);
+            }
+        },
+        NULL("null") {
+            @Override
+            MaskStrategy create(String argument) {
+                if (argument != null) {
+                    throw new IllegalArgumentException("The 'null' mode does not take any options. Expected: " + EXPECTED_SYNTAX);
+                }
+                return new NullMask();
+            }
+        };
 
         private final String token;
 
@@ -47,6 +79,8 @@ public class MaskOptions {
         public String getToken() {
             return token;
         }
+
+        abstract MaskStrategy create(String argument);
 
         /**
          * @return the mode for the token, ignoring case and surrounding spaces, or null if there is none
@@ -67,15 +101,11 @@ public class MaskOptions {
     public static final List<String> MODE_TOKENS = Collections
             .unmodifiableList(Arrays.stream(Mode.values()).map(Mode::getToken).collect(Collectors.toList()));
     private final Mode mode;
-    private final String replacement;
-    private final int keepCount;
-    private final String salt;
+    private final MaskStrategy strategy;
 
-    private MaskOptions(Mode mode, String replacement, int keepCount, String salt) {
+    private MaskOptions(Mode mode, MaskStrategy strategy) {
         this.mode = mode;
-        this.replacement = replacement;
-        this.keepCount = keepCount;
-        this.salt = salt;
+        this.strategy = strategy;
     }
 
     public static MaskOptions full() {
@@ -83,38 +113,27 @@ public class MaskOptions {
     }
 
     public static MaskOptions full(String replacement) {
-        return new MaskOptions(Mode.FULL, replacement == null || replacement.isEmpty() ? DEFAULT_REPLACEMENT : replacement, 0, null);
+        return new MaskOptions(Mode.FULL, new FullMask(replacement));
     }
 
     public static MaskOptions keepFirst(int count) {
-        return partial(Mode.FIRST, count);
+        return new MaskOptions(Mode.FIRST, new PartialMask(true, count));
     }
 
     public static MaskOptions keepLast(int count) {
-        return partial(Mode.LAST, count);
+        return new MaskOptions(Mode.LAST, new PartialMask(false, count));
     }
 
-    private static MaskOptions partial(Mode mode, int count) {
-        if (count < 0) {
-            throw new IllegalArgumentException("The number of characters to keep must be zero or greater");
-        }
-        return new MaskOptions(mode, null, count, null);
-    }
-
-    public static MaskOptions hash() {
-        return hash(null);
-    }
-
-    public static MaskOptions hash(String salt) {
-        return new MaskOptions(Mode.HASH, null, 0, salt == null || salt.isEmpty() ? null : salt);
+    public static MaskOptions hash(String key) {
+        return new MaskOptions(Mode.HASH, new HashMask(key));
     }
 
     public static MaskOptions nullValue() {
-        return new MaskOptions(Mode.NULL, null, 0, null);
+        return new MaskOptions(Mode.NULL, new NullMask());
     }
 
     /**
-     * Parses a mask expression. The thrown message never contains a replacement string or salt.
+     * Parses a mask expression. The thrown message never contains a replacement string or key.
      * 
      * @throws IllegalArgumentException
      *             if the expression is blank or invalid
@@ -130,22 +149,7 @@ public class MaskOptions {
         if (mode == null) {
             throw new IllegalArgumentException("Unknown mask mode '" + modeToken + "'. Expected: " + EXPECTED_SYNTAX);
         }
-        switch (mode) {
-            case FULL:
-                return full(argument);
-            case HASH:
-                return hash(argument);
-            case NULL:
-                if (argument != null) {
-                    throw new IllegalArgumentException("The 'null' mode does not take any options. Expected: " + EXPECTED_SYNTAX);
-                }
-                return nullValue();
-            case FIRST:
-            case LAST:
-                return partial(mode, parseCount(mode.getToken(), argument));
-            default:
-                throw new IllegalStateException("Unsupported mask mode");
-        }
+        return new MaskOptions(mode, mode.create(argument));
     }
 
     private static int parseCount(String modeToken, String argument) {
@@ -154,13 +158,9 @@ public class MaskOptions {
                     + ",4'");
         }
         try {
-            int count = Integer.parseInt(argument.trim());
-            if (count < 0) {
-                throw new IllegalArgumentException("The number of characters to keep for '" + modeToken + "' must be zero or greater");
-            }
-            return count;
+            return Integer.parseInt(argument.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("The number of characters to keep for '" + modeToken + "' must be a whole number");
+            throw new IllegalArgumentException("The number of characters to keep for '" + modeToken + "' must be a whole number", e);
         }
     }
 
@@ -168,19 +168,11 @@ public class MaskOptions {
         return mode;
     }
 
-    public String getReplacement() {
-        return replacement;
+    MaskStrategy getStrategy() {
+        return strategy;
     }
 
-    public int getKeepCount() {
-        return keepCount;
-    }
-
-    public String getSalt() {
-        return salt;
-    }
-
-    /** The salt is deliberately left out. */
+    /** The replacement and key are deliberately left out. */
     @Override
     public String toString() {
         return "MaskOptions[mode=" + mode + "]";

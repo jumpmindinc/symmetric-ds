@@ -20,25 +20,22 @@
  */
 package org.jumpmind.symmetric.io.data;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-
 /**
  * Masks sensitive data values. Works on plain values so that it can be used by column transforms, log output and support snapshots. Instances are immutable and
- * thread safe.
+ * thread safe. The masking itself is done by the strategy for the mode in the options.
  * <p>
  * Null values stay null and empty strings stay empty in every mode. The masker never logs, and its exception messages never contain a value.
  */
 public class SensitiveDataMasker {
-    private static final char[] HEX = "0123456789abcdef".toCharArray();
     private final MaskOptions options;
+    private final MaskStrategy strategy;
 
     public SensitiveDataMasker(MaskOptions options) {
         if (options == null) {
             throw new IllegalArgumentException("Mask options are required");
         }
         this.options = options;
+        this.strategy = options.getStrategy();
     }
 
     public MaskOptions getOptions() {
@@ -49,20 +46,7 @@ public class SensitiveDataMasker {
         if (value == null || value.isEmpty()) {
             return value;
         }
-        switch (options.getMode()) {
-            case FULL:
-                return options.getReplacement();
-            case FIRST:
-                return maskPartial(value, true);
-            case LAST:
-                return maskPartial(value, false);
-            case HASH:
-                return hash(value);
-            case NULL:
-                return null;
-            default:
-                throw new IllegalStateException("Unsupported mask mode");
-        }
+        return strategy.mask(value);
     }
 
     public String[] mask(String[] values) {
@@ -109,48 +93,5 @@ public class SensitiveDataMasker {
             }
         }
         return CsvUtils.escapeCsvData(tokens);
-    }
-
-    private String maskPartial(String value, boolean keepFirst) {
-        int length = value.codePointCount(0, value.length());
-        int keep = options.getKeepCount();
-        if (length <= keep) {
-            return value;
-        }
-        StringBuilder sb = new StringBuilder(value.length());
-        int hidden = length - keep;
-        if (keepFirst) {
-            sb.append(value, 0, value.offsetByCodePoints(0, keep));
-            appendMask(sb, hidden);
-        } else {
-            appendMask(sb, hidden);
-            sb.append(value, value.offsetByCodePoints(0, hidden), value.length());
-        }
-        return sb.toString();
-    }
-
-    private void appendMask(StringBuilder sb, int count) {
-        for (int i = 0; i < count; i++) {
-            sb.append(MaskOptions.DEFAULT_MASK_CHAR);
-        }
-    }
-
-    private String hash(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String salt = options.getSalt();
-            if (salt != null) {
-                digest.update(salt.getBytes(StandardCharsets.UTF_8));
-            }
-            byte[] bytes = digest.digest(value.getBytes(StandardCharsets.UTF_8));
-            char[] hex = new char[bytes.length * 2];
-            for (int i = 0; i < bytes.length; i++) {
-                hex[i * 2] = HEX[(bytes[i] >> 4) & 0xF];
-                hex[i * 2 + 1] = HEX[bytes[i] & 0xF];
-            }
-            return new String(hex);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available");
-        }
     }
 }

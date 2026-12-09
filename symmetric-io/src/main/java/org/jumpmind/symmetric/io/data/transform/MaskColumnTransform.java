@@ -21,7 +21,9 @@
 package org.jumpmind.symmetric.io.data.transform;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
+import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.extension.IBuiltInExtensionPoint;
 import org.jumpmind.symmetric.io.data.DataContext;
@@ -30,10 +32,12 @@ import org.jumpmind.symmetric.io.data.SensitiveDataMasker;
 
 /**
  * Masks the column value using {@link SensitiveDataMasker}. The transform expression holds the mode and options, such as <code>full</code>,
- * <code>first,4</code>, <code>last,4</code>, <code>hash,salt</code> or <code>null</code>. Both the new and old values are masked.
+ * <code>first,4</code>, <code>last,4</code>, <code>hash,key</code> or <code>null</code>. Both the new and old values are masked. Primary key columns are
+ * rejected, because masking can make different keys equal or remove them.
  */
 public class MaskColumnTransform implements ISingleNewAndOldValueColumnTransform, IBuiltInExtensionPoint {
     public static final String NAME = "mask";
+    private final Map<String, SensitiveDataMasker> maskers = new ConcurrentHashMap<String, SensitiveDataMasker>();
 
     public String getName() {
         return NAME;
@@ -49,6 +53,10 @@ public class MaskColumnTransform implements ISingleNewAndOldValueColumnTransform
 
     public NewAndOldValue transform(IDatabasePlatform platform, DataContext context, TransformColumn column, TransformedData data,
             Map<String, String> sourceValues, String newValue, String oldValue) throws IgnoreColumnException, IgnoreRowException {
+        if (column.isPk()) {
+            throw new TransformColumnException(String.format("The '%s' transform cannot be used on a primary key column. Transform '%s' column '%s'",
+                    NAME, column.getTransformId(), column.getTargetColumnName()));
+        }
         SensitiveDataMasker masker = getMasker(column);
         NewAndOldValue result = new NewAndOldValue(column, data, masker.mask(newValue));
         if (oldValue != null) {
@@ -58,11 +66,19 @@ public class MaskColumnTransform implements ISingleNewAndOldValueColumnTransform
     }
 
     private SensitiveDataMasker getMasker(TransformColumn column) {
+        String expression = column.getTransformExpression();
+        if (StringUtils.isBlank(expression)) {
+            return createMasker(column);
+        }
+        return maskers.computeIfAbsent(expression, key -> createMasker(column));
+    }
+
+    private SensitiveDataMasker createMasker(TransformColumn column) {
         try {
             return new SensitiveDataMasker(MaskOptions.parse(column.getTransformExpression()));
         } catch (IllegalArgumentException e) {
             throw new TransformColumnException(String.format("Invalid '%s' transform expression for transform '%s' column '%s': %s", NAME,
-                    column.getTransformId(), column.getTargetColumnName(), e.getMessage()));
+                    column.getTransformId(), column.getTargetColumnName(), e.getMessage()), e);
         }
     }
 }

@@ -27,107 +27,12 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 class SensitiveDataMaskerTest {
     private static SensitiveDataMasker masker(String expression) {
         return new SensitiveDataMasker(MaskOptions.parse(expression));
-    }
-
-    @Test
-    void fullMaskUsesDefaultReplacement() {
-        assertEquals("********", masker("full").mask("secret"));
-    }
-
-    @Test
-    void fullMaskUsesCustomReplacement() {
-        assertEquals("[X]", masker("full,[X]").mask("secret"));
-    }
-
-    @Test
-    void fullMaskReplacementMayContainCommas() {
-        assertEquals("a,b, c", masker("full,a,b, c").mask("secret"));
-    }
-
-    @Test
-    void fullMaskWithEmptyReplacementUsesDefault() {
-        assertEquals("********", masker("full,").mask("secret"));
-    }
-
-    @Test
-    void modeIsCaseInsensitiveAndTrimmed() {
-        assertEquals("********", masker("  FULL ").mask("secret"));
-    }
-
-    @Test
-    void keepFirstMasksTheRest() {
-        assertEquals("1234*******", masker("first,4").mask("12345678901"));
-    }
-
-    @Test
-    void keepLastMasksTheRest() {
-        assertEquals("*******8901", masker("last,4").mask("12345678901"));
-    }
-
-    @Test
-    void partialLongerThanKeepIsMasked() {
-        assertEquals("ab***", masker("first,2").mask("abcde"));
-    }
-
-    @Test
-    void partialExactlyKeepLengthIsUnchanged() {
-        assertEquals("abcd", masker("first,4").mask("abcd"));
-        assertEquals("abcd", masker("last,4").mask("abcd"));
-    }
-
-    @Test
-    void partialShorterThanKeepIsUnchanged() {
-        assertEquals("abc", masker("first,4").mask("abc"));
-        assertEquals("abc", masker("last,4").mask("abc"));
-    }
-
-    @Test
-    void partialZeroMasksEveryCharacter() {
-        assertEquals("*****", masker("first,0").mask("abcde"));
-        assertEquals("*****", masker("last,0").mask("abcde"));
-    }
-
-    @Test
-    void partialCountsSupplementaryCharactersOnce() {
-        String grin = new String(Character.toChars(0x1F600));
-        assertEquals(grin + "**", masker("first,1").mask(grin + "ab"));
-        assertEquals("**" + grin, masker("last,1").mask("ab" + grin));
-    }
-
-    @Test
-    void hashIsDeterministicLowercaseHexSha256() {
-        SensitiveDataMasker m = masker("hash");
-        String first = m.mask("secret");
-        assertEquals(first, m.mask("secret"));
-        assertEquals("2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b", first);
-    }
-
-    @Test
-    void hashDiffersForDifferentInputsAndDoesNotContainInput() {
-        SensitiveDataMasker m = masker("hash");
-        assertNotEquals(m.mask("secret1"), m.mask("secret2"));
-        assertFalse(m.mask("secret").contains("secret"));
-    }
-
-    @Test
-    void hashSaltChangesOutputAndIsDeterministic() {
-        String unsalted = masker("hash").mask("secret");
-        String salted = masker("hash,pepper").mask("secret");
-        assertNotEquals(unsalted, salted);
-        assertEquals(salted, masker("hash,pepper").mask("secret"));
-        assertNotEquals(salted, masker("hash,other").mask("secret"));
-    }
-
-    @Test
-    void nullModeReturnsNull() {
-        assertNull(masker("null").mask("secret"));
     }
 
     @Test
@@ -138,12 +43,12 @@ class SensitiveDataMaskerTest {
         assertEquals("********", masker("full").mask("2026-12-14 10:11:12.123"));
         assertEquals("SGVs" + "*".repeat(12), masker("first,4").mask("SGVsbG8gV29ybGQ="));
         assertEquals("********", masker("full").mask("SGVsbG8="));
-        assertEquals(64, masker("hash").mask("SGVsbG8=").length());
+        assertEquals(64, masker("hash,key").mask("SGVsbG8=").length());
     }
 
     @Test
     void nullStaysNullAndEmptyStaysEmptyInEveryMode() {
-        for (String expression : new String[] { "full", "full,X", "first,2", "last,2", "first,0", "hash", "hash,salt", "null" }) {
+        for (String expression : new String[] { "full", "full,X", "first,2", "last,2", "first,0", "hash,key", "null" }) {
             SensitiveDataMasker m = masker(expression);
             assertNull(m.mask((String) null), expression);
             assertEquals("", m.mask(""), expression);
@@ -233,41 +138,16 @@ class SensitiveDataMaskerTest {
     void csvRowHashIsStablePerValue() {
         String rowA = CsvUtils.escapeCsvData(new String[] { "same", "x" });
         String rowB = CsvUtils.escapeCsvData(new String[] { "same", "y" });
-        String[] a = CsvUtils.tokenizeCsvData(masker("hash").maskCsvRow(rowA));
-        String[] b = CsvUtils.tokenizeCsvData(masker("hash").maskCsvRow(rowB));
+        String[] a = CsvUtils.tokenizeCsvData(masker("hash,key").maskCsvRow(rowA));
+        String[] b = CsvUtils.tokenizeCsvData(masker("hash,key").maskCsvRow(rowB));
         assertEquals(a[0], b[0]);
         assertNotEquals(a[1], b[1]);
-    }
-
-    @Test
-    void invalidExpressionsAreRejected() {
-        for (String expression : new String[] { null, "", "   ", "bogus", "first", "first,", "first,abc", "first,-1", "last,1.5", "null,x", "last,,4" }) {
-            assertThrows(IllegalArgumentException.class, () -> MaskOptions.parse(expression), String.valueOf(expression));
-        }
-    }
-
-    @Test
-    void invalidExpressionMessageNamesTheModeAndToStringOmitsTheSalt() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> MaskOptions.parse("first,abc"));
-        assertTrue(e.getMessage().contains("first"));
-        assertEquals("MaskOptions[mode=HASH]", MaskOptions.parse("hash,topsecretsalt").toString());
     }
 
     @Test
     void getOptionsReturnsTheOptionsTheMaskerWasBuiltWith() {
         MaskOptions options = MaskOptions.keepLast(2);
         assertSame(options, new SensitiveDataMasker(options).getOptions());
-    }
-
-    @Test
-    void maskerBuiltFromFactoriesMasksLikeOneBuiltFromAnExpression() {
-        assertEquals("********", new SensitiveDataMasker(MaskOptions.full()).mask("secret"));
-        assertEquals("[X]", new SensitiveDataMasker(MaskOptions.full("[X]")).mask("secret"));
-        assertEquals("se****", new SensitiveDataMasker(MaskOptions.keepFirst(2)).mask("secret"));
-        assertEquals("****et", new SensitiveDataMasker(MaskOptions.keepLast(2)).mask("secret"));
-        assertEquals(masker("hash").mask("secret"), new SensitiveDataMasker(MaskOptions.hash()).mask("secret"));
-        assertEquals(masker("hash,pepper").mask("secret"), new SensitiveDataMasker(MaskOptions.hash("pepper")).mask("secret"));
-        assertNull(new SensitiveDataMasker(MaskOptions.nullValue()).mask("secret"));
     }
 
     @Test

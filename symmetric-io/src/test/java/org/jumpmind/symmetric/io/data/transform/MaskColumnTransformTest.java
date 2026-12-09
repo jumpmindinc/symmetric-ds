@@ -22,7 +22,7 @@ package org.jumpmind.symmetric.io.data.transform;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,11 +74,59 @@ class MaskColumnTransformTest {
     }
 
     @Test
-    void masksOldValueOnUpdateOfPrimaryKey() throws Exception {
-        column = new TransformColumn("SRC", "TGT", true, MaskColumnTransform.NAME, "hash");
-        NewAndOldValue result = transform.transform(null, null, column, data(DataEventType.UPDATE), sourceValues, "new", "old");
-        assertNotEquals(result.getOldValue(), result.getNewValue());
-        assertEquals(64, result.getOldValue().length());
+    void rejectsPrimaryKeyColumnsInEveryMode() {
+        for (String expression : new String[] { "full", "first,2", "last,2", "hash,key", "null" }) {
+            TransformColumn keyColumn = new TransformColumn("SRC", "TGT", true, MaskColumnTransform.NAME, expression);
+            keyColumn.setTransformId("t1");
+            TransformColumnException e = assertThrows(TransformColumnException.class,
+                    () -> transform.transform(null, null, keyColumn, data(DataEventType.INSERT), sourceValues, "SUPER-SECRET", null), expression);
+            assertTrue(e.getMessage().contains("primary key"), expression);
+            assertTrue(e.getMessage().contains("t1"), expression);
+            assertTrue(e.getMessage().contains("TGT"), expression);
+            assertFalse(e.getMessage().contains("SUPER-SECRET"), expression);
+        }
+    }
+
+    @Test
+    void rejectsAPrimaryKeyColumnEvenWithAnInvalidExpression() {
+        TransformColumn keyColumn = new TransformColumn("SRC", "TGT", true, MaskColumnTransform.NAME, "bogus");
+        TransformColumnException e = assertThrows(TransformColumnException.class,
+                () -> transform.transform(null, null, keyColumn, data(DataEventType.INSERT), sourceValues, "x", null));
+        assertTrue(e.getMessage().contains("primary key"));
+    }
+
+    @Test
+    void masksANonKeyColumnWithTheSameExpression() throws Exception {
+        column.setTransformExpression("hash,key");
+        NewAndOldValue result = transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "secret", null);
+        assertEquals("25cf3c44c8f39313e8cbf7c23e22fe8b2ee8b288ee5206b0a6397583a1f7f0ef", result.getNewValue());
+    }
+
+    @Test
+    void masksOldAndNewValuesWithTheHashKey() throws Exception {
+        column.setTransformExpression("hash,key");
+        NewAndOldValue result = transform.transform(null, null, column, data(DataEventType.UPDATE), sourceValues, "secret", "secret");
+        assertEquals("25cf3c44c8f39313e8cbf7c23e22fe8b2ee8b288ee5206b0a6397583a1f7f0ef", result.getNewValue());
+        assertEquals(result.getNewValue(), result.getOldValue());
+    }
+
+    @Test
+    void sameExpressionOnTwoColumnsGivesTheSameResult() throws Exception {
+        TransformColumn other = new TransformColumn("SRC2", "TGT2", false, MaskColumnTransform.NAME, "last,2");
+        other.setTransformId("t2");
+        column.setTransformExpression("last,2");
+        NewAndOldValue first = transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "abcdef", null);
+        NewAndOldValue second = transform.transform(null, null, other, data(DataEventType.INSERT), sourceValues, "abcdef", null);
+        assertEquals("****ef", first.getNewValue());
+        assertEquals(first.getNewValue(), second.getNewValue());
+    }
+
+    @Test
+    void changingTheExpressionTakesEffectOnTheNextCall() throws Exception {
+        column.setTransformExpression("full");
+        assertEquals("********", transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "abcdef", null).getNewValue());
+        column.setTransformExpression("last,2");
+        assertEquals("****ef", transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "abcdef", null).getNewValue());
     }
 
     @Test
@@ -104,6 +152,32 @@ class MaskColumnTransformTest {
         assertTrue(e.getMessage().contains("t1"));
         assertTrue(e.getMessage().contains("TGT"));
         assertTrue(e.getMessage().contains("mask"));
+        assertFalse(e.getMessage().contains("SUPER-SECRET"));
+    }
+
+    @Test
+    void invalidExpressionKeepsTheOriginalCause() {
+        column.setTransformExpression("first,abc");
+        TransformColumnException e = assertThrows(TransformColumnException.class,
+                () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "x", null));
+        assertInstanceOf(IllegalArgumentException.class, e.getCause());
+    }
+
+    @Test
+    void invalidExpressionFailsEveryTimeAndIsNeverCached() {
+        column.setTransformExpression("first,abc");
+        for (int i = 0; i < 3; i++) {
+            assertThrows(TransformColumnException.class,
+                    () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "x", null));
+        }
+    }
+
+    @Test
+    void hashWithoutAKeyFailsWithClearError() {
+        column.setTransformExpression("hash");
+        TransformColumnException e = assertThrows(TransformColumnException.class,
+                () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "SUPER-SECRET", null));
+        assertTrue(e.getMessage().contains("requires a key"));
         assertFalse(e.getMessage().contains("SUPER-SECRET"));
     }
 

@@ -105,6 +105,21 @@ public class MaskTransformWriterTest extends AbstractWriterTest {
     }
 
     @Test
+    public void testMaskOnAKeyColumnFailsTheBatchLoudly() {
+        mockWriter.reset();
+        errorExpected = false;
+        Map<String, IColumnTransform<?>> transforms = TransformWriterTest.buildDefaultColumnTransforms();
+        TransformWriterTest.addColumnTransform(MaskColumnTransform.NAME, transforms, new MaskColumnTransform());
+        TransformColumn maskedKey = new TransformColumn("id", "id", true, MaskColumnTransform.NAME, "hash,key");
+        maskedKey.setTransformId("maskkey");
+        TransformWriter keyWriter = new TransformWriter(platform, TransformPoint.LOAD, mockWriter, transforms, new TransformTable[] {
+                new TransformTable("people", "people_masked", TransformPoint.LOAD, maskedKey, new TransformColumn("name", "name", false)) });
+        TransformColumnException e = Assertions.assertThrows(TransformColumnException.class, () -> writeData(keyWriter, new TableCsvData(table(),
+                new CsvData(DataEventType.INSERT, new String[] { "1", "123-45-6789", "Pat" }))));
+        Assertions.assertTrue(e.getMessage().contains("primary key"));
+    }
+
+    @Test
     public void testInvalidExpressionFailsTheBatchLoudly() {
         mockWriter.reset();
         errorExpected = false;
