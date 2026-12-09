@@ -21,6 +21,8 @@
 package org.jumpmind.symmetric.service.impl;
 
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
@@ -63,6 +65,14 @@ public class ContextService extends AbstractService implements IContextService {
 
     public String getString(String name) {
         return sqlTemplate.queryForString(getSql("selectSql"), name);
+    }
+
+    @Override
+    public Map<String, String> getStrings(String namePrefix) {
+        Map<String, String> storedByName = sqlTemplate.queryForMap(getSql("selectByPrefixSql"), "name", "context_value", namePrefix + "%");
+        Map<String, String> valuesByName = new LinkedHashMap<>(storedByName);
+        valuesByName.keySet().removeIf(name -> !name.startsWith(namePrefix));
+        return valuesByName;
     }
 
     public int insert(ISqlTransaction transaction, String name, String value) {

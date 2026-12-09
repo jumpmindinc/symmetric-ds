@@ -34,6 +34,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Date;
+import java.util.Map;
 
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTemplate;
@@ -125,6 +126,24 @@ class ContextServiceTest {
     }
 
     @Test
+    void testGetStrings_returnsTheValuesOfTheNamesWithThePrefix() {
+        stubStoredValues("rest.miner.floor.", Map.of("rest.miner.floor.A", "1", "rest.miner.floor.B", "2"));
+        assertEquals(Map.of("rest.miner.floor.A", "1", "rest.miner.floor.B", "2"), contextService.getStrings("rest.miner.floor."));
+    }
+
+    @Test
+    void testGetStrings_leavesOutNamesThatOnlyMatchTheLikeWildcards() {
+        stubStoredValues("rest_miner.", Map.of("rest_miner.A", "1", "restXminer.B", "2"));
+        assertEquals(Map.of("rest_miner.A", "1"), contextService.getStrings("rest_miner."));
+    }
+
+    @Test
+    void testGetStrings_withNoMatchReturnsNoValues() {
+        stubStoredValues("rest.miner.floor.", Map.of());
+        assertEquals(Map.of(), contextService.getStrings("rest.miner.floor."));
+    }
+
+    @Test
     void testInsert_writesThroughTheTransaction() {
         when(transaction.prepareAndExecute(eq(contextService.getSql("insertSql")), eq("name"), eq("value"), any(Date.class))).thenReturn(1);
         assertEquals(1, contextService.insert(transaction, "name", "value"));
@@ -182,6 +201,11 @@ class ContextServiceTest {
         when(platform.getSqlTemplateDirty()).thenReturn(sqlTemplate);
         when(platform.scrubSql(anyString())).thenAnswer(returnsFirstArg());
         return symmetricDialect;
+    }
+
+    private void stubStoredValues(String namePrefix, Map<String, String> valuesByName) {
+        when(sqlTemplate.<String> queryForMap(contextService.getSql("selectByPrefixSql"), "name", "context_value", namePrefix + "%"))
+                .thenReturn(valuesByName);
     }
 
     private void stubStoredValue(String value) {
