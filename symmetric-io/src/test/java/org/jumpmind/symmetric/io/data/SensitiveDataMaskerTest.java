@@ -112,7 +112,8 @@ class SensitiveDataMaskerTest {
     @Test
     void csvRowNegativeColumnIndexIsRejected() {
         String row = CsvUtils.escapeCsvData(new String[] { "a" });
-        assertThrows(IllegalArgumentException.class, () -> masker("full").maskCsvRow(row, -1));
+        SensitiveDataMasker m = masker("full");
+        assertThrows(IllegalArgumentException.class, () -> m.maskCsvRow(row, -1));
     }
 
     @Test
@@ -159,7 +160,8 @@ class SensitiveDataMaskerTest {
     void negativeColumnIndexErrorDoesNotContainRowValues() {
         String value = "SUPER-SECRET-VALUE";
         SensitiveDataMasker m = masker("full");
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> m.maskCsvRow(CsvUtils.escapeCsvData(new String[] { value }), -1));
+        String row = CsvUtils.escapeCsvData(new String[] { value });
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> m.maskCsvRow(row, -1));
         assertFalse(String.valueOf(e.getMessage()).contains(value));
     }
 }

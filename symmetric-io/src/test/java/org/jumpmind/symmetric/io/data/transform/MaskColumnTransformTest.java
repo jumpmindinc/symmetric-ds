@@ -78,8 +78,9 @@ class MaskColumnTransformTest {
         for (String expression : new String[] { "full", "first,2", "last,2", "hash,key", "null" }) {
             TransformColumn keyColumn = new TransformColumn("SRC", "TGT", true, MaskColumnTransform.NAME, expression);
             keyColumn.setTransformId("t1");
+            TransformedData insertData = data(DataEventType.INSERT);
             TransformColumnException e = assertThrows(TransformColumnException.class,
-                    () -> transform.transform(null, null, keyColumn, data(DataEventType.INSERT), sourceValues, "SUPER-SECRET", null), expression);
+                    () -> transform.transform(null, null, keyColumn, insertData, sourceValues, "SUPER-SECRET", null), expression);
             assertTrue(e.getMessage().contains("primary key"), expression);
             assertTrue(e.getMessage().contains("t1"), expression);
             assertTrue(e.getMessage().contains("TGT"), expression);
@@ -90,8 +91,9 @@ class MaskColumnTransformTest {
     @Test
     void rejectsAPrimaryKeyColumnEvenWithAnInvalidExpression() {
         TransformColumn keyColumn = new TransformColumn("SRC", "TGT", true, MaskColumnTransform.NAME, "bogus");
+        TransformedData insertData = data(DataEventType.INSERT);
         TransformColumnException e = assertThrows(TransformColumnException.class,
-                () -> transform.transform(null, null, keyColumn, data(DataEventType.INSERT), sourceValues, "x", null));
+                () -> transform.transform(null, null, keyColumn, insertData, sourceValues, "x", null));
         assertTrue(e.getMessage().contains("primary key"));
     }
 
@@ -147,8 +149,9 @@ class MaskColumnTransformTest {
     @Test
     void invalidExpressionFailsWithClearErrorAndWithoutTheValue() {
         column.setTransformExpression("first,abc");
+        TransformedData insertData = data(DataEventType.INSERT);
         TransformColumnException e = assertThrows(TransformColumnException.class,
-                () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "SUPER-SECRET", null));
+                () -> transform.transform(null, null, column, insertData, sourceValues, "SUPER-SECRET", null));
         assertTrue(e.getMessage().contains("t1"));
         assertTrue(e.getMessage().contains("TGT"));
         assertTrue(e.getMessage().contains("mask"));
@@ -158,8 +161,9 @@ class MaskColumnTransformTest {
     @Test
     void invalidExpressionKeepsTheOriginalCause() {
         column.setTransformExpression("first,abc");
+        TransformedData insertData = data(DataEventType.INSERT);
         TransformColumnException e = assertThrows(TransformColumnException.class,
-                () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "x", null));
+                () -> transform.transform(null, null, column, insertData, sourceValues, "x", null));
         assertInstanceOf(IllegalArgumentException.class, e.getCause());
     }
 
@@ -167,16 +171,18 @@ class MaskColumnTransformTest {
     void invalidExpressionFailsEveryTimeAndIsNeverCached() {
         column.setTransformExpression("first,abc");
         for (int i = 0; i < 3; i++) {
+            TransformedData insertData = data(DataEventType.INSERT);
             assertThrows(TransformColumnException.class,
-                    () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "x", null));
+                    () -> transform.transform(null, null, column, insertData, sourceValues, "x", null));
         }
     }
 
     @Test
     void hashWithoutAKeyFailsWithClearError() {
         column.setTransformExpression("hash");
+        TransformedData insertData = data(DataEventType.INSERT);
         TransformColumnException e = assertThrows(TransformColumnException.class,
-                () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "SUPER-SECRET", null));
+                () -> transform.transform(null, null, column, insertData, sourceValues, "SUPER-SECRET", null));
         assertTrue(e.getMessage().contains("requires a key"));
         assertFalse(e.getMessage().contains("SUPER-SECRET"));
     }
@@ -184,10 +190,11 @@ class MaskColumnTransformTest {
     @Test
     void missingExpressionFailsWithClearError() {
         column.setTransformExpression(null);
+        TransformedData insertData = data(DataEventType.INSERT);
         assertThrows(TransformColumnException.class,
-                () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "x", null));
+                () -> transform.transform(null, null, column, insertData, sourceValues, "x", null));
         column.setTransformExpression("  ");
         assertThrows(TransformColumnException.class,
-                () -> transform.transform(null, null, column, data(DataEventType.INSERT), sourceValues, "x", null));
+                () -> transform.transform(null, null, column, insertData, sourceValues, "x", null));
     }
 }

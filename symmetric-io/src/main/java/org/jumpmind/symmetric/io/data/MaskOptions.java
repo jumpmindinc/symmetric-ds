@@ -21,10 +21,8 @@
 package org.jumpmind.symmetric.io.data;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
 
 /**
  * Immutable settings for {@link SensitiveDataMasker}, built with the factory methods or parsed from a transform expression (see {@link #EXPECTED_SYNTAX}). For
@@ -98,8 +96,7 @@ public class MaskOptions {
         }
     }
 
-    public static final List<String> MODE_TOKENS = Collections
-            .unmodifiableList(Arrays.stream(Mode.values()).map(Mode::getToken).collect(Collectors.toList()));
+    public static final List<String> MODE_TOKENS = Arrays.stream(Mode.values()).map(Mode::getToken).toList();
     private final Mode mode;
     private final MaskStrategy strategy;
 
