@@ -1,7 +1,9 @@
 
 === Single Sign-On
 
-Users can utilize single sign-on using LDAP or SAML authentication.
+Users can utilize single sign-on using LDAP, SAML, or OAuth 2.0 / OpenID Connect authentication.
+
+IMPORTANT: Starting in 3.19, single sign-on requires a <<License Key>> with SSO enabled. Without one, LDAP, SAML, and OAuth 2.0 / OpenID Connect sign-in are refused and the Single Sign-On screen is disabled, but internal users can still sign in. To get an SSO-enabled license key, contact mailto:sales@jumpmind.com[sales@jumpmind.com] or visit the https://support.jumpmind.com/[Support Center].
 
 ==== LDAP
 
