@@ -237,26 +237,29 @@ final public class SymmetricUtils {
     }
 
     public static String getDeploymentSubType(Properties properties) {
-        if (properties != null) {
-            boolean isLoadOnly = Boolean.valueOf(properties.getProperty(ParameterConstants.NODE_LOAD_ONLY, "false"));
-            boolean isLogBased = Boolean.valueOf(properties.getProperty(ParameterConstants.START_LOG_MINER_JOB, "false"));
-            boolean isTimeBased = Boolean.valueOf(properties.getProperty(ParameterConstants.CAPTURE_TYPE_TIME_BASED, "false"));
-            if (isLoadOnly) {
-                if (isLogBased) {
-                    if (isTimeBased) {
-                        return Constants.DEPLOYMENT_SUB_TYPE_TIME_BASED;
-                    }
-                    return Constants.DEPLOYMENT_SUB_TYPE_LOG_BASED;
-                }
-                String dbUrl = properties.getProperty("db.url");
-                if (isH2DbUrl(dbUrl) && isExtractOnlyDbUrl(dbUrl)) {
-                    return Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY;
-                } else {
-                    return Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY;
-                }
-            }
+        if (properties != null && isEnabled(properties, ParameterConstants.NODE_LOAD_ONLY)) {
+            return getLoadOnlyDeploymentSubType(properties);
         }
         return Constants.DEPLOYMENT_SUB_TYPE_TRIGGER_BASED;
+    }
+
+    private static String getLoadOnlyDeploymentSubType(Properties properties) {
+        if (isEnabled(properties, ParameterConstants.START_REST_MINER_JOB)) {
+            return Constants.DEPLOYMENT_SUB_TYPE_REST_SOURCE;
+        }
+        if (isEnabled(properties, ParameterConstants.START_LOG_MINER_JOB)) {
+            return isEnabled(properties, ParameterConstants.CAPTURE_TYPE_TIME_BASED) ? Constants.DEPLOYMENT_SUB_TYPE_TIME_BASED
+                    : Constants.DEPLOYMENT_SUB_TYPE_LOG_BASED;
+        }
+        String dbUrl = properties.getProperty("db.url");
+        if (isH2DbUrl(dbUrl) && isExtractOnlyDbUrl(dbUrl)) {
+            return Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY;
+        }
+        return Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY;
+    }
+
+    private static boolean isEnabled(Properties properties, String name) {
+        return Boolean.parseBoolean(properties.getProperty(name, "false"));
     }
 
     public static boolean isExtractOnlyDbUrl(String dbUrl) {

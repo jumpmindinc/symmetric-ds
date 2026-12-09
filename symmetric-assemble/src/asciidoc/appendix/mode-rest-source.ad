@@ -1,0 +1,780 @@
+[id="REST-Source",reftext="REST Source"]
+=== REST Source
+
+A REST source node reads changes from a web service by polling its HTTP API on a schedule.  SymmetricDS asks the service for the rows that changed since
+the last poll and captures them as data to send to other nodes.  Nothing is installed in the service, and the node only reads from it.
+
+Two sources are supported: Salesforce and ServiceNow.
+
+[NOTE]
+====
+This page is about REST as a *source*, where SymmetricDS reads changes from Salesforce or ServiceNow.  To send changes from a database to a REST endpoint,
+which is REST as a *target*, see <<REST-Target,REST (target)>> in the Database Notes appendix.
+====
+
+==== How It Differs
+
+[cols="2,5,5", options="header"]
+|===
+| |REST source (this page) |REST target
+
+|Direction |Reads from the service.  The node only sends data. |Writes to the endpoint.  The node only receives data, as a <<Write-Only,write-only>> node.
+|Services |Salesforce and ServiceNow. |Any endpoint that accepts JSON or XML messages.
+|Changes are found by |Polling the API for rows whose modified stamp is newer than the saved position. |Not applicable.  The target is sent changes that another node captured.
+|Format |JSON, read from the API. |JSON or XML, chosen with the `rest.writer.format` parameter.
+|===
+
+Of the other replication modes, <<Time-based,time-based>> is the closest.  Both read changes by selecting from the source on a schedule, so both
+miss deletes and old data.  The difference is what is read: time-based selects rows from a database using a timestamp or numeric column, while a REST
+source calls a web API and uses the modified stamp and key that the service keeps for every record.  Unlike time-based, no column has to be chosen for each
+table, because every Salesforce and ServiceNow record has a modified stamp and a key.
+
+[cols="3,7", options="header"]
+|===
+|Replication mode |Where changes come from
+
+|<<Trigger-based>> |Triggers in the source database.
+|<<Log-based>> |The transaction log of the source database.
+|<<Time-based>> |A timestamp or numeric column in the source tables, selected on a schedule.
+|REST source |The modified stamp of each record in the API of Salesforce or ServiceNow, polled on a schedule.
+|<<Write-Only>> |None.  The node cannot capture changes.
+|===
+
+==== Supported Sources
+
+[cols="2,4,4", options="header"]
+|===
+| |Salesforce |ServiceNow
+
+|Endpoint type in the wizards |Salesforce |ServiceNow
+|What is replicated |Objects, such as `Product2` or `Account` |Tables, such as `incident`
+|Authentication |OAuth 2.0 client credentials flow |HTTP Basic, or the OAuth 2.0 password grant
+|URL of the source |The My Domain host of the org |The instance
+|API used |The query and describe resources of the Salesforce REST API, version 68.0 by default |The Table, Schema, and Stats APIs
+|Modified stamp |`SystemModstamp` |`sys_updated_on`, in UTC
+|Key |`Id` |`sys_id`
+|===
+
+A Salesforce object or a ServiceNow table that has no modified stamp or no key cannot be replicated.  SymmetricDS logs a warning that names the object
+or table and does not sync it.
+
+==== Prerequisites
+
+===== Salesforce
+
+* A *connected app* in the org with OAuth enabled and the client credentials flow enabled.  Its consumer key is the Client ID and its consumer secret is
+the Client Secret.
+* A *Run As user* set on the connected app.  The client credentials flow cannot issue a token without one, and the token request fails with
+`invalid_grant: no client credentials user enabled`.  The Run As user must be able to read the objects to replicate through the API.
+* The *My Domain* host of the org, such as `https://mydomain.my.salesforce.com`.  This is the URL of the source.  The Lightning host
+(`mydomain.lightning.force.com`) does not answer the token request, so SymmetricDS converts a Lightning host or a setup host to the My Domain host of
+the same org.  Use the My Domain host anyway, so that the URL shows what is used.  Salesforce is always reached over HTTPS on the default port.
+* An API call allowance that fits the polling schedule, see <<REST-Source-Quota,API Quota and Polling Schedule>>.
+
+===== ServiceNow
+
+* The URL of the instance, such as `https://example.service-now.com`.  Only the scheme, host, and port are used, so the address of any page of the
+instance can be pasted.
+* Credentials for *one* of the following:
+** *Basic*:  the user ID and password of an instance user.  Newer instances only allow Basic authentication for API calls from accounts that are not
+interactive, such as a user whose Identity type is Machine.  An interactive user is refused with HTTP 401 even when the password is correct.
+** *OAuth password grant*:  an application registry entry on the instance, which supplies the Client ID and Client Secret, and the user ID and password of an
+instance user.  The password grant must be enabled on the instance.
+* The user must be able to read the tables to replicate and the metadata tables `sys_db_object` and `sys_dictionary`.  The connection test reads
+`sys_db_object`, and the column lengths come from `sys_dictionary`.  Rows that access control hides from the user are not read.
+
+The OAuth client credentials grant isn't supported for ServiceNow.
+
+==== Setup
+
+An endpoint of type Salesforce or ServiceNow is always a source.  Its replication mode is *REST (read-only)*, which is the only choice, and it can send
+changes to another endpoint but cannot receive any.  Two REST sources cannot be linked to each other.  The connection fields are the same in both wizards.
+
+===== Configure Diagram and Deploy Wizard
+
+. In the <<Set Up New Replication,Configure Diagram>>, select *Salesforce* or *ServiceNow* as the endpoint type, either for the first endpoint or for an
+additional one, and give the endpoint a display name.  The connection fields of the source take the place of the host, port, and database fields.
+. Fill in the connection fields, see <<REST-Source-Connection,Connection and Authentication>>.  Click *Test Connection* to check them.  When going to the
+next screen, SymmetricDS tests the connection too.
+. Select the objects (for Salesforce) or tables (for ServiceNow) to replicate.  The wizard reads their columns from the service.
+. In the Deploy Wizard, the endpoint overview shows the capture type *REST (read-only)*.  On the Advanced Settings screen of the endpoint, enter
+the *Page size* and *Lookback (seconds)*, see <<REST-Source-Polling,Polling Options>>.
+. Deploy as usual.
+
+The other endpoint of the pipeline must be a database or another target.  The REST source can only be on the sending side.
+
+===== Connect Database Wizard
+
+. Start the <<Add Node,Connect Database>> wizard and, in Database Settings, select *Salesforce* or *ServiceNow* as the database.  The replication mode
+shows *REST (read-only)*.
+. Fill in the connection fields, which depend on the source, see <<REST-Source-Connection,Connection and Authentication>>.
+. Click *Test* to check the connection.  Clicking *Next* tests it too.  A failure shows a message that explains what to change, see
+<<REST-Source-Troubleshooting,Troubleshooting>>.
+. On the *Advanced Settings* screen, enter the *Page size* and *Lookback (seconds)*, see <<REST-Source-Polling,Polling Options>>.
+. Finish the remaining screens as for any other node, see <<Join Existing Replication>>.
+
+The wizard keeps the SymmetricDS tables of the node in an embedded H2 database that it creates, turns on the REST Miner job, and stores the connection to
+the service in the `target.db.*` and `rest.source.*` properties of the node, see <<REST-Source-Samples,Sample Configurations>>.
+
+===== After Setup
+
+An object or table is polled once it has a trigger that syncs on insert or update, which the wizards create when objects or tables are selected.  Syncing on
+delete has no effect.  The <<Sync Triggers Job>> reads the schema of each object from the service and records it, and the REST Miner job polls the objects
+that have a recorded schema.  An object that isn't polled yet has no schema recorded, because the Sync Triggers job hasn't run since it was added.
+
+Rows that existed before the first poll aren't captured.  Send them with an initial load (see <<REST-Source-Initial-Load,Initial Load>>).
+
+[id="REST-Source-Reference",reftext="REST Source Settings"]
+==== Settings Reference
+
+The names in the first column are the names in the web console.  The parameter name is shown in parentheses.  Values are set in the wizards.  The
+`rest.miner.` parameters can be changed later on the <<Parameters>> screen.  The other parameters are read from the engine properties file of the node when
+the node starts.
+
+[id="REST-Source-Connection",reftext="Connection and Authentication"]
+===== Connection and Authentication
+
+These fields are on the screen where the source is defined: the endpoint screen of the Configure Diagram, or Database Settings of the Connect Database Wizard.
+
+[cols="3,2,6,3,3", options="header"]
+|===
+|Setting (parameter) |Applies to |Description |Default |Valid values
+
+|Database or endpoint type (`rest.source.preset`)
+|Both
+|Chooses the preset that knows how to read the service.  It is set by the type that is selected.
+|None
+|`salesforce`, `servicenow`
+
+|Instance URL (`target.db.url`)
+|Both
+|The address of the source.  For Salesforce, the My Domain host of the org.  For ServiceNow, the instance.  The web console shows a sample URL as a placeholder.
+|None.  Required.
+|A web address, such as `https://mydomain.my.salesforce.com` or `https://example.service-now.com`
+
+|Authentication (`rest.source.auth.type`)
+|ServiceNow
+|How requests are authenticated.  The web console shows the field only for a source with more than one choice, so Salesforce doesn't show it.  Salesforce always
+uses the client credentials flow, and the parameter is ignored.
+|Basic
+|ServiceNow: `BASIC` (shown as Basic) or `OAUTH_PASSWORD` (shown as OAuth password grant).  Salesforce: `OAUTH_CLIENT_CREDENTIALS`.
+
+|OAuth token URL (`rest.source.oauth.token.url`)
+|ServiceNow with OAuth password grant
+|The address that issues OAuth tokens.  Leave it empty to use the `oauth_token.do` page of the instance.  Salesforce always uses the token endpoint of the My
+Domain host, and the parameter is ignored.
+|Empty, which means `<instance URL>/oauth_token.do`
+|A web address
+
+|Client ID (`rest.source.oauth.client.id`)
+|Salesforce, and ServiceNow with OAuth password grant
+|The OAuth client ID.  For Salesforce, the consumer key of the connected app.  For ServiceNow, the client ID of the application registry entry.
+|None.  Required.
+|Text
+
+|Client Secret (`rest.source.oauth.client.secret`)
+|Salesforce, and ServiceNow with OAuth password grant
+|The OAuth client secret.  For Salesforce, the consumer secret of the connected app.  For ServiceNow, the client secret of the application registry entry.  The
+wizards store it encrypted.
+|None.  Required.
+|Text
+
+|User ID (`target.db.user`)
+|ServiceNow, with Basic or OAuth password grant
+|The user ID of the instance user.
+|None.  Required.
+|Text
+
+|Password (`target.db.password`)
+|ServiceNow, with Basic or OAuth password grant
+|The password of the instance user.
+|None.  Required.
+|Text
+|===
+
+[id="REST-Source-Polling",reftext="Polling Options"]
+===== Polling Options
+
+These fields are on the *Advanced Settings* screen of the endpoint in the Deploy Wizard and on the Advanced Settings screen of the Connect Database Wizard.
+Both apply to Salesforce and ServiceNow.
+
+[cols="3,6,2,3", options="header"]
+|===
+|Setting (parameter) |Description |Default |Valid values
+
+|Page size (`rest.miner.page.size`)
+|The number of rows that one request asks for.  Each page is committed on its own, so this is also the most rows that a failed poll has to read again.
+The initial load uses the same page size.
+|1000
+|A whole number, 1 or more
+
+|Lookback (seconds) (`rest.miner.lookback.seconds`)
+|How many seconds before the saved position each poll starts reading, so that a change that became visible late is not missed.  See
+<<REST-Source-Lookback,The Lookback Window>>.
+|120
+|A whole number, 0 or more in the wizards.  0 turns the lookback off.  The parameter also treats a negative value as off.
+|===
+
+[id="REST-Source-Job",reftext="REST Miner Job"]
+===== REST Miner Job
+
+The REST Miner job does the polling.  The wizards turn it on.  Its schedule is on the Configure Jobs screen, where the job is named *REST Miner*, or can
+be set with the parameter.
+
+[cols="4,6,2,3", options="header"]
+|===
+|Parameter |Description |Default |Valid values
+
+|`start.rest.miner.job` (environment variable `SYM_START_REST_MINER_JOB`)
+|Whether the REST Miner job is started.  The wizards set it to `true` for a REST source node.
+|false
+|`true`, `false`
+
+|`job.rest.miner.period.time.ms`
+|The time in milliseconds between polls of the REST source.
+|60000
+|A whole number of milliseconds
+|===
+
+In a cluster, the REST Miner job runs on one member at a time.
+
+[id="REST-Source-Other-Parameters",reftext="Other Parameters"]
+===== Other Parameters
+
+These parameters have no field in the wizards.  The ones that start with `rest.source.` are read when the node starts, so set them in the node's
+engine properties file.  The `rest.miner.` parameter can also be changed on the Configure -> Details -> Parameters screen.
+
+[cols="5,2,6,2", options="header"]
+|===
+|Parameter |Applies to |Description |Default
+
+|`rest.source.salesforce.api.version`
+|Salesforce
+|The version of the Salesforce REST API to call.  It must be a version number with one decimal, such as `68.0`.
+|68.0
+
+|`rest.source.salesforce.bulk.describe.enabled`
+|Salesforce
+|Whether the metadata of several objects can be read at once.  Triggers whose source table name has a wildcard, and tools that read every table, such as `symadmin export` without table names,
+need it.  When it's off, those reads find no objects and log a warning once.  When it's on, only the objects that match a wildcard source table name of
+a trigger are read.  Each object costs an API call to describe it every time the metadata cache is renewed, so keep wildcards narrow.
+|false
+
+|`rest.source.servicenow.bulk.describe.enabled`
+|ServiceNow
+|The same for tables.  An instance has thousands of tables and each description takes several requests, so keep wildcards narrow.
+|false
+
+|`rest.source.connect.timeout.ms`
+|Both
+|The time in milliseconds to wait for a connection to the source to be made.
+|20000
+
+|`rest.source.read.timeout.ms`
+|Both
+|The time in milliseconds to wait for a complete response from the source.
+|20000
+
+|`rest.miner.reread.suppression.max.rows`
+|Both
+|The most rows per object that the miner remembers from the lookback window, to recognize unchanged rows that it reads again.  Past this limit, the extra rows are captured again and duplicate rows are sent.
+|2000
+|===
+
+==== How Changes Are Captured
+
+===== The Poll
+
+Each run of the REST Miner job goes through the objects that have a trigger syncing on insert or update, one at a time.  For each object it:
+
+. Reads the saved position of the object, which is the modified stamp and the key of the last row that it captured, and moves it back by the lookback.
+. Asks the service for the rows that come after that position, ordered by the modified stamp and then the key, one page at a time.
+. Turns each row into data, skipping a row it already captured, see <<REST-Source-Lookback,The Lookback Window>>.
+. Saves the captured data of the page and the new position in the same database transaction.
+
+Because the data and the position are saved together, a failure never moves the position past rows that were not captured.  If the poll fails part of the
+way through an object, the pages that were saved stay saved, and the next poll resumes from the last saved position.  A failure for one object is logged
+and does not stop the other objects, except when the API quota is used up, which stops the poll.
+
+The position of an object is saved in the <<CONTEXT>> table.
+
+===== The Watermark
+
+The position is a pair of the modified stamp and the key, and the poll reads rows after that pair.  The stamp alone isn't enough.  Salesforce and
+ServiceNow keep stamps in whole seconds, so many records can share one stamp.  If a page ended in the middle of a group of records with the same stamp, reading
+"newer than the stamp" would skip the rest of the group for good, and reading "the stamp or newer" would read the group again at every poll.  Reading rows after
+the pair avoids both.
+
+The stamps are `SystemModstamp` for Salesforce and `sys_updated_on` for ServiceNow.  A ServiceNow stamp is in UTC.
+
+A row is sent as an insert when its created stamp (`CreatedDate` or `sys_created_on`) is newer than where the poll started reading and the miner hasn't
+read it before, and as an update otherwise.  An object with no created stamp always sends updates.  A REST source doesn't say whether a change was an insert
+or an update, so the choice is a best guess.  A target applies either kind in the way that its conflict resolution says (see <<Conflicts>>).  The trigger decides
+which kinds are captured, so a trigger that syncs on insert only captures the rows that are sent as inserts.
+
+NOTE: Salesforce moves `SystemModstamp` even when a save changes no values, so such a save is read as a change.  ServiceNow leaves `sys_updated_on` unchanged
+when a save changes nothing.
+
+[id="REST-Source-Lookback",reftext="The Lookback Window"]
+===== The Lookback Window
+
+A change can become visible after the changes that came later.  The service sets the modified stamp when the change is made, not when it's committed, so a
+transaction that stays open for a while commits a record with an old stamp after other records with newer stamps are already visible.  A position that moved
+on to the newer stamps would never come back to read it.
+
+For example, a Salesforce record can be updated in a transaction that stays open for several seconds, while another record is updated and committed normally.
+The second record becomes visible first, with a newer stamp.  A position that moved on to that stamp would never read the first record.
+
+For this reason the lookback is on by default, at 120 seconds, for both sources.  Each poll starts reading the lookback before the saved position.  Set it to
+more than the longest transaction that the service allows plus the time between polls, because the position keeps moving while a transaction is open.
+
+The rows that are read again aren't captured again when they haven't changed.  The miner remembers a short fingerprint of each row that it read in the
+lookback window and compares it, so a row that was read again with the same values is skipped, and a row whose values changed is captured as an update.  It
+remembers up to `rest.miner.reread.suppression.max.rows` rows for each object.  Past that, the extra rows are captured again and duplicate rows are sent.
+
+With the lookback at 0, a change that becomes visible late is missed.  A larger lookback costs more rows to read at each poll, but not more requests when the
+rows fit in a page.
+
+[id="REST-Source-Quota",reftext="API Quota and Polling Schedule"]
+===== API Quota and Polling Schedule
+
+Every poll makes at least one request for each object or table that is synced, and a page of rows that doesn't fit in one request makes more.  The
+requests count against the quota of the service.
+
+For Salesforce, the quota is a number of API calls per 24 hours for the org, so check the allowance of your org.  The calls in a day come to about the number of
+polls in a day times the number of objects:
+
+----
+calls per day = (86,400 / seconds between polls) x number of objects
+----
+
+With the default schedule of one poll a minute, that is 1,440 calls a day for each object.  Lengthen the time between polls (`job.rest.miner.period.time.ms`) or
+sync fewer objects when the quota is small.  Describing an object, counting it for a load, and reading its rows for a load use calls too.
+
+When Salesforce answers `REQUEST_LIMIT_EXCEEDED`, the poll stops, a warning is logged with the usage that Salesforce reports, and the next poll tries again.
+
+For ServiceNow, the limits are rate limit rules that the instance defines.  When ServiceNow answers HTTP 429, SymmetricDS waits for the `Retry-After`
+time, up to one minute, and repeats the request up to three times in all.  If the wait would be longer or the header is missing, the poll stops, a warning is
+logged, and the next poll tries again.
+
+SymmetricDS also repeats a request up to three times, with a growing pause, when the service answers HTTP 502, 503, or 504 or the request fails to connect,
+and it asks for a new OAuth token once and repeats the request once when the service answers HTTP 401.
+
+===== The First Run
+
+The first time that an object is polled, no position is saved.  The REST miner then starts at the current time and saves that as the position, so the object's
+existing rows are not captured.  Because the lookback applies, the first poll also reads the changes of the lookback window before that time.
+
+Use an initial load to send what was in the object before.  When a load of an object reads its last row, it also moves the position back to the time that
+the load began, so the changes that were made during the load are captured.  See <<REST-Source-Initial-Load,Initial Load>>.
+
+===== What Is Not Captured
+
+* *Deletes.*  A query for changed rows never returns a record that was deleted.  Rows that are deleted in the service stay in the target.
+* *Rows that existed before the first poll,* unless they're sent with an initial load.
+* *Changes that the service doesn't stamp,* because they can't be found.
+
+==== How Data Is Converted
+
+The response of the service is JSON.  The miner takes the records out of it, turns each into one flat row in the order of the columns of the object, converts
+the values, and sends the row as data.  A field of a record that is not a column of the object is dropped, and a column that the record has no field for is
+null.
+
+*Nested values.*  A nested object is flattened to columns named after its path, with an underscore between the names, so a field `address` with a `street` field
+becomes the column `address_street`.  Objects are expanded to two levels, and an object below that is kept as JSON text in one column.  An array is always
+kept as JSON text in one column.  The Salesforce `attributes` field is left out.  The queries of both sources ask only for the plain fields of an object, and
+ServiceNow is asked for plain values, so a reference field is the `sys_id` of the record that it refers to and ServiceNow records are not flattened.  An object that
+arrives in a ServiceNow record anyway stays in its column as JSON text.  If two paths give the same column name, for example `a_b` and a field `a` that holds `b`, the row
+can't be flattened and the poll of that object fails with a message that names the column.
+
+*Null and empty.*  A JSON `null` and a field that is missing from the record both become a null.  An empty string becomes a null in a column that isn't text,
+such as a number, date, or boolean, and stays an empty string in a text column.  ServiceNow sends an empty string for every empty field and no null, so an
+empty text field arrives as an empty string and an empty number or date arrives as a null.  Salesforce sends a null, so an empty text field arrives as a null.
+
+*Normalized values.*  Values are rewritten into one form for the type of the column before they are sent:
+
+[cols="2,6", options="header"]
+|===
+|Column type |Form that is sent
+
+|Boolean |`true` or `false`.  `true`, `false`, `1`, and `0` are accepted, in any case.
+|Date |`yyyy-MM-dd`.  The compact `yyyyMMdd` form is accepted too, and so is a date and time, whose date is taken in UTC.
+|Timestamp |UTC, as `yyyy-MM-dd HH:mm:ss` with a fraction only when it is not zero.  The date and time may be separated by `T` or a space, and may end in `Z` or an
+offset such as `+0000`, `+00:00`, or `-05:00`.  A value with no zone is taken as UTC.  So Salesforce `2026-12-02T10:00:05.000+0000` is sent as `2026-12-02 10:00:05`.
+|Integer |Plain digits.  A value with a fractional part is refused, because the loader would drop it.
+|Decimal |Plain digits and a decimal point, with no exponent.
+|Text and other types |As they arrive.
+|===
+
+A value that can't be converted, such as `abc` in an integer column, fails the poll of that object with a message that names the column, the type, and the
+reason, but never the value.  The message also names the object and the key of the record.  The position stays where it was, so the same row fails again
+until the value or the column is fixed.
+
+==== How the Schema Is Read
+
+The schema of an object comes from the service, and the key and the modified stamp are always columns of it.
+
+===== Salesforce
+
+SymmetricDS calls the *describe* resource of the object, once for each object that is synced, and the result is cached with the other table metadata.  The
+columns are the fields of the object, with `Id` first and the rest in alphabetical order.  `Id` is the primary key.  A field that Salesforce says is not
+nillable is a required column.  These fields are left out: binary (`base64`), `address`, `location`, and fields that are deprecated and hidden.
+
+[cols="4,4", options="header"]
+|===
+|Salesforce type |Column
+
+|`id`, `reference` |`VARCHAR(18)`
+|`string`, `textarea`, `picklist`, `multipicklist`, `combobox`, `phone`, `email`, `url`, `encryptedstring`, `anyType` |`VARCHAR(length)`, or `LONGVARCHAR` above 4000
+|`boolean` |`BOOLEAN`
+|`int` |`INTEGER`
+|`long` |`BIGINT`
+|`double`, `currency`, `percent` |`DECIMAL(precision, scale)`, or `DOUBLE` when there is no precision
+|`date` |`DATE`
+|`datetime` |`TIMESTAMP`
+|`time` |`VARCHAR(20)`
+|Any other type |`VARCHAR(length)`, or `VARCHAR(255)` without a length, and a warning is logged
+|===
+
+An object that has no `SystemModstamp` field is not synced.  An object whose request would be longer than about 16,384 characters, which happens with a very
+large number of fields, cannot be read.
+
+===== ServiceNow
+
+SymmetricDS calls the *Schema API* of the table, which gives every column with its type and merges the columns of the parent tables.  The Schema API gives no
+lengths, so the lengths of text columns come from the dictionary (`sys_dictionary`), walking up the parent tables.  The columns are in the same order as for
+Salesforce, with `sys_id` first, and `sys_id` is the primary key and the only required column.  ServiceNow checks mandatory fields in the application, not in the
+database, so no other column is required.
+
+[cols="4,4", options="header"]
+|===
+|ServiceNow type |Column
+
+|`GUID`, `reference`, `domain_id`, `document_id` |`VARCHAR(length)`, or `VARCHAR(32)` without a length
+|`boolean` |`BOOLEAN`
+|`integer` |`INTEGER`
+|`longint` |`BIGINT`
+|`glide_date_time`, `due_date` |`TIMESTAMP`
+|`glide_date` |`DATE`
+|`glide_duration`, `timer`, `glide_time`, `glide_utc_time` |`VARCHAR(length)`, or `VARCHAR(40)` without a length
+|`float`, `decimal`, `currency`, `price`, `percent_complete` |`VARCHAR(length)`, or `VARCHAR(255)`, because ServiceNow gives no precision or scale
+|`string`, `journal`, `choice`, `html`, `script`, `password`, and the other text types |`VARCHAR(length)`, or `VARCHAR(255)` without a length
+|Any other type |`VARCHAR(length)`, or `VARCHAR(255)` without a length, and a warning is logged
+|===
+
+A text column is `LONGVARCHAR` instead of `VARCHAR` when its length is above 4,000.  A table that has no `sys_id` or `sys_updated_on` isn't synced.  A
+table with so many columns that its request would be longer than about 8,192 bytes cannot be read, because the web server of ServiceNow refuses a longer
+request with HTTP 414.  The `float`, `decimal`, `currency`, `price`, and `percent_complete` columns arrive as text, so a consumer that expects numbers has to
+convert them.
+
+===== When the Schema Changes
+
+SymmetricDS reads the schema again when its table metadata cache is renewed, and the <<Sync Triggers Job>> compares it with the schema that it recorded for
+the trigger.  When a field or column was added, removed, or changed in the service, the Sync Triggers job records the new schema with a new trigger history.
+
+Until that happens, the miner doesn't poll the object.  The poll logs this error for it, and the other objects continue:
+
+----
+Failed to mine the table <name> of the REST source
+The columns of the table <name> changed since its trigger history was built, so the table is not polled until triggers are synchronized
+----
+
+The saved position doesn't move, so no change is lost.  The object is polled again from the saved position after the next run of the Sync Triggers job.
+The data that is captured after that includes the new columns, so make sure that the target tables have them.
+
+A Salesforce field or a ServiceNow column with a type that SymmetricDS doesn't know is read as text, and a warning that names the field or column and its
+type is logged.
+
+[id="REST-Source-Initial-Load",reftext="Initial Load"]
+==== Initial Load
+
+A REST source captures only the changes that are made after it starts, so the rows that are already in the service are sent with an initial load, the way
+they are for any other source.  Use the Load Data Wizard (see <<Load Data>>).
+
+A load of a REST source works like this:
+
+* *Web console screens.*  Select the source node and the target nodes, then choose all the configured objects or tables, or pick some.  Creating or clearing the tables on
+the target works as it does for any load.
+* *No initial load select.*  An initial load select is a SQL condition, and a SQL condition cannot be applied to a request to a web service.  The Initial Load
+Select field is hidden on the Table Routing screen for a router from a REST source, unless it already holds a value.  A load of an object that has one fails
+with this message:
++
+----
+The initial load of the REST object <name> can't use an initial load select, because a SQL condition can't be applied to a REST request. Clear the initial load select and load all of the object.
+----
+* *How the rows are read.*  The load reads every row of the object, a page at a time, with the same page size as the miner (`rest.miner.page.size`).
+Salesforce is read in order of `Id`, with one query for each page.  ServiceNow is read in order of `sys_id` by offset.  Every row is sent as an insert.  Each
+page costs at least one API call, see <<REST-Source-Quota,API Quota and Polling Schedule>>.
+* *Row counts.*  The number of rows of an object is used to split the load into batches and to show progress.  For Salesforce it's exact, from one count
+query for each object.  For ServiceNow it comes from the Stats API, which counts rows that access control hides from the user, so it can be higher than the
+number of rows that the load reads.
+* *Changes while the load runs.*  When the load has read the last row of an object, it saves the time that it began.  The next poll of that object then starts
+reading from that time, so a row that changed during the load is sent again by the miner.  A load that fails or is cancelled before its last row saves nothing.
+
+The initial load and the first poll can be done in either order.  The poll starts at the current time when it first runs, and a load that finishes later moves
+it back to when the load began.
+
+==== Limitations
+
+* Only Salesforce and ServiceNow are supported.  A generic REST endpoint is not supported as a source.
+* The responses are read as JSON only.  Both services can answer in XML, but the REST miner doesn't read it.
+* Only inserts and updates are captured, and a REST source does not say which a change was, see <<The Watermark>>.  A trigger that syncs only on delete captures nothing.
+* The node can only read from the service.  A REST source can't be a target, and nothing is written back to the service.
+* Changes are found by polling, so they reach the target after the time between polls, a minute by default, plus the routing and sending time.
+* Polling uses API calls, which count against the quota of the service, see <<REST-Source-Quota,API Quota and Polling Schedule>>.
+* Each node has one REST source.
+* A Salesforce object or ServiceNow table without a modified stamp or a key isn't synced.
+* Binary, address, and location fields of Salesforce aren't read.
+* An object or table with so many fields that the request would be too long isn't synced.
+* An initial load can't use an initial load select.
+* ServiceNow doesn't support the OAuth client credentials grant, and its decimal types are read as text.
+
+[id="REST-Source-Troubleshooting",reftext="Troubleshooting"]
+==== Troubleshooting
+
+When a connection test fails, the wizards show a *Failed to connect*  notification that holds one of the messages below.  The miner writes the same
+messages to the log of the node when a poll fails.
+
+[cols="3,6,6", options="header"]
+|===
+|Message |Cause |What to do
+
+|`The Salesforce token request was redirected (HTTP 302), so the URL of the source is not the My Domain host of the org. Set it to the My Domain host, such as https://mydomain.my.salesforce.com`
+|The token request went to a host that answered with a redirect and no message, as the Lightning host does.  SymmetricDS converts a Lightning host or a setup host, so the URL is some other host.
+|Set the URL to the My Domain host of the org, `https://<my domain>.my.salesforce.com`.
+
+|`Salesforce refused the token request because the connected app has no Run As user for the client credentials flow (invalid_grant: no client credentials user enabled). Set a Run As user for the app`
+|The connected app has the client credentials flow on but no Run As user.
+|Open the connected app and set a Run As user.
+
+|`The token request to <host><path> failed with HTTP <status>: <error> (<description>)`
+|The service refused any other token request, for example because the Client ID or Client Secret is wrong.  The error and description are the ones that the service sent.
+|Check the Client ID and Client Secret, and for ServiceNow the token URL and the user ID and password.
+
+|`Salesforce rejected the access token (INVALID_SESSION_ID) even after requesting a new one. Check that the connected app is active and has a Run As user`
+|Salesforce didn't accept a token that it had just issued.
+|Check that the connected app is active and has a Run As user.
+
+|`ServiceNow did not accept the user ID and password (HTTP 401). If they are correct, the account may not be allowed to use Basic authentication for API calls: newer ServiceNow instances only allow it for non-interactive accounts, such as a user whose Identity type is Machine.`
+|The Basic credentials were refused.
+|Check the user ID and password, and use a non-interactive account such as one with the Identity type Machine.
+
+|`ServiceNow did not authenticate the request (HTTP 401). Check target.db.user and target.db.password and, for OAUTH_PASSWORD, rest.source.oauth.client.id and rest.source.oauth.client.secret and the application registry entry`
+|The API refused the request that carried an OAuth token.
+|Check the user ID and password, the Client ID and Client Secret, and the application registry entry.
+
+|`ServiceNow denied the token request (access_denied). It gives the same answer for a wrong client secret, a wrong user password, and the client credentials grant, which it does not support. ...`
+|ServiceNow gives one answer for several different mistakes.
+|Check the Client Secret and the password, and use the password grant.  The client credentials grant isn't supported.
+
+|`The Salesforce API limit was reached (<usage>). The poll stops and will try again at the next poll`
+|Salesforce answered HTTP 403 `REQUEST_LIMIT_EXCEEDED`, so the daily API calls of the org are used up.  The usage is from the `Sforce-Limit-Info` header.
+|Wait until the quota is available again, make the time between polls longer, or sync fewer objects, see <<REST-Source-Quota,API Quota and Polling Schedule>>.
+
+|`ServiceNow refused the request because a rate limit was reached (HTTP 429). The request is tried again at the next poll or trigger sync`
+|ServiceNow answered HTTP 429, and the `Retry-After` header was missing or longer than a minute, or the request was still refused after three tries.
+|Make the time between polls longer, or ask the administrator of the instance about the rate limit rules.
+
+|`Could not reach <host>. Check the URL and your network connection, and try again.`
+|The host name didn't resolve or the connection was refused.
+|Check the URL and the network, including any proxy or firewall.
+
+|`<host> did not answer in time. Check the URL and try again.`
+|No answer came within the 10 seconds of the connection test.
+|Check the URL.  For a poll, `rest.source.connect.timeout.ms` and `rest.source.read.timeout.ms` say how long to wait, 20 seconds by default.
+
+|`The server answered with an error (HTTP <status>). This is often temporary, so try the connection test again.`
+|The service answered with an HTTP status of 500 or more.
+|Try again.  A poll tries again by itself at the next run.
+
+|`ServiceNow returned HTTP <status>. This is often temporary, so the request is tried again at the next poll or trigger sync`
+|ServiceNow answered with an HTTP status of 500 or more while the node read the schema or polled.  This is the form of the message in the log of the node.
+|Try again.  If it keeps happening, ask the administrator of the instance.
+
+|`Salesforce returned HTTP <status> (<errorCode>): <message>` and `ServiceNow returned HTTP <status>: <message>`
+|Any other failed request.  Only the last line of the message that the service sent is shown, because the first lines can hold a record key.
+|Use the message and the status.
+
+|`The rest.source.oauth.client.id parameter is required for the salesforce preset`
+|A required setting is missing.  The same kind of message names `rest.source.oauth.client.secret`, `target.db.user`, `target.db.password`, and
+`rest.source.auth.type`.
+|Fill in the setting.
+
+|`The URL of the source must be the ServiceNow instance, such as https://example.service-now.com`
+|The URL of a ServiceNow source isn't a web address.
+|Fix the URL.
+
+|`Failed to mine the table <name> of the REST source`
+|A poll of one object failed.  The next line says why, such as a value that cannot be converted, or a schema that changed.
+|Read the next line.  The other objects are still polled, and the saved position of this one does not move.
+|===
+
+When Salesforce or ServiceNow can't describe an object or table, a warning is logged and the object or table isn't synced.  The warning says why: it
+may not exist (check the spelling of the name), the user may not be allowed to see it, or, for ServiceNow, the user may lack the role that is needed to read
+the table schema.
+
+[id="REST-Source-Samples",reftext="Sample Configurations"]
+==== Sample Configurations
+
+The samples use placeholders for the hosts, users, and secrets.  Replace every value in angle brackets.
+
+===== Salesforce
+
+The wizards write these properties to the engine properties file of the node.  Only the properties that are specific to the REST source are shown.  The
+wizards store the client secret encrypted, and a plain value is accepted too.
+
+----
+load.only=true
+target.db.driver=com.jumpmind.symmetric.rest.RestPlatform
+target.db.url=https://<my domain>.my.salesforce.com
+rest.source.preset=salesforce
+rest.source.auth.type=OAUTH_CLIENT_CREDENTIALS
+rest.source.oauth.client.id=<consumer key>
+rest.source.oauth.client.secret=<consumer secret>
+start.rest.miner.job=true
+rest.miner.page.size=1000
+rest.miner.lookback.seconds=120
+----
+
+Select the object in the wizard, or on the Configure -> Details -> Table Capture screen create a trigger whose source table name is `Product2` and that syncs on insert and on update.
+
+*What SymmetricDS calls*
+
+. `POST /services/oauth2/token` on the My Domain host, with the client credentials grant, for an access token.
+. `GET /services/data/v68.0/sobjects/Product2/describe`, once, to build the table.
+. `GET /services/data/v68.0/query?q=...` at each poll, with a SOQL query like this one, which reads the rows after the position:
++
+----
+SELECT Id, CreatedDate, IsActive, Name, SystemModstamp, ... FROM Product2
+WHERE (SystemModstamp > 2026-12-02T10:00:05Z OR (SystemModstamp = 2026-12-02T10:00:05Z AND Id > '01tXX0000000001AAA'))
+ORDER BY SystemModstamp ASC, Id ASC LIMIT 1000
+----
+
+*A sample response*, shortened to some of the fields:
+
+[source, json]
+----
+{
+  "totalSize": 2,
+  "done": true,
+  "records": [
+    {
+      "attributes": { "type": "Product2", "url": "/services/data/v68.0/sobjects/Product2/01tXX0000000002AAA" },
+      "Id": "01tXX0000000002AAA",
+      "Name": "Diesel 1000kW",
+      "ProductCode": null,
+      "IsActive": true,
+      "CreatedDate": "2026-12-02T10:00:05.000+0000",
+      "SystemModstamp": "2026-12-02T10:00:05.000+0000"
+    },
+    {
+      "attributes": { "type": "Product2", "url": "/services/data/v68.0/sobjects/Product2/01tXX0000000003AAA" },
+      "Id": "01tXX0000000003AAA",
+      "Name": "Diesel 500kW",
+      "ProductCode": "D-500",
+      "IsActive": false,
+      "CreatedDate": "2026-12-02T10:00:07.000+0000",
+      "SystemModstamp": "2026-12-02T10:00:07.000+0000"
+    }
+  ]
+}
+----
+
+*The table and columns that it produces*, in part.  The `Product2` object has more fields, which are columns too.
+
+[cols="3,3,3,5", options="header"]
+|===
+|Column |Salesforce type |Column type |Notes
+
+|`Id` |`id` |`VARCHAR(18)` |Primary key, and first.
+|`CreatedDate` |`datetime` |`TIMESTAMP` |
+|`IsActive` |`boolean` |`BOOLEAN` |
+|`Name` |`string` |`VARCHAR(255)` |Required, because the field is not nillable.
+|`ProductCode` |`string` |`VARCHAR(255)` |A null in the response is a null in the column.
+|`SystemModstamp` |`datetime` |`TIMESTAMP` |The watermark.
+|===
+
+The first record becomes a row with `Id` = `01tXX0000000002AAA`, `Name` = `Diesel 1000kW`, `ProductCode` = null, `IsActive` = `true`, and `SystemModstamp` =
+`2026-12-02 10:00:05`, which is the timestamp in UTC.  It is sent as an insert when it was created after the poll started reading, and as an update otherwise.
+
+===== ServiceNow
+
+The wizards write these properties for a ServiceNow source that uses Basic authentication.  For the OAuth password grant, set `rest.source.auth.type` to
+`OAUTH_PASSWORD` and add the Client ID and Client Secret.  The wizards store the password and the client secret encrypted, and a plain value is accepted too.
+
+----
+load.only=true
+target.db.driver=com.jumpmind.symmetric.rest.RestPlatform
+target.db.url=https://<instance>.service-now.com
+target.db.user=<user id>
+target.db.password=<password>
+rest.source.preset=servicenow
+rest.source.auth.type=BASIC
+start.rest.miner.job=true
+rest.miner.page.size=1000
+rest.miner.lookback.seconds=120
+----
+
+For the OAuth password grant:
+
+----
+rest.source.auth.type=OAUTH_PASSWORD
+rest.source.oauth.client.id=<client id>
+rest.source.oauth.client.secret=<client secret>
+----
+
+Select the table in the wizard, or on the Configure -> Details -> Table Capture screen create a trigger whose source table name is `incident` and that syncs on insert and on update.
+
+*What SymmetricDS calls*
+
+. With Basic, the user ID and password are sent on every request.  With the OAuth password grant, `POST <instance>/oauth_token.do` gets a token first.
+. `GET /api/now/doc/table/schema/incident`, to get the columns and their types.
+. `GET /api/now/table/sys_dictionary`, for the column lengths, and `GET /api/now/table/sys_db_object`, for the parent tables.
+. `GET /api/now/table/incident?...` at each poll, with the parameters `sysparm_display_value=false` and `sysparm_exclude_reference_link=true` that ask for raw
+values.  The query that reads the rows after the position is:
++
+----
+sys_updated_on>2026-12-02 09:15:42^NQsys_updated_on=2026-12-02 09:15:42^sys_id>0123456789abcdef0123456789abcdef^ORDERBYsys_updated_on^ORDERBYsys_id
+----
+
+*A sample response*, shortened to some of the fields.  Every value is text.  An empty field is an empty string.
+
+[source, json]
+----
+{
+  "result": [
+    {
+      "sys_id": "0123456789abcdef0123456789abcdef",
+      "number": "INC0010001",
+      "short_description": "Printer offline",
+      "state": "2",
+      "active": "true",
+      "assigned_to": "",
+      "sys_created_on": "2026-12-01 14:03:11",
+      "sys_updated_on": "2026-12-02 09:15:42",
+      "sys_mod_count": "3"
+    }
+  ]
+}
+----
+
+*The table and columns that it produces*, in part.  The `incident` table has many more columns, which are columns too.
+
+[cols="3,3,3,5", options="header"]
+|===
+|Column |ServiceNow type |Column type |Notes
+
+|`sys_id` |`GUID` |`VARCHAR(32)` |Primary key, and first.
+|`active` |`boolean` |`BOOLEAN` |
+|`assigned_to` |`reference` |`VARCHAR(32)` |The `sys_id` of the user.  An empty string stays empty in this text column.
+|`number` |`string` |`VARCHAR(40)` |
+|`short_description` |`string` |`VARCHAR(160)` |
+|`state` |`integer` |`INTEGER` |
+|`sys_created_on` |`glide_date_time` |`TIMESTAMP` |
+|`sys_mod_count` |`integer` |`INTEGER` |
+|`sys_updated_on` |`glide_date_time` |`TIMESTAMP` |The watermark, in UTC.
+|===
+
+The record becomes a row with `sys_id` = `0123456789abcdef0123456789abcdef`, `state` = `2`, `active` = `true`, `assigned_to` = an empty string, and
+`sys_updated_on` = `2026-12-02 09:15:42`.  The text lengths are the ones that the dictionary of the instance gives, so they can differ from the ones
+shown.
