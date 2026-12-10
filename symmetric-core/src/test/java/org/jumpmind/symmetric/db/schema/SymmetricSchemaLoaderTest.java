@@ -120,8 +120,8 @@ class SymmetricSchemaLoaderTest {
         outgoingBatch.addIndex(new NonUniqueIndex(OutgoingBatchStatusIndexSelector.IDX_OB_READY_QUEUE));
         Database symmetricSchema = new Database();
         symmetricSchema.addTable(outgoingBatch);
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE), eq(true))).thenReturn(symmetricSchema);
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE), eq(true))).thenReturn(new Database());
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(symmetricSchema);
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenReturn(new Database());
         List<Boolean> isKeptIndexPresentAtPrefix = new ArrayList<>();
         List<Boolean> isRemovedIndexPresentAtPrefix = new ArrayList<>();
         doAnswer(invocation -> {
