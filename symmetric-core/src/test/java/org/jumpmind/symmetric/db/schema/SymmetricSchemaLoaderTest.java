@@ -54,8 +54,8 @@ class SymmetricSchemaLoaderTest {
 
     @Test
     void testLoadBaseMergesSymmetricAndConsoleSchemas() {
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE), eq(true))).thenReturn(databaseOf("a"));
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE), eq(true))).thenReturn(databaseOf("b"));
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("a"));
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("b"));
         Database database = loader.loadBase();
         assertEquals(2, database.getTableCount());
         assertNotNull(database.findTable("a"));
@@ -64,8 +64,8 @@ class SymmetricSchemaLoaderTest {
 
     @Test
     void testLoadBaseSkipsMissingConsoleSchema() {
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE), eq(true))).thenReturn(databaseOf("a"));
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE), eq(true))).thenThrow(new IoException("missing"));
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("a"));
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenThrow(new IoException("missing"));
         Database database = loader.loadBase();
         assertEquals(1, database.getTableCount());
     }
@@ -85,10 +85,10 @@ class SymmetricSchemaLoaderTest {
 
     @Test
     void testLoadPrefixesBaseTablesButNotExtraTables() {
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE), eq(true))).thenReturn(databaseOf("a"));
-        when(platform.readDatabaseFromXml(eq(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE), eq(true))).thenReturn(new Database());
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("a"));
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenReturn(new Database());
         when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(EXTRA_RESOURCE);
-        when(platform.readDatabaseFromXml(eq(EXTRA_RESOURCE), eq(true))).thenReturn(databaseOf("extra"));
+        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenReturn(databaseOf("extra"));
         Database database = loader.load();
         assertEquals(2, database.getTableCount());
         assertNotNull(database.findTable("extra"));
