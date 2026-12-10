@@ -35,11 +35,6 @@ import org.slf4j.LoggerFactory;
 
 public class SymmetricEngineFileUtils {
     private static final Logger log = LoggerFactory.getLogger(SymmetricEngineFileUtils.class);
-    /**
-     * @deprecated Use {@link ParameterConstants#STARTUP_DB_OBJECTS_SETUP_PARAMS}, the list the engine hashes at startup.
-     */
-    @Deprecated
-    public static final String[] STARTUP_DB_OBJECTS_SETUP_PARAMS = ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS;
     // Parameters for creating engine files from environment variables:
     public static final String[] ENGINE_MANDATORY_STARTUP_PARAMETERS = {
             DataSourceProperties.DB_POOL_URL,
