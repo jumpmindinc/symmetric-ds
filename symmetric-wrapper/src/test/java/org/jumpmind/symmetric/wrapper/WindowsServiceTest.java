@@ -21,6 +21,7 @@
 package org.jumpmind.symmetric.wrapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -68,6 +69,14 @@ class WindowsServiceTest {
     @Test
     void testGetServiceCommand_ignoresCaseOfServiceExecutable() throws Exception {
         assertEquals("init", newService("wrapper.java.command=..\\bin\\SYM_SERVICE.EXE").getServiceCommand().get(1));
+    }
+
+    @Test
+    void testGetRelaunchArguments_startsWithBase64IntrinsicsFlagAndEndsWithClassName() throws Exception {
+        WindowsService service = newService("wrapper.java.command=javaw.exe");
+        String args = service.getRelaunchArguments("org.jumpmind.Example");
+        assertTrue(args.startsWith("-XX:-UseBASE64Intrinsics -DSYM_HOME="), args);
+        assertTrue(args.contains(" -cp \"" + service.getConfig().getClassPath() + "\" org.jumpmind.Example"), args);
     }
 
     private WindowsService newService(String... lines) throws IOException {
