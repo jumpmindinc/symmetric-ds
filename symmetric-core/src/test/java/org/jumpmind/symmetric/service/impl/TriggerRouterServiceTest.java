@@ -1,8 +1,24 @@
 package org.jumpmind.symmetric.service.impl;
 
+<<<<<<< HEAD
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+=======
+import static org.mockito.ArgumentMatchers.eq;
+
+import static org.mockito.ArgumentMatchers.any;
+
+import static org.mockito.ArgumentMatchers.anyBoolean;
+
+import static org.mockito.AdditionalMatchers.aryEq;
+
+import static org.mockito.Mockito.doThrow;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+>>>>>>> e155962385 (SYM-7344: Reactivate the trigger history after a successful deadlock retry (#1386))
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -21,6 +37,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Types;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -33,6 +50,7 @@ import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.IDatabasePlatform;
@@ -608,7 +626,93 @@ class TriggerRouterServiceTest {
     }
 
     @Test
+<<<<<<< HEAD
     void testResetCachedTableModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
+=======
+    void testRebuildTriggerIfNecessary_deadlockRetryReactivatesSharedHistory() {
+        TriggerRouterService service = spy(buildService());
+        Table table = new Table("orders");
+        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
+        when(platform.getName()).thenReturn("h2");
+        RuntimeException deadlock = new RuntimeException(new SQLException("deadlock", "40001", 1205));
+        when(sqlTemplate.isDeadlock(deadlock)).thenReturn(true);
+        TriggerHistory sharedHistory = new TriggerHistory();
+        sharedHistory.setTriggerHistoryId(7);
+        doAnswer(invocation -> {
+            service.invalidateTriggerHistory(sharedHistory, deadlock);
+            throw deadlock;
+        }).doReturn(sharedHistory).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(), any(),
+                anyBoolean(), any(), any(), any());
+        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, sharedHistory, true, table, new ArrayList<TriggerHistory>(), null);
+        assertSame(sharedHistory, result);
+        assertNull(result.getInactiveTime());
+        assertNull(result.getErrorMessage());
+        verify(sqlTemplate).update(eq(service.getSql("inactivateTriggerHistorySql")), aryEq(new Object[] { null, null, 7 }), any(int[].class));
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessary_deadlockRetryKeepsHistoryThatWasAlreadyInactive() {
+        TriggerRouterService service = spy(buildService());
+        Table table = new Table("orders");
+        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
+        when(platform.getName()).thenReturn("h2");
+        RuntimeException deadlock = new RuntimeException(new SQLException("deadlock", "40001", 1205));
+        when(sqlTemplate.isDeadlock(deadlock)).thenReturn(true);
+        TriggerHistory inactiveHistory = new TriggerHistory();
+        inactiveHistory.setTriggerHistoryId(8);
+        Date inactiveTime = new Date(1000);
+        inactiveHistory.setInactiveTime(inactiveTime);
+        doThrow(deadlock).doReturn(inactiveHistory).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(),
+                any(), any(), anyBoolean(), any(), any(), any());
+        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, inactiveHistory, true, table, new ArrayList<TriggerHistory>(), null);
+        assertEquals(inactiveTime, result.getInactiveTime());
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessary_invalidObjectRetryOnMssqlReactivatesSharedHistory() {
+        TriggerRouterService service = spy(buildService());
+        Table table = new Table("orders");
+        Table rereadTable = new Table("orders");
+        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
+        when(platform.getName()).thenReturn(DatabaseNamesConstants.MSSQL2016);
+        when(platform.readRelationFromDatabase(null, null, "orders")).thenReturn(rereadTable);
+        RuntimeException invalidObject = new RuntimeException(new SQLException("invalid object", "S0002", 207));
+        TriggerHistory sharedHistory = new TriggerHistory();
+        sharedHistory.setTriggerHistoryId(9);
+        doAnswer(invocation -> {
+            service.invalidateTriggerHistory(sharedHistory, invalidObject);
+            throw invalidObject;
+        }).doReturn(sharedHistory).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(), any(),
+                anyBoolean(), any(), any(), any());
+        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, sharedHistory, true, table, new ArrayList<TriggerHistory>(), null);
+        assertSame(sharedHistory, result);
+        assertNull(result.getInactiveTime());
+        verify(sqlTemplate).update(eq(service.getSql("inactivateTriggerHistorySql")), aryEq(new Object[] { null, null, 9 }), any(int[].class));
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessary_deadlockWithoutSqlExceptionIsRetried() {
+        TriggerRouterService service = spy(buildService());
+        Table table = new Table("orders");
+        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
+        when(platform.getName()).thenReturn("h2");
+        RuntimeException deadlock = new RuntimeException("deadlock without sql exception");
+        when(sqlTemplate.isDeadlock(deadlock)).thenReturn(true);
+        TriggerHistory history = new TriggerHistory();
+        history.setTriggerHistoryId(10);
+        doThrow(deadlock).doReturn(history).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(),
+                any(), anyBoolean(), any(), any(), any());
+        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, history, true, table, new ArrayList<TriggerHistory>(), null);
+        assertSame(history, result);
+    }
+
+    @Test
+    void testResetCachedRelationModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
+>>>>>>> e155962385 (SYM-7344: Reactivate the trigger history after a successful deadlock retry (#1386))
         TriggerRouterService service = buildService();
         IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
         when(symmetricDialect.getTargetPlatform()).thenReturn(targetPlatform);
