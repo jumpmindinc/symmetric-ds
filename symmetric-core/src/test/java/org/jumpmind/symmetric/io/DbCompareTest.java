@@ -139,6 +139,30 @@ public class DbCompareTest {
     }
 
     @Test
+    void targetComparisonSqlOrdersByTargetPrimaryKeyWhenSourcePrimaryKeyColumnIsUnmapped() {
+        changeTableBeingTested(nonEmptyTableWithPKNoDifferences);
+        Table sourceTable = new Table("equipment", new Column("equipment", true), new Column("vehicle", true), new Column("seq"));
+        Table targetTable = new Table("equipment", new Column("vehicle", true), new Column("seq"));
+        DbCompareTables tables = new DbCompareTables(sourceTable, targetTable);
+        tables.applyColumnMappings();
+        String quote = targetPlatform.getDatabaseInfo().getDelimiterToken();
+        String targetSql = test.getTargetComparisonSQL(tables, targetPlatform);
+        assertTrue(targetSql.endsWith("ORDER BY " + quote + "vehicle" + quote), targetSql);
+    }
+
+    @Test
+    void targetComparisonSqlOrdersByTargetPrimaryKeyWhenNoSourcePrimaryKeyColumnIsMapped() {
+        changeTableBeingTested(nonEmptyTableWithPKNoDifferences);
+        Table sourceTable = new Table("equipment", new Column("equipment", true), new Column("seq"));
+        Table targetTable = new Table("equipment", new Column("vehicle", true), new Column("weight"));
+        DbCompareTables tables = new DbCompareTables(sourceTable, targetTable);
+        tables.applyColumnMappings();
+        String quote = targetPlatform.getDatabaseInfo().getDelimiterToken();
+        String targetSql = test.getTargetComparisonSQL(tables, targetPlatform);
+        assertTrue(targetSql.endsWith("ORDER BY " + quote + "vehicle" + quote), targetSql);
+    }
+
+    @Test
     public void isUnitypeTest() {
         changeTableBeingTested(nonEmptyTableWithPKNoDifferences);
         boolean isUnitype = test.isUniType("unitext");
