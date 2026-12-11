@@ -26,6 +26,7 @@ import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.db.OutgoingBatchStatusIndexSelector;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,6 +45,7 @@ public class SymmetricSchemaLoader {
 
     public Database load() {
         Database database = loadBase();
+        OutgoingBatchStatusIndexSelector.removeUnusedStatusIndex(database, parameterService.is(ParameterConstants.SYNC_USE_READY_QUEUES));
         platform.prefixDatabase(parameterService.getTablePrefix(), database);
         return merge(database, loadExtra());
     }

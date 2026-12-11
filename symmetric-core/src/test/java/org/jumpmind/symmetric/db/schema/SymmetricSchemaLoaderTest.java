@@ -22,18 +22,26 @@ package org.jumpmind.symmetric.db.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.jumpmind.db.model.Database;
+import org.jumpmind.db.model.NonUniqueIndex;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.common.TableConstants;
+import org.jumpmind.symmetric.db.OutgoingBatchStatusIndexSelector;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,6 +101,38 @@ class SymmetricSchemaLoaderTest {
         assertEquals(2, database.getTableCount());
         assertNotNull(database.findTable("extra"));
         verify(platform).prefixDatabase(eq("sym"), argThat(base -> base.findTable("a") != null && base.findTable("extra") == null));
+    }
+
+    @Test
+    void testLoadKeepsReadyQueueIndexBeforePrefixWhenReadyQueuesEnabled() {
+        assertStatusIndexesBeforePrefix(true, OutgoingBatchStatusIndexSelector.IDX_OB_READY_QUEUE, OutgoingBatchStatusIndexSelector.IDX_OB_STATUS);
+    }
+
+    @Test
+    void testLoadKeepsStatusIndexBeforePrefixWhenReadyQueuesDisabled() {
+        assertStatusIndexesBeforePrefix(false, OutgoingBatchStatusIndexSelector.IDX_OB_STATUS, OutgoingBatchStatusIndexSelector.IDX_OB_READY_QUEUE);
+    }
+
+    private void assertStatusIndexesBeforePrefix(boolean isReadyQueuesEnabled, String keptIndexName, String removedIndexName) {
+        when(parameterService.is(ParameterConstants.SYNC_USE_READY_QUEUES)).thenReturn(isReadyQueuesEnabled);
+        Table outgoingBatch = new Table(TableConstants.SYM_OUTGOING_BATCH);
+        outgoingBatch.addIndex(new NonUniqueIndex(OutgoingBatchStatusIndexSelector.IDX_OB_STATUS));
+        outgoingBatch.addIndex(new NonUniqueIndex(OutgoingBatchStatusIndexSelector.IDX_OB_READY_QUEUE));
+        Database symmetricSchema = new Database();
+        symmetricSchema.addTable(outgoingBatch);
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(symmetricSchema);
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenReturn(new Database());
+        List<Boolean> isKeptIndexPresentAtPrefix = new ArrayList<>();
+        List<Boolean> isRemovedIndexPresentAtPrefix = new ArrayList<>();
+        doAnswer(invocation -> {
+            Table table = ((Database) invocation.getArgument(1)).findTable(TableConstants.SYM_OUTGOING_BATCH);
+            isKeptIndexPresentAtPrefix.add(table.findIndex(keptIndexName) != null);
+            isRemovedIndexPresentAtPrefix.add(table.findIndex(removedIndexName) != null);
+            return null;
+        }).when(platform).prefixDatabase(anyString(), any(Database.class));
+        loader.load();
+        assertEquals(List.of(true), isKeptIndexPresentAtPrefix);
+        assertEquals(List.of(false), isRemovedIndexPresentAtPrefix);
     }
 
     private Database databaseOf(String tableName) {
