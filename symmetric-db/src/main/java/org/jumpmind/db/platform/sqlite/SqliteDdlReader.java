@@ -130,62 +130,21 @@ public class SqliteDdlReader implements IDdlReader {
         return quote + name + quote;
     }
 
-<<<<<<< HEAD
     public Table readTable(String catalog, String schema, String tableName) {
-        Table table = null;
-        List<Column> columns = platform.getSqlTemplate().query("pragma table_xinfo(" + quote(tableName) + ")", COLUMN_MAPPER);
+        List<Column> columns = readColumns(tableName);
         checkColumns(columns, tableName);
-        if (columns != null && columns.size() > 0) {
-            table = new Table(tableName);
-            for (Column column : columns) {
-                table.addColumn(column);
-            }
-            List<IIndex> indexes = platform.getSqlTemplate().query("pragma index_list(" + quote(tableName) + ")", INDEX_MAPPER);
-            for (IIndex index : indexes) {
-                List<IndexColumn> indexColumns = platform.getSqlTemplate().query("pragma index_info(" + quote(index.getName()) + ")",
-                        INDEX_COLUMN_MAPPER);
-                for (IndexColumn indexColumn : indexColumns) {
-                    /* Ignore auto index columns */
-                    if (!indexColumn.getName().startsWith("sqlite_autoindex_")) {
-                        index.addColumn(indexColumn);
-                        indexColumn.setColumn(table.getColumnWithName(indexColumn.getName()));
-                    }
-                }
-                if (index.isUnique() && index.getName().toLowerCase().contains("autoindex") && !index.hasAllPrimaryKeys()) {
-                    for (IndexColumn indexColumn : indexColumns) {
-                        table.getColumnWithName(indexColumn.getName()).setUnique(true);
-                    }
-                } else if (!((index.hasAllPrimaryKeys() || index.isUnique()) && index.getName().toLowerCase().contains("autoindex"))) {
-                    table.addIndex(index);
-                }
-            }
-            Map<Integer, ForeignKey> keys = new HashMap<Integer, ForeignKey>();
-            List<Row> rows = platform.getSqlTemplate().query("pragma foreign_key_list(" + quote(tableName) + ")", new RowMapper());
-            for (Row row : rows) {
-                Integer id = row.getInt("id");
-                ForeignKey fk = keys.get(id);
-                if (fk == null) {
-                    fk = new ForeignKey();
-                    fk.setForeignTable(new Table(row.getString("table")));
-                    keys.put(id, fk);
-                    table.addForeignKey(fk);
-                }
-                fk.addReference(new Reference(new Column(row.getString("from")), new Column(row.getString("to"))));
-            }
-=======
-    @Override
-    public Relation readRelation(String catalog, String schema, String relationName) {
-        List<Column> columns = readColumns(relationName);
-        checkColumns(columns, relationName);
         if (columns == null || columns.isEmpty()) {
             return null;
->>>>>>> bb3ce56708 (SYM-5933: Read SQLite columns with table_info when table_xinfo returns no rows (#1383))
         }
+        Table table = new Table(tableName);
+        for (Column column : columns) {
+            table.addColumn(column);
+        }
+        readIndexesIntoTable(table, tableName);
+        readForeignKeysIntoTable(table, tableName);
         return table;
     }
 
-<<<<<<< HEAD
-=======
     private List<Column> readColumns(String relationName) {
         List<Column> columns = platform.getSqlTemplate().query("pragma table_xinfo(" + quote(relationName) + ")", COLUMN_MAPPER);
         if (columns == null || columns.isEmpty()) {
@@ -245,7 +204,6 @@ public class SqliteDdlReader implements IDdlReader {
         }
     }
 
->>>>>>> bb3ce56708 (SYM-5933: Read SQLite columns with table_info when table_xinfo returns no rows (#1383))
     public List<String> getCatalogNames() {
         return new ArrayList<String>(0);
     }

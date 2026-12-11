@@ -230,19 +230,19 @@ class SqliteDdlReaderTest {
     }
 
     @Test
-    void testReadRelation_readsColumnsWithTableXinfo() {
+    void testReadTable_readsColumnsWithTableXinfo() {
         mockColumnQuery(TABLE_XINFO_SQL, Arrays.asList(new Column("id", true), new Column("name")));
-        Table table = (Table) reader.readRelation(null, null, "item");
+        Table table = (Table) reader.readTable(null, null, "item");
         assertEquals(2, table.getColumnCount());
         assertEquals("id", table.getColumn(0).getName());
         verify(sqlTemplate, never()).query(eq(TABLE_INFO_SQL), any(ISqlRowMapper.class));
     }
 
     @Test
-    void testReadRelation_fallsBackToTableInfoWhenTableXinfoReturnsNoRows() {
+    void testReadTable_fallsBackToTableInfoWhenTableXinfoReturnsNoRows() {
         mockColumnQuery(TABLE_XINFO_SQL, Collections.emptyList());
         mockColumnQuery(TABLE_INFO_SQL, Arrays.asList(new Column("id", true), new Column("name")));
-        Table table = (Table) reader.readRelation(null, null, "item");
+        Table table = (Table) reader.readTable(null, null, "item");
         assertEquals(2, table.getColumnCount());
         assertEquals("id", table.getColumn(0).getName());
         assertTrue(table.getColumn(0).isPrimaryKey());
@@ -250,19 +250,19 @@ class SqliteDdlReaderTest {
     }
 
     @Test
-    void testReadRelation_fallsBackToTableInfoWhenTableXinfoReturnsNull() {
+    void testReadTable_fallsBackToTableInfoWhenTableXinfoReturnsNull() {
         mockColumnQuery(TABLE_XINFO_SQL, null);
         mockColumnQuery(TABLE_INFO_SQL, Arrays.asList(new Column("id", true), new Column("name")));
-        Table table = (Table) reader.readRelation(null, null, "item");
+        Table table = (Table) reader.readTable(null, null, "item");
         assertEquals(2, table.getColumnCount());
         assertEquals("id", table.getColumn(0).getName());
     }
 
     @Test
-    void testReadRelation_returnsNullWhenTableIsMissing() {
+    void testReadTable_returnsNullWhenTableIsMissing() {
         mockColumnQuery(TABLE_XINFO_SQL, Collections.emptyList());
         mockColumnQuery(TABLE_INFO_SQL, Collections.emptyList());
-        assertNull(reader.readRelation(null, null, "item"));
+        assertNull(reader.readTable(null, null, "item"));
     }
 
     @Test
