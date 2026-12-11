@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -40,6 +41,7 @@ import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.model.TypeMap;
+import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.sqlite.SqliteDdlReader.ColumnMapper;
@@ -280,5 +282,23 @@ class SqliteDdlReaderTest {
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private void mockColumnQuery(String sql, List<Column> columns) {
         when(sqlTemplate.query(eq(sql), any(ISqlRowMapper.class))).thenReturn((List) columns);
+    }
+
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void testReadRelation_quotesIndexNameInIndexInfoPragma() {
+        IDatabasePlatform platform = mock(IDatabasePlatform.class);
+        DatabaseInfo databaseInfo = mock(DatabaseInfo.class);
+        when(databaseInfo.getDelimiterToken()).thenReturn("\"");
+        when(platform.getDatabaseInfo()).thenReturn(databaseInfo);
+        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
+        when(sqlTemplate.query(anyString(), any(ISqlRowMapper.class))).thenReturn((List) Collections.emptyList());
+        when(sqlTemplate.query(eq("pragma table_xinfo(\"t\")"), any(ISqlRowMapper.class)))
+                .thenReturn((List) Arrays.asList(new Column("a"), new Column("b")));
+        when(sqlTemplate.query(eq("pragma index_list(\"t\")"), any(ISqlRowMapper.class)))
+                .thenReturn((List) Arrays.asList(new UniqueIndex("A+B")));
+        new SqliteDdlReader(platform).readRelation(null, null, "t");
+        verify(sqlTemplate).query(eq("pragma index_info(\"A+B\")"), any(ISqlRowMapper.class));
     }
 }
