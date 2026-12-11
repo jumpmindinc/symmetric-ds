@@ -117,6 +117,9 @@ public class DatabaseUpgradeListener implements IDatabaseUpgradeListener, ISymme
             isSuccessful &= beforeUpgradeFromPre3_17(tablePrefix, currentModel, sqlTemplate, sqlScript);
         }
         isUpgradeFromPre318 = detectUpgradeFromPre318(tablePrefix, currentModel);
+        if (isOutgoingBatchChannelIdNullable(tablePrefix, currentModel)) {
+            isSuccessful &= setDefaultChannelOnOutgoingBatches(tablePrefix, sqlTemplate, sqlScript);
+        }
         // Leave this last in the sequence of steps to make sure to capture any DML changes done before this
         if (engine.getParameterService().is(ParameterConstants.AUTO_SYNC_TRIGGERS) &&
                 currentModel.getTableCount() > 0 && currentModel.findTable(tablePrefix + "_" + TableConstants.SYM_TRIGGER_HIST) != null) {
@@ -702,5 +705,28 @@ public class DatabaseUpgradeListener implements IDatabaseUpgradeListener, ISymme
     protected boolean beforeUpgradeFromPre3_17(String tablePrefix, Database currentModel, ISqlTemplate sqlTemplate, StringBuilder sqlScript) {
         String[] tableNames = { TableConstants.getTableName(tablePrefix, TableConstants.SYM_NODE_CHANNEL_CTL) };
         return dropTables(tableNames, currentModel, sqlTemplate, sqlScript);
+    }
+
+    protected boolean isOutgoingBatchChannelIdNullable(String tablePrefix, Database currentModel) {
+        Table outgoingBatch = currentModel.findTable(TableConstants.getTableName(tablePrefix, TableConstants.SYM_OUTGOING_BATCH));
+        if (outgoingBatch == null) {
+            return false;
+        }
+        Column channelId = outgoingBatch.findColumn("channel_id");
+        return channelId != null && !channelId.isRequired();
+    }
+
+    protected boolean setDefaultChannelOnOutgoingBatches(String tablePrefix, ISqlTemplate sqlTemplate, StringBuilder sqlScript) {
+        String tableName = TableConstants.getTableName(tablePrefix, TableConstants.SYM_OUTGOING_BATCH);
+        String sql = "update " + tableName + " set channel_id = ? where channel_id is null";
+        sqlScript.append(sql).append(";\n");
+        try {
+            int count = sqlTemplate.update(sql, Constants.CHANNEL_DEFAULT);
+            log.info("Per upgrade process, set channel_id to {} on {} batches of {} that had none", Constants.CHANNEL_DEFAULT, count, tableName);
+            return true;
+        } catch (Exception e) {
+            log.warn("Unable to set the default channel on {} during upgrade process because: {}", tableName, e.getMessage());
+        }
+        return false;
     }
 }
