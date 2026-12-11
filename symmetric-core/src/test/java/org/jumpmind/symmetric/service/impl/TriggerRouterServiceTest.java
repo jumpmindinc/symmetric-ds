@@ -41,6 +41,7 @@ import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTemplate;
@@ -697,6 +698,64 @@ class TriggerRouterServiceTest {
         TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
                 TriggerReBuildReason.NEW_TRIGGERS, null, inactiveHistory, true, table, new ArrayList<TriggerHistory>(), null);
         assertEquals(inactiveTime, result.getInactiveTime());
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessary_invalidObjectRetryOnMssqlReactivatesSharedHistory() {
+        TriggerRouterService service = spy(buildService());
+        Table table = new Table("orders");
+        Table rereadTable = new Table("orders");
+        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
+        when(platform.getName()).thenReturn(DatabaseNamesConstants.MSSQL2016);
+        when(platform.readRelationFromDatabase(null, null, "orders")).thenReturn(rereadTable);
+        RuntimeException invalidObject = new RuntimeException(new SQLException("invalid object", "S0002", 207));
+        TriggerHistory sharedHistory = new TriggerHistory();
+        sharedHistory.setTriggerHistoryId(9);
+        doAnswer(invocation -> {
+            service.invalidateTriggerHistory(sharedHistory, invalidObject);
+            throw invalidObject;
+        }).doReturn(sharedHistory).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(), any(),
+                anyBoolean(), any(), any(), any());
+        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, sharedHistory, true, table, new ArrayList<TriggerHistory>(), null);
+        assertSame(sharedHistory, result);
+        assertNull(result.getInactiveTime());
+        verify(sqlTemplate).update(eq(service.getSql("inactivateTriggerHistorySql")), aryEq(new Object[] { null, null, 9 }), any(int[].class));
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessary_deadlockWithoutSqlExceptionIsRetried() {
+        TriggerRouterService service = spy(buildService());
+        Table table = new Table("orders");
+        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
+        when(platform.getName()).thenReturn("h2");
+        RuntimeException deadlock = new RuntimeException("deadlock without sql exception");
+        when(sqlTemplate.isDeadlock(deadlock)).thenReturn(true);
+        TriggerHistory history = new TriggerHistory();
+        history.setTriggerHistoryId(10);
+        doThrow(deadlock).doReturn(history).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(),
+                any(), anyBoolean(), any(), any(), any());
+        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, history, true, table, new ArrayList<TriggerHistory>(), null);
+        assertSame(history, result);
+    }
+
+    @Test
+    void testResetCachedRelationModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
+        TriggerRouterService service = buildService();
+        IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
+        when(symmetricDialect.getTargetPlatform()).thenReturn(targetPlatform);
+        service.resetCachedRelationModels();
+        verify(platform).resetCachedRelationModel();
+        verify(targetPlatform).resetCachedRelationModel();
+    }
+
+    @Test
+    void testResetCachedRelationModels_resetsSharedPlatformOnce() {
+        TriggerRouterService service = buildService();
+        when(symmetricDialect.getTargetPlatform()).thenReturn(platform);
+        service.resetCachedRelationModels();
+        verify(platform, times(1)).resetCachedRelationModel();
     }
 
     @Test
