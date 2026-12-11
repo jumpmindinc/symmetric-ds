@@ -834,7 +834,6 @@ public class SymmetricAdmin extends AbstractCommandLauncher {
                 FileUtils.copyToDirectory(file, new File(workingDirectory, "WEB-INF/lib"));
             }
         }
-        System.out.println("Copying extension files");
         copyExtensionsXmlFiles(new File(AppUtils.getSymHome(), "conf"), new File(workingDirectory, "WEB-INF/classes"));
         System.out.println("Copying symmetric-server.properties");
         Properties prop = new Properties();

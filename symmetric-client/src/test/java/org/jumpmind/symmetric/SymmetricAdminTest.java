@@ -49,11 +49,13 @@ class SymmetricAdminTest {
     @TempDir
     Path tempDir;
     private static final SymmetricAdmin ADMIN = new SymmetricAdmin("symadmin", "<subcommand> [options] [args]", "SymAdmin.Option.");
-    private static final String EXTENSION_BEAN_XML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            + "<beans xmlns=\"http://www.springframework.org/schema/beans\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n"
-            + "    xsi:schemaLocation=\"http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd\">\n"
-            + "    <bean id=\"customExtension\" class=\"java.lang.String\"><constructor-arg value=\"loaded\" /></bean>\n"
-            + "</beans>\n";
+    private static final String EXTENSION_BEAN_XML = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <beans xmlns="http://www.springframework.org/schema/beans" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+                <bean id="customExtension" class="java.lang.String"><constructor-arg value="loaded" /></bean>
+            </beans>
+            """;
 
     private static Options inOptions() {
         return new Options().addOption(Option.builder("i").longOpt("in").hasArg().build());
