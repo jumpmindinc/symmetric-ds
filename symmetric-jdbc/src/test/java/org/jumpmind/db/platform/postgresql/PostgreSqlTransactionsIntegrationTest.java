@@ -34,7 +34,6 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.stream.Collectors;
 
 import javax.sql.DataSource;
 
@@ -107,7 +106,7 @@ class PostgreSqlTransactionsIntegrationTest {
             });
             waitUntilWaitingOnLock(waiterPid);
             List<Transaction> blocked = transactionsOf(platform.getTransactions(), holderPid, waiterPid).stream()
-                    .filter(transaction -> !transaction.getBlockingId().isEmpty()).collect(Collectors.toList());
+                    .filter(transaction -> !transaction.getBlockingId().isEmpty()).toList();
             holder.rollback();
             waiterUpdate.get();
             waiter.rollback();
@@ -160,7 +159,7 @@ class PostgreSqlTransactionsIntegrationTest {
     }
 
     private List<Transaction> transactionsOf(List<Transaction> transactions, int... pids) {
-        List<String> ids = Arrays.stream(pids).mapToObj(String::valueOf).collect(Collectors.toList());
-        return transactions.stream().filter(transaction -> ids.contains(transaction.getId())).collect(Collectors.toList());
+        List<String> ids = Arrays.stream(pids).mapToObj(String::valueOf).toList();
+        return transactions.stream().filter(transaction -> ids.contains(transaction.getId())).toList();
     }
 }
