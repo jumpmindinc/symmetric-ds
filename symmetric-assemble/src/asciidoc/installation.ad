@@ -843,5 +843,6 @@ ifdef::pro[]
 |SYM_START_DATA_REFRESH_JOB|start.data.refresh.job|false
 |SYM_START_COMPARE_JOB|start.compare.job|true
 |SYM_START_REFRESH_ANALYTICS_JOB|start.refresh.analytics.job|true
+|SYM_START_REST_MINER_JOB|start.rest.miner.job|false
 endif::pro[]
 |===

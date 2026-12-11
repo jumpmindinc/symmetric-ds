@@ -61,6 +61,7 @@ import org.jumpmind.symmetric.io.data.transform.JavaColumnTransform;
 import org.jumpmind.symmetric.io.data.transform.JsonColumnTransform;
 import org.jumpmind.symmetric.io.data.transform.LeftColumnTransform;
 import org.jumpmind.symmetric.io.data.transform.LookupColumnTransform;
+import org.jumpmind.symmetric.io.data.transform.MaskColumnTransform;
 import org.jumpmind.symmetric.io.data.transform.MathColumnTransform;
 import org.jumpmind.symmetric.io.data.transform.MultiplierColumnTransform;
 import org.jumpmind.symmetric.io.data.transform.ParameterColumnTransform;
@@ -141,6 +142,7 @@ public class TransformService extends AbstractService implements ITransformServi
         newColumnTransformMap.put(IsBlankTransform.NAME, new IsBlankTransform());
         newColumnTransformMap.put(DeletedColumnListColumnTransform.NAME, new DeletedColumnListColumnTransform());
         newColumnTransformMap.put(JsonColumnTransform.NAME, new JsonColumnTransform());
+        newColumnTransformMap.put(MaskColumnTransform.NAME, new MaskColumnTransform());
         return newColumnTransformMap;
     }
 

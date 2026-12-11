@@ -415,7 +415,7 @@ public class ClientSymmetricEngine extends AbstractSymmetricEngine {
 
     @Override
     protected IJobManager createJobManager() {
-        return new JobManager(this);
+        return AppUtils.newInstance(IJobManager.class, JobManager.class, new Object[] { this }, new Class<?>[] { ISymmetricEngine.class });
     }
 
     @Override
