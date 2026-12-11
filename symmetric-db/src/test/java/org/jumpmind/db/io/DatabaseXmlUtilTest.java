@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -20,15 +20,20 @@
  */
 package org.jumpmind.db.io;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.sql.Types;
 
+import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Database;
+import org.jumpmind.db.model.PlatformColumn;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -69,6 +74,54 @@ public class DatabaseXmlUtilTest {
         String xml = DatabaseXmlUtil.toXml(database);
         // System.out.println("testWriteXml_ForTableWithoutLogging xml=" + xml);
         assertTrue(xml.contains(" logging=\"false\""));
+    }
+
+    @Test
+    void testWriteAndReadXml_PersistedGeneratedColumn() {
+        Column col = new Column("computed_col");
+        col.setMappedTypeCode(Types.INTEGER);
+        col.setGenerated(true);
+        col.setPersisted(true);
+        col.setDefaultValue("a + b");
+        Table table = new Table("test_table", col);
+        Database database = new Database();
+        database.addTable(table);
+        String xml = DatabaseXmlUtil.toXml(database);
+        assertTrue(xml.contains("generated=\"true\""));
+        assertTrue(xml.contains("persisted=\"true\""));
+        Database read = DatabaseXmlUtil.read(new StringReader(xml), false);
+        Column readCol = read.getTable(0).findColumn("computed_col");
+        assertTrue(readCol.isGenerated());
+        assertTrue(readCol.isPersisted());
+    }
+
+    @Test
+    void testWriteXml_NonPersistedGeneratedColumn_NoPersistAttr() {
+        Column col = new Column("virtual_col");
+        col.setMappedTypeCode(Types.INTEGER);
+        col.setGenerated(true);
+        col.setPersisted(false);
+        col.setDefaultValue("a + b");
+        Table table = new Table("test_table", col);
+        Database database = new Database();
+        database.addTable(table);
+        String xml = DatabaseXmlUtil.toXml(database);
+        assertFalse(xml.contains("persisted="));
+    }
+
+    @Test
+    void testWriteXml_VarcharZeroSizeColumnTaggedWithAuroraMySqlVariant_WritesSizeAttribute() {
+        Column col = new Column("empty_varchar");
+        col.setMappedType("varchar");
+        col.setMappedTypeCode(Types.VARCHAR);
+        PlatformColumn platformColumn = new PlatformColumn(DatabaseNamesConstants.AURORA_MYSQL, "varchar", 0, 0, null);
+        col.addPlatformColumn(platformColumn);
+        Table table = new Table("test_table", col);
+        Database database = new Database();
+        database.addTable(table);
+        String xml = DatabaseXmlUtil.toXml(database);
+        assertTrue(xml.contains("size=\"0\""),
+                "Expected size=\"0\" to be written for a MySQL-family PlatformColumn tagged '" + DatabaseNamesConstants.AURORA_MYSQL + "'");
     }
 
     @ParameterizedTest

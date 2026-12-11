@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -26,12 +26,14 @@ import static org.jumpmind.symmetric.common.Constants.LOG_PROCESS_SUMMARY_THRESH
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -44,7 +46,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
-import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.db.sql.Row;
 import org.jumpmind.symmetric.ISymmetricEngine;
@@ -53,11 +54,14 @@ import org.jumpmind.symmetric.SyntaxParsingException;
 import org.jumpmind.symmetric.common.Constants;
 import org.jumpmind.symmetric.common.ContextConstants;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.io.data.ProtocolException;
 import org.jumpmind.symmetric.model.AbstractBatch.Status;
 import org.jumpmind.symmetric.model.Channel;
+import org.jumpmind.symmetric.model.ChannelDataCreateTimeRange;
+import org.jumpmind.symmetric.model.ChannelDataUnroutedCount;
 import org.jumpmind.symmetric.model.Data;
 import org.jumpmind.symmetric.model.DataGap;
 import org.jumpmind.symmetric.model.DataMetaData;
@@ -83,28 +87,25 @@ import org.jumpmind.symmetric.route.AuditTableDataRouter;
 import org.jumpmind.symmetric.route.BshDataRouter;
 import org.jumpmind.symmetric.route.CSVRouter;
 import org.jumpmind.symmetric.route.ChannelRouterContext;
-import org.jumpmind.symmetric.route.ColumnMatchDataRouter;
 import org.jumpmind.symmetric.route.CommonBatchCollisionException;
 import org.jumpmind.symmetric.route.ConfigurationChangedDataRouter;
 import org.jumpmind.symmetric.route.ConvertToReloadRouter;
 import org.jumpmind.symmetric.route.DBFRouter;
-import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.route.DataGapDetector;
 import org.jumpmind.symmetric.route.DataGapFastDetector;
 import org.jumpmind.symmetric.route.DataGapRouteReader;
 import org.jumpmind.symmetric.route.DefaultBatchAlgorithm;
 import org.jumpmind.symmetric.route.DefaultDataRouter;
+import org.jumpmind.symmetric.route.DefaultRoutersOnlyDetector;
 import org.jumpmind.symmetric.route.DelayRoutingException;
 import org.jumpmind.symmetric.route.FileSyncDataRouter;
 import org.jumpmind.symmetric.route.IBatchAlgorithm;
 import org.jumpmind.symmetric.route.IDataRouter;
 import org.jumpmind.symmetric.route.IDataToRouteReader;
 import org.jumpmind.symmetric.route.JavaDataRouter;
-import org.jumpmind.symmetric.route.LookupTableDataRouter;
 import org.jumpmind.symmetric.route.NonTransactionalBatchAlgorithm;
 import org.jumpmind.symmetric.route.RegistrationServerRouter;
 import org.jumpmind.symmetric.route.SimpleRouterContext;
-import org.jumpmind.symmetric.route.SubSelectDataRouter;
 import org.jumpmind.symmetric.route.TPSRouter;
 import org.jumpmind.symmetric.route.TransactionalBatchAlgorithm;
 import org.jumpmind.symmetric.service.ClusterConstants;
@@ -127,15 +128,18 @@ import org.jumpmind.util.FormatUtils;
  * @see IRouterService
  */
 public class RouterService extends AbstractService implements IRouterService, INodeCommunicationExecutor {
+    public static final int GAP_COUNT_WARN_EXCESSIVE = 10000;
+    protected static final long EXCESSIVE_GAP_WARN_INTERVAL_MS = 10L * Constants.LOG_PROCESS_SUMMARY_THRESHOLD;
     final int MAX_LOGGING_LENGTH = 512;
+    protected static final Set<String> PRO_ONLY_ROUTER_TYPES = Collections.unmodifiableSet(
+            new HashSet<String>(Arrays.asList("column", "lookuptable", "subselect", "segment")));
     protected Map<Integer, CounterStat> missingTriggerRouter = new ConcurrentHashMap<Integer, CounterStat>();
     protected Map<String, CounterStat> invalidRouterType = new ConcurrentHashMap<String, CounterStat>();
     protected Map<Integer, CounterStat> missingColumns = new ConcurrentHashMap<Integer, CounterStat>();
     protected long triggerRouterCacheTime = 0;
     protected Map<String, Boolean> commonBatchesLastKnownState = new ConcurrentHashMap<String, Boolean>();
     protected long commonBatchesCacheTime;
-    protected Map<String, Boolean> defaultRouterOnlyLastKnownState = new ConcurrentHashMap<String, Boolean>();
-    protected long defaultRoutersCacheTime;
+    private final DefaultRoutersOnlyDetector defaultRoutersOnlyDetector = new DefaultRoutersOnlyDetector();
     protected Map<String, Boolean> isAllDataReadByChannel = new ConcurrentHashMap<String, Boolean>();
     protected Map<String, Boolean> hasMaxDataRoutedByChannel = new ConcurrentHashMap<String, Boolean>();
     protected transient ExecutorService readThread = null;
@@ -143,6 +147,7 @@ public class RouterService extends AbstractService implements IRouterService, IN
     protected IExtensionService extensionService;
     protected DataGapDetector gapDetector;
     protected boolean firstTimeCheck = true;
+    protected long lastExcessiveGapWarnTime;
     protected boolean isUsingTargetExternalId;
     protected boolean useChannelThreading;
 
@@ -157,11 +162,8 @@ public class RouterService extends AbstractService implements IRouterService, IN
         extensionService.addExtensionPoint(RegistrationServerRouter.ROUTER_TYPE, new RegistrationServerRouter(engine));
         extensionService.addExtensionPoint("java", new JavaDataRouter(engine));
         extensionService.addExtensionPoint("bsh", new BshDataRouter(engine));
-        extensionService.addExtensionPoint("subselect", new SubSelectDataRouter(symmetricDialect));
-        extensionService.addExtensionPoint("lookuptable", new LookupTableDataRouter(symmetricDialect));
-        extensionService.addExtensionPoint("default", new DefaultDataRouter());
+        extensionService.addExtensionPoint(DefaultDataRouter.ROUTER_TYPE, new DefaultDataRouter());
         extensionService.addExtensionPoint("audit", new AuditTableDataRouter(engine));
-        extensionService.addExtensionPoint("column", new ColumnMatchDataRouter(engine));
         extensionService.addExtensionPoint(FileSyncDataRouter.ROUTER_TYPE, new FileSyncDataRouter(engine));
         extensionService.addExtensionPoint("dbf", new DBFRouter(engine));
         extensionService.addExtensionPoint("tps", new TPSRouter(engine));
@@ -202,7 +204,7 @@ public class RouterService extends AbstractService implements IRouterService, IN
     }
 
     public void flushCache() {
-        defaultRoutersCacheTime = 0;
+        defaultRoutersOnlyDetector.clear();
     }
 
     /**
@@ -220,7 +222,8 @@ public class RouterService extends AbstractService implements IRouterService, IN
                                 identity.getNodeId(), null, ProcessType.GAP_DETECT));
                         processInfo.setStatus(ProcessStatus.QUERYING);
                         engine.getOutgoingBatchService().updateAbandonedRoutingBatches();
-                        if (engine.getDataService().fixLastDataGap()) {
+                        if (engine.getDataService().fixLastDataGap() || engine.getContextService().getString(
+                                ContextConstants.ROUTING_FULL_GAP_ANALYSIS) == null) {
                             engine.getContextService().save(ContextConstants.ROUTING_FULL_GAP_ANALYSIS, Boolean.TRUE.toString());
                         }
                         firstTimeCheck = false;
@@ -234,6 +237,7 @@ public class RouterService extends AbstractService implements IRouterService, IN
                         isUsingTargetExternalId = engine.getCacheManager().isUsingTargetExternalId(false);
                         useChannelThreading = parameterService.is(ParameterConstants.ROUTING_USE_CHANNEL_THREADS);
                         gapDetector.beforeRouting();
+                        warnIfGapCountExcessive(gapDetector.getDataGaps().size(), System.currentTimeMillis());
                         dataCount = routeDataForEachChannel();
                         ts = System.currentTimeMillis() - ts;
                         if (dataCount > 0 || ts > Constants.LONG_OPERATION_THRESHOLD) {
@@ -261,8 +265,14 @@ public class RouterService extends AbstractService implements IRouterService, IN
                     }
                     for (CounterStat counterStat : invalidRouterType.values()) {
                         Router router = (Router) counterStat.getObject();
-                        log.warn("Invalid router type of '{}' configured on router '{}'.  Using default router instead.",
-                                router.getRouterType(), router.getRouterId());
+                        String routerType = router.getRouterType();
+                        if (PRO_ONLY_ROUTER_TYPES.contains(routerType)) {
+                            log.warn("Router type of '{}' configured on router '{}' is only available in SymmetricDS Pro.  Using default router instead.",
+                                    routerType, router.getRouterId());
+                        } else {
+                            log.warn("Invalid router type of '{}' configured on router '{}'.  Using default router instead.",
+                                    routerType, router.getRouterId());
+                        }
                     }
                     invalidRouterType.clear();
                     for (CounterStat counterStat : missingTriggerRouter.values()) {
@@ -382,8 +392,47 @@ public class RouterService extends AbstractService implements IRouterService, IN
         return dataCount;
     }
 
+    protected boolean warnIfGapCountExcessive(int gapCount, long currentTimeMs) {
+        boolean isWarned = false;
+        if (gapCount >= GAP_COUNT_WARN_EXCESSIVE && currentTimeMs - lastExcessiveGapWarnTime >= EXCESSIVE_GAP_WARN_INTERVAL_MS) {
+            if (parameterService.is(ParameterConstants.ROUTING_USE_CHANNEL_THREADS)) {
+                log.warn("Routing starts with {} data gaps, which exceeds the warning level of {}. " +
+                        "Each channel queries all gaps in parallel, multiplying the number of queries! Consider temporarily turning off {} to reduce the number of queries.",
+                        gapCount, GAP_COUNT_WARN_EXCESSIVE, ParameterConstants.ROUTING_USE_CHANNEL_THREADS);
+            } else {
+                log.warn("Routing starts with {} data gaps, which exceeds the warning level of {}!"
+                        + " Identify the cause of gaps and resolve it to ensure Routing runs fast.",
+                        gapCount, GAP_COUNT_WARN_EXCESSIVE);
+            }
+            lastExcessiveGapWarnTime = currentTimeMs;
+            isWarned = true;
+        }
+        return isWarned;
+    }
+
     protected Set<String> getReadyChannels() {
-        List<DataGap> dataGaps = gapDetector.getDataGaps();
+        GapQualifiedQuery query = buildGapQualifiedQuery(gapDetector.getDataGaps(),
+                "selectChannelsUsingGapsSql", "selectChannelsUsingStartDataId");
+        final Set<String> readyChannels = new HashSet<String>();
+        sqlTemplateDirty.query(query.sql(), (Row row) -> {
+            readyChannels.add(row.getString("channel_id"));
+            return null;
+        }, query.args(), query.types());
+        return readyChannels;
+    }
+
+    public List<ChannelDataCreateTimeRange> findUnroutedDataCreateTimeRangeByChannel() {
+        return sqlTemplateDirty.query(getSql("selectChannelDataCreateTimeRangeSql"),
+                (Row row) -> new ChannelDataCreateTimeRange(row.getString("channel_id"),
+                        row.getDateTime("min_create_time"), row.getDateTime("max_create_time")));
+    }
+
+    public List<ChannelDataUnroutedCount> findUnroutedDataCountByChannel() {
+        return sqlTemplateDirty.query(getSql("selectChannelDataUnroutedCountSql"),
+                (Row row) -> new ChannelDataUnroutedCount(row.getString("channel_id"), row.getLong("unrouted_count")));
+    }
+
+    protected GapQualifiedQuery buildGapQualifiedQuery(List<DataGap> dataGaps, String gapsSqlKey, String startIdSqlKey) {
         int dataIdSqlType = engine.getSymmetricDialect().getSqlTypeForIds();
         int numberOfGapsToQualify = parameterService.getInt(ParameterConstants.ROUTING_MAX_GAPS_TO_QUALIFY_IN_SQL, 100);
         int maxGapsBeforeGreaterThanQuery = parameterService.getInt(
@@ -392,11 +441,11 @@ public class RouterService extends AbstractService implements IRouterService, IN
         Object[] args;
         int[] types;
         if (maxGapsBeforeGreaterThanQuery > 0 && dataGaps.size() > maxGapsBeforeGreaterThanQuery) {
-            sql = getSql("selectChannelsUsingStartDataId");
+            sql = getSql(startIdSqlKey);
             args = new Object[] { dataGaps.get(0).getStartId() };
             types = new int[] { dataIdSqlType };
         } else {
-            sql = qualifyUsingDataGaps(dataGaps, numberOfGapsToQualify, getSql("selectChannelsUsingGapsSql"));
+            sql = qualifyUsingDataGaps(dataGaps, numberOfGapsToQualify, getSql(gapsSqlKey));
             int numberOfArgs = 2 * (numberOfGapsToQualify < dataGaps.size() ? numberOfGapsToQualify : dataGaps.size());
             args = new Object[numberOfArgs];
             types = new int[numberOfArgs];
@@ -412,14 +461,7 @@ public class RouterService extends AbstractService implements IRouterService, IN
                 types[i * 2 + 1] = dataIdSqlType;
             }
         }
-        final Set<String> readyChannels = new HashSet<String>();
-        sqlTemplateDirty.query(sql, new ISqlRowMapper<String>() {
-            public String mapRow(Row row) {
-                readyChannels.add(row.getString("channel_id"));
-                return null;
-            }
-        }, args, types);
-        return readyChannels;
+        return new GapQualifiedQuery(sql, args, types);
     }
 
     protected String qualifyUsingDataGaps(List<DataGap> dataGaps, int numberOfGapsToQualify,
@@ -476,7 +518,7 @@ public class RouterService extends AbstractService implements IRouterService, IN
                     }
                 }
                 for (TriggerRouter triggerRouter : testableTriggerRouters) {
-                    boolean isDefaultRouter = "default".equals(triggerRouter.getRouter().getRouterType());
+                    boolean isDefaultRouter = DefaultDataRouter.ROUTER_TYPE.equals(triggerRouter.getRouter().getRouterType());
                     /*
                      * If the data router is not a default data router or there will be incoming data on the channel where sync_on_incoming_batch is on, then we
                      * can not do 'optimal' routing. When sync_on_incoming_batch is on, then we might not be sending data to all nodes in a node_group. We can
@@ -522,34 +564,8 @@ public class RouterService extends AbstractService implements IRouterService, IN
     }
 
     protected boolean onlyDefaultRoutersAssigned(Channel channel, String nodeGroupId, List<TriggerRouter> triggerRouters) {
-        String channelId = channel.getChannelId();
-        Boolean onlyDefaultRoutersAssigned = defaultRouterOnlyLastKnownState.get(channelId);
         long cacheTime = parameterService.getLong(ParameterConstants.CACHE_CHANNEL_DEFAULT_ROUTER_IN_MS);
-        if (onlyDefaultRoutersAssigned == null || System.currentTimeMillis() - defaultRoutersCacheTime > cacheTime) {
-            onlyDefaultRoutersAssigned = !Constants.CHANNEL_CONFIG.equals(channelId) && !Constants.CHANNEL_SYSTEM.equals(channelId)
-                    && !channel.isFileSyncFlag()
-                    && !channel.isReloadFlag()
-                    && !Constants.CHANNEL_HEARTBEAT.equals(channelId)
-                    && !Constants.CHANNEL_MONITOR.equals(channelId);
-            if (onlyDefaultRoutersAssigned && triggerRouters != null) {
-                for (TriggerRouter triggerRouter : triggerRouters) {
-                    if (triggerRouter.getTrigger().getChannelId().equals(channel.getChannelId()) &&
-                            triggerRouter.getRouter().getNodeGroupLink().getSourceNodeGroupId()
-                                    .equals(nodeGroupId) && !"default".equals(triggerRouter.getRouter().getRouterType())) {
-                        onlyDefaultRoutersAssigned = false;
-                    }
-                }
-            }
-            if (!onlyDefaultRoutersAssigned.equals(defaultRouterOnlyLastKnownState.get(channelId))) {
-                if (onlyDefaultRoutersAssigned) {
-                    log.debug("The '{}' channel for the '{}' node group has only default routers assigned to it.  Change data won't be selected during routing",
-                            channelId, nodeGroupId);
-                }
-                defaultRouterOnlyLastKnownState.put(channelId, onlyDefaultRoutersAssigned);
-            }
-            defaultRoutersCacheTime = System.currentTimeMillis();
-        }
-        return onlyDefaultRoutersAssigned;
+        return defaultRoutersOnlyDetector.hasOnlyDefaultRouters(channel, nodeGroupId, triggerRouters, cacheTime);
     }
 
     @Override
@@ -667,32 +683,17 @@ public class RouterService extends AbstractService implements IRouterService, IN
                     context.clearDataEventsList();
                     context.incrementStat(System.currentTimeMillis() - insertTs, ChannelRouterContext.STAT_INSERT_DATA_EVENTS_MS);
                     completeBatchesAndCommit(context);
-                    if (parameterService.is(ParameterConstants.ROUTING_COLLECT_STATS_UNROUTED)) {
-                        Data lastDataProcessed = context.getLastDataProcessed();
-                        if (lastDataProcessed != null && lastDataProcessed.getDataId() > 0) {
-                            String channelId = nodeChannel.getChannelId();
-                            long queryTs = System.currentTimeMillis();
-                            long dataLeftToRoute = sqlTemplate.queryForInt(
-                                    getSql("selectUnroutedCountForChannelSql"), channelId,
-                                    lastDataProcessed.getDataId());
-                            queryTs = System.currentTimeMillis() - queryTs;
-                            if (queryTs > Constants.LONG_OPERATION_THRESHOLD) {
-                                log.warn("Unrouted query for channel {} took longer than expected. The query took {} ms.", channelId, queryTs);
-                            }
-                            engine.getStatisticManager().setDataUnRouted(channelId, dataLeftToRoute);
-                        }
-                    }
                 }
                 if (context != null) {
                     hasMaxDataRoutedByChannel.put(nodeChannel.getChannelId(), context.getCommittedDataIdCount() >= context.getChannel().getMaxDataToRoute());
                     isAllDataReadByChannel.putIfAbsent(nodeChannel.getChannelId(), context.getCommittedDataIdCount() < context.getChannel()
                             .getMaxDataToRoute());
                 }
-            } catch (Exception e) {
+            } catch (Exception ex) {
                 if (context != null) {
                     context.rollback();
                 }
-                log.error("", e);
+                log.error("Failed to complete batch commit for channel " + nodeChannel.getChannelId(), ex);
             } finally {
                 long totalTime = System.currentTimeMillis() - ts;
                 if (context != null) {
@@ -769,6 +770,50 @@ public class RouterService extends AbstractService implements IRouterService, IN
         nodes = engine.getGroupletService().getTargetEnabled(triggerRouter, nodes);
         context.incrementStat(System.currentTimeMillis() - ts, ChannelRouterContext.STAT_LOOKUP_AVAILABLE_NODES_MS);
         return nodes;
+    }
+
+    protected Collection<String> findNodeIdsFromNodeList(Data data, TriggerRouter triggerRouter, ChannelRouterContext context) {
+        List<String> targetNodeIds = Arrays.asList(data.getNodeList().split(","));
+        Collection<String> nodeIds = CollectionUtils.intersection(targetNodeIds, toNodeIds(findAvailableNodes(triggerRouter, context)));
+        Collection<String> missingNodeIds = CollectionUtils.subtract(targetNodeIds, nodeIds);
+        if (isNodeCacheRefreshNeeded(missingNodeIds, triggerRouter, context.getChannel())) {
+            engine.getNodeService().flushNodeGroupCache();
+            context.getAvailableNodes().remove(triggerRouter);
+            nodeIds = CollectionUtils.intersection(targetNodeIds, toNodeIds(findAvailableNodes(triggerRouter, context)));
+        }
+        if (nodeIds.isEmpty() && log.isDebugEnabled()) {
+            log.debug(
+                    "None of the target nodes specified in the data.node_list field ({}) were qualified nodes. Data id {} for table '{}' will not be routed using the {} router",
+                    new Object[] { data.getNodeList(), data.getDataId(), data.getTableName(), triggerRouter.getRouter().getRouterId() });
+        }
+        return nodeIds;
+    }
+
+    /**
+     * Tells whether refreshing the node cache can resolve any of the missing nodes, which is only true for a node the cache has not seen yet as an enabled
+     * member of the router's target node group. Any other missing node stays unresolved after a refresh, so refreshing would re-read every enabled node on
+     * EVERY data row (expensive!) for nothing. A router whose node group link is gone, a node the channel ignores, and a node a grouplet excludes are all
+     * unresolvable for the same reason: rebuilding the available nodes re-applies those filters from caches that a node cache refresh does not touch. This
+     * method must therefore mirror every filter in findAvailableNodes.
+     */
+    protected boolean isNodeCacheRefreshNeeded(Collection<String> missingNodeIds, TriggerRouter triggerRouter, NodeChannel channel) {
+        NodeGroupLink routerLink = triggerRouter.getRouter().getNodeGroupLink();
+        if (engine.getConfigurationService().getNodeGroupLinkFor(routerLink.getSourceNodeGroupId(), routerLink.getTargetNodeGroupId(), false) == null) {
+            return false;
+        }
+        String targetNodeGroupId = routerLink.getTargetNodeGroupId();
+        for (String missingNodeId : missingNodeIds) {
+            if (channel.isIgnoreEnabled(missingNodeId)) {
+                continue;
+            }
+            Node missingNode = engine.getNodeService().findNode(missingNodeId);
+            if (missingNode != null && missingNode.isSyncEnabled()
+                    && StringUtils.equals(targetNodeGroupId, missingNode.getNodeGroupId())
+                    && engine.getGroupletService().isTargetEnabled(triggerRouter, missingNode)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     protected IDataToRouteReader createReader(ChannelRouterContext context) {
@@ -885,10 +930,10 @@ public class RouterService extends AbstractService implements IRouterService, IN
                                 statisticManager.incrementDataEventInserted(channelId, statsDataEventCount);
                                 statsDataEventCount = 0;
                                 if (minCreateTime != null) {
-                                    statisticManager.updateDataMinCreateTime(channelId, minCreateTime);
+                                    statisticManager.updateDataRoutedMinCreateTime(channelId, minCreateTime);
                                 }
                                 if (maxCreateTime != null) {
-                                    statisticManager.updateDataMaxCreateTime(channelId, maxCreateTime);
+                                    statisticManager.updateDataRoutedMaxCreateTime(channelId, maxCreateTime);
                                 }
                             }
                         }
@@ -939,10 +984,10 @@ public class RouterService extends AbstractService implements IRouterService, IN
                 statisticManager.incrementDataEventInserted(channelId, statsDataEventCount);
             }
             if (minCreateTime != null) {
-                statisticManager.updateDataMinCreateTime(channelId, minCreateTime);
+                statisticManager.updateDataRoutedMinCreateTime(channelId, minCreateTime);
             }
             if (maxCreateTime != null) {
-                statisticManager.updateDataMaxCreateTime(channelId, maxCreateTime);
+                statisticManager.updateDataRoutedMaxCreateTime(channelId, maxCreateTime);
             }
         }
         context.incrementStat(totalDataCount, ChannelRouterContext.STAT_DATA_ROUTED_COUNT);
@@ -952,6 +997,7 @@ public class RouterService extends AbstractService implements IRouterService, IN
     protected int routeData(ProcessInfo processInfo, Data data, ChannelRouterContext context) {
         int numberOfDataEventsInserted = 0;
         List<TriggerRouter> triggerRouters = getTriggerRoutersForData(data, context);
+        reloadRoutingColumnsIfSkipped(data, triggerRouters, context);
         Relation relation = null;
         if (!isUsingTargetExternalId && data.getTriggerHistory() != null) {
             relation = platform.getRelationFromCache(data.getTriggerHistory().getSourceCatalogName(), data.getTriggerHistory().getSourceSchemaName(),
@@ -966,22 +1012,8 @@ public class RouterService extends AbstractService implements IRouterService, IN
                 DataMetaData dataMetaData = new DataMetaData(data, relation, router, context.getChannel());
                 Collection<String> nodeIds = null;
                 if (triggerRouter.isRouted(data.getDataEventType())) {
-                    String targetNodeIds = data.getNodeList();
-                    if (StringUtils.isNotBlank(targetNodeIds)) {
-                        List<String> targetNodeIdsList = Arrays.asList(targetNodeIds.split(","));
-                        nodeIds = CollectionUtils.intersection(targetNodeIdsList, toNodeIds(findAvailableNodes(triggerRouter, context)));
-                        if (targetNodeIdsList.size() > nodeIds.size()) {
-                            // Missing some nodes from the cache
-                            // Clear cache and try again
-                            engine.getNodeService().flushNodeGroupCache();
-                            context.getAvailableNodes().remove(triggerRouter);
-                            nodeIds = CollectionUtils.intersection(targetNodeIdsList, toNodeIds(findAvailableNodes(triggerRouter, context)));
-                        }
-                        if (nodeIds.size() == 0 && log.isDebugEnabled()) {
-                            log.debug(
-                                    "None of the target nodes specified in the data.node_list field ({}) were qualified nodes. Data id {} for table '{}' will not be routed using the {} router",
-                                    new Object[] { targetNodeIds, data.getDataId(), data.getTableName(), router.getRouterId() });
-                        }
+                    if (StringUtils.isNotBlank(data.getNodeList())) {
+                        nodeIds = findNodeIdsFromNodeList(data, triggerRouter, context);
                     } else if (data.getTriggerHistory().getLastTriggerBuildReason() == TriggerReBuildReason.TRIGGER_HIST_MISSING && !doesColumnCountMatchValues(
                             dataMetaData, data)) {
                         Integer triggerHistId = data.getTriggerHistory().getTriggerHistoryId();
@@ -1238,7 +1270,7 @@ public class RouterService extends AbstractService implements IRouterService, IN
             }
         }
         if (dataRouter == null) {
-            return getRouters().get("default");
+            return getRouters().get(DefaultDataRouter.ROUTER_TYPE);
         }
         return dataRouter;
     }
@@ -1275,6 +1307,40 @@ public class RouterService extends AbstractService implements IRouterService, IN
         }
         context.incrementStat(System.currentTimeMillis() - ts, ChannelRouterContext.STAT_LOOKUP_TRIGGER_ROUTERS_MS);
         return triggerRouters;
+    }
+
+    protected void reloadRoutingColumnsIfSkipped(Data data, List<TriggerRouter> triggerRouters, ChannelRouterContext context) {
+        if (context.isOnlyDefaultRoutersAssigned() && context.isAnyDataUsedToRoute() && StringUtils.isBlank(data.getNodeList())
+                && hasNonDefaultRouter(triggerRouters)) {
+            Data selectedData = engine.getDataService().findData(data.getDataId());
+            if (selectedData != null) {
+                copyDataUsedToRoute(selectedData, data, context);
+            }
+        }
+    }
+
+    private boolean hasNonDefaultRouter(List<TriggerRouter> triggerRouters) {
+        if (triggerRouters != null) {
+            for (TriggerRouter triggerRouter : triggerRouters) {
+                Router router = triggerRouter.getRouter();
+                if (router != null && !DefaultDataRouter.ROUTER_TYPE.equals(router.getRouterType())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void copyDataUsedToRoute(Data source, Data target, ChannelRouterContext context) {
+        if (context.isRowDataUsedToRoute()) {
+            target.setRowData(source.getRowData());
+        }
+        if (context.isOldDataUsedToRoute()) {
+            target.setOldData(source.getOldData());
+        }
+        if (context.isPkDataUsedToRoute()) {
+            target.setPkData(source.getPkData());
+        }
     }
 
     public long getMaxDataIdAlreadyRouted() {
@@ -1351,5 +1417,29 @@ public class RouterService extends AbstractService implements IRouterService, IN
             }
         }
         return true;
+    }
+
+    protected record GapQualifiedQuery(String sql, Object[] args, int[] types) {
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof GapQualifiedQuery)) {
+                return false;
+            }
+            GapQualifiedQuery other = (GapQualifiedQuery) o;
+            return Objects.equals(sql, other.sql) && Arrays.equals(args, other.args) && Arrays.equals(types, other.types);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(sql, Arrays.hashCode(args), Arrays.hashCode(types));
+        }
+
+        @Override
+        public String toString() {
+            return "GapQualifiedQuery[sql=" + sql + ", args=" + Arrays.toString(args) + ", types=" + Arrays.toString(types) + "]";
+        }
     }
 }

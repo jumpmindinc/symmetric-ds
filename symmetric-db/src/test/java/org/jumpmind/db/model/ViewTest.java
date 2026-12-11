@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -20,13 +20,13 @@
  */
 package org.jumpmind.db.model;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNotSame;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -178,7 +178,7 @@ class ViewTest {
     @Test
     void testEquals_null() {
         View v = new View("sales_view");
-        assertNotEquals(v, null);
+        assertNotEquals(null, v);
     }
 
     @Test
@@ -204,8 +204,8 @@ class ViewTest {
     void testToString_containsViewNameAndColumnCount() {
         View v = viewWithColumns("sales_view", "id", "amount");
         String str = v.toString();
-        assertTrue(str, str.contains("sales_view"));
-        assertTrue(str, str.contains("2"));
+        assertTrue(str.contains("sales_view"), str);
+        assertTrue(str.contains("2"), str);
     }
 
     @Test

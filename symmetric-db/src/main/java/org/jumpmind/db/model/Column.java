@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -86,6 +86,8 @@ public class Column implements Cloneable, Serializable {
     private boolean unique;
     /** Whether the column is a generated/computed/virtual column. */
     private boolean generated;
+    /** Whether the generated column's value is physically stored (e.g. SQL Server PERSISTED). */
+    private boolean persisted;
     /** Whether the column has an expression for a default value. */
     private boolean expressionAsDefaultValue;
     /**
@@ -295,6 +297,25 @@ public class Column implements Cloneable, Serializable {
      */
     public void setGenerated(boolean generated) {
         this.generated = generated;
+    }
+
+    /**
+     * Determines whether this generated column's value is physically stored on disk (e.g. SQL Server PERSISTED computed column).
+     *
+     * @return <code>true</code> if this generated column is persisted/retained
+     */
+    public boolean isPersisted() {
+        return persisted;
+    }
+
+    /**
+     * Specifies whether this generated column's value is physically stored on disk.
+     *
+     * @param persisted
+     *            <code>true</code> if this generated column is persisted/retained
+     */
+    public void setPersisted(boolean persisted) {
+        this.persisted = persisted;
     }
 
     /**
@@ -615,6 +636,8 @@ public class Column implements Cloneable, Serializable {
                     return findDifferentVersionPlatformColumn(DatabaseNamesConstants.ORACLE);
                 } else if (name.contains(DatabaseNamesConstants.POSTGRESQL)) {
                     return findDifferentVersionPlatformColumn(DatabaseNamesConstants.POSTGRESQL);
+                } else if (name.contains(DatabaseNamesConstants.MYSQL)) {
+                    return findDifferentVersionPlatformColumn(DatabaseNamesConstants.MYSQL);
                 } else if (name.contains(DatabaseNamesConstants.SQLANYWHERE)) {
                     return findDifferentVersionPlatformColumn(DatabaseNamesConstants.SQLANYWHERE);
                 } else if (name.contains(DatabaseNamesConstants.FIREBIRD)) {

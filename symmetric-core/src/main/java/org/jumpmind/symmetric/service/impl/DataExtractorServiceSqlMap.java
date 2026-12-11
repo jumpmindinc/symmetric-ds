@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -33,7 +33,7 @@ public class DataExtractorServiceSqlMap extends AbstractSqlMap {
         
         putSql("selectExtractRequestForNodeSql", "select * from $(extract_request) where node_id=? and queue=? and status=? and parent_request_id=0 and source_node_id = ? order by request_id");
 
-        putSql("selectExtractRequestForNodeThreadSql", "select * from $(extract_request) where node_id=? and queue=? and extract_thread_id = ? and status=? and parent_request_id=0 and source_node_id = ? order by load_id, total_rows desc");
+        putSql("selectExtractRequestForNodeThreadSql", "select * from $(extract_request) where node_id=? and queue=? and extract_thread_id = ? and status=? and parent_request_id=0 and source_node_id = ? order by load_id, request_id");
 
         putSql("selectExtractRequestForBatchSql", "select * from $(extract_request) where start_batch_id <= ? and end_batch_id >= ? and node_id = ? and load_id = ? and source_node_id = ?");
 
@@ -51,7 +51,7 @@ public class DataExtractorServiceSqlMap extends AbstractSqlMap {
 
         putSql("selectExtractRequestsForThreadingSql", "select * from $(extract_request) where source_node_id = ? and queue = ? and " +
                 "(status = ? or (status = ? and loaded_time is null)) " +
-                "order by load_id asc, total_rows desc");
+                "order by load_id asc, request_id asc");
 
         putSql("releaseExtractChildRequestFromParent",
                 "update $(extract_request) set parent_request_id = 0 where request_id = ?");
@@ -100,6 +100,9 @@ public class DataExtractorServiceSqlMap extends AbstractSqlMap {
         putSql("selectTablesForExtractByLoadId", "select * from $(extract_request) where load_id = ? and source_node_id = ? order by request_id");
     
         putSql("selectTablesForExtractByLoadIdAndNodeId", "select * from $(extract_request) where load_id = ? and node_id = ? order by request_id");
+
+        putSql("selectTablesForExtractByLoadIdAndSourceNodeIdAndNodeId",
+                "select * from $(extract_request) where load_id = ? and source_node_id = ? and node_id = ? order by request_id");
         
         putSql("updateExtractRequestStatuses", "update $(extract_request) set status=?, last_update_time=? "
                 + "where load_id=? and source_node_id=? and status=?");

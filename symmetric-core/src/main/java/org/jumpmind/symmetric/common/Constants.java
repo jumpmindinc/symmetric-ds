@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -73,6 +73,7 @@ final public class Constants {
     public static final String ALWAYS_TRUE_CONDITION = "1=1";
     public static final String UNROUTED_NODE_ID = "-1";
     public static final long LONG_OPERATION_THRESHOLD = 30000;
+    public static final long LONG_OPERATION_DEBUG_THRESHOLD = 5000;
     public static final long LOG_PROCESS_SUMMARY_THRESHOLD = 60000;
     public static final String SYMMETRIC_ENGINE = "symmetricEngine";
     public static final String MBEAN_SERVER = "mbeanserver";

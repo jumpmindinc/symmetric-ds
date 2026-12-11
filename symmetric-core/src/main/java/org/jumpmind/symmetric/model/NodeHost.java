@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -42,6 +42,7 @@ public class NodeHost implements Serializable {
     private String nodeId;
     private String hostName;
     private String instanceId;
+    private String clusterPartitionId;
     private String ipAddress;
     private String osUser;
     private String osName;
@@ -71,9 +72,10 @@ public class NodeHost implements Serializable {
         this.instanceId = instanceId;
     }
 
-    public void refresh(IDatabasePlatform platform, String instanceId) {
+    public void refresh(IDatabasePlatform platform, String instanceId, String serverId, String clusterPartitionId) {
         this.instanceId = instanceId;
-        this.hostName = StringUtils.left(AppUtils.getHostName(), 60);
+        this.hostName = serverId;
+        this.clusterPartitionId = clusterPartitionId;
         setIpAddress(AppUtils.getIpAddress());
         this.osUser = System.getProperty("user.name");
         this.osName = System.getProperty("os.name");
@@ -107,7 +109,7 @@ public class NodeHost implements Serializable {
     }
 
     public void setHostName(String hostName) {
-        this.hostName = StringUtils.left(hostName, 60);
+        this.hostName = hostName;
     }
 
     public String getInstanceId() {
@@ -116,6 +118,14 @@ public class NodeHost implements Serializable {
 
     public void setInstanceId(String instanceId) {
         this.instanceId = instanceId;
+    }
+
+    public String getClusterPartitionId() {
+        return clusterPartitionId;
+    }
+
+    public void setClusterPartitionId(String clusterPartitionId) {
+        this.clusterPartitionId = clusterPartitionId;
     }
 
     public String getIpAddress() {

@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -38,7 +38,8 @@ final public class ParameterConstants {
     public static final String REDACTED = "***REDACTED***";
     public static final String[] REDACTED_PROPERTIES = new String[] { "db.password", "target.db.password", "smtp.password", "redshift.bulk.load.s3.access.key",
             "redshift.bulk.load.s3.secret.key", "opensearch.load.aws.access.key", "opensearch.load.aws.secret.key", "cloud.bulk.load.s3.access.key",
-            "cloud.bulk.load.s3.secret.key", "cloud.bulk.load.azure.sas.token", "registration.secret", "file.sync.s3.secret.key" };
+            "cloud.bulk.load.s3.secret.key", "cloud.bulk.load.azure.sas.token", "registration.secret", "file.sync.s3.secret.key", "rest.api.default.key",
+            "http.jwt.client.token" };
 
     private ParameterConstants() {
     }
@@ -73,6 +74,7 @@ final public class ParameterConstants {
     public static final String START_OFFLINE_PUSH_JOB = "start.offline.push.job";
     public static final String START_REFRESH_CACHE_JOB = "start.refresh.cache.job";
     public static final String START_REFRESH_BACKLOG_REPORT_JOB = "start.refresh.backlog.report.job";
+    public static final String START_REFRESH_UNROUTED_DATA_METRICS_JOB = "start.refresh.unrouted.data.metrics.job";
     public static final String START_FILE_SYNC_TRACKER_JOB = "start.file.sync.tracker.job";
     public static final String START_FILE_SYNC_PUSH_JOB = "start.file.sync.push.job";
     public static final String START_FILE_SYNC_PULL_JOB = "start.file.sync.pull.job";
@@ -191,6 +193,7 @@ final public class ParameterConstants {
     public static final String CONCURRENT_WORKERS = "http.concurrent.workers.max";
     public static final String OTEL_METRICS_ENABLED = "metrics.opentelemetry.enabled";
     public static final String CONCURRENT_RESERVATION_TIMEOUT = "http.concurrent.reservation.timeout.ms";
+    public static final String CONCURRENT_RESERVATION_RELEASE_ON_CLOSE = "http.concurrent.reservation.release.on.close.enabled";
     public static final String OUTGOING_BATCH_PEEK_AHEAD_BATCH_COMMIT_SIZE = "outgoing.batches.peek.ahead.batch.commit.size";
     public static final String OUTGOING_BATCH_COPY_TO_INCOMING_STAGING = "outgoing.batches.copy.to.incoming.staging";
     public static final String ROUTING_FLUSH_JDBC_BATCH_SIZE = "routing.flush.jdbc.batch.size";
@@ -265,6 +268,7 @@ final public class ParameterConstants {
     public static final String TRANSPORT_HTTP_SESSION_EXPIRE_SECONDS = "http.session.expire.seconds";
     public static final String TRANSPORT_HTTP_SESSION_MAX_COUNT = "http.session.max.count";
     public static final String TRANSPORT_HTTP_USE_HEADER_SECURITY_TOKEN = "http.use.header.security.token";
+    public static final String TRANSPORT_HTTP_SESSION_STICKY_RESET_ENABLED = "http.session.sticky.reset.enabled";
     public static final String TRANSPORT_TYPE = "transport.type";
     public static final String TRANSPORT_MAX_BYTES_TO_SYNC = "transport.max.bytes.to.sync";
     public static final String TRANSPORT_MAX_FORM_KEYS = "transport.max.form.keys";
@@ -287,10 +291,15 @@ final public class ParameterConstants {
     public static final String TRIGGER_CAPTURE_DDL_CHANGES = "trigger.capture.ddl.changes";
     public static final String TRIGGER_CAPTURE_DDL_DELIMITER = "trigger.capture.ddl.delimiter";
     public static final String TRIGGER_CAPTURE_DDL_CHECK_TRIGGER_HIST = "trigger.capture.ddl.check.trigger.hist";
+    public static final String TRIGGER_CAPTURE_DDL_CHANNEL = "trigger.capture.ddl.channel";
+    public static final String TRIGGER_CAPTURE_DDL_TABLE = "trigger.capture.ddl.table";
     public static final String TRIGGER_USE_INSERT_DELETE_FOR_PRIMARY_KEY_CHANGES = "trigger.use.insert.delete.for.primary.key.changes";
     public static final String DB_METADATA_IGNORE_CASE = "db.metadata.ignore.case";
     public static final String DB_NATIVE_EXTRACTOR = "db.native.extractor";
     public static final String DB_QUERY_TIMEOUT_SECS = "db.sql.query.timeout.seconds";
+    public static final String DB_HEALTH_CHECK_ENABLED = "db.health.check.enabled";
+    public static final String DB_HEALTH_CHECK_FAILURE_THRESHOLD = "db.health.check.failure.threshold";
+    public static final String DB_HEALTH_CHECK_RETRY_SECONDS = "db.health.check.retry.seconds";
     public static final String DB_FETCH_SIZE = "db.jdbc.streaming.results.fetch.size";
     public static final String DB_DELIMITED_IDENTIFIER_MODE = "db.delimited.identifier.mode";
     public static final String TARGET_DB_DELIMITED_IDENTIFIER_MODE = "target.db.delimited.identifier.mode";
@@ -301,7 +310,9 @@ final public class ParameterConstants {
     public static final String NODE_ID_CREATOR_SCRIPT = "node.id.creator.script";
     public static final String NODE_ID_CREATOR_MAX_NODES = "node.id.creator.max.nodes";
     public static final String EXTERNAL_ID_IS_UNIQUE = "external.id.is.unique.enabled";
-    public static final String CLUSTER_SERVER_ID = "cluster.server.id";
+    public static final String CLUSTER_PEER_HEARTBEAT_MS = "cluster.peer.heartbeat.ms";
+    public static final String CLUSTER_PEER_STALE_MS = "cluster.peer.stale.ms";
+    public static final String CLUSTER_PEER_OBSOLETE_MS = "cluster.peer.obsolete.ms";
     public static final String CLUSTER_LOCKING_ENABLED = "cluster.lock.enabled";
     public static final String CLUSTER_STAGING_ENABLED = "cluster.staging.enabled";
     public static final String CLUSTER_LOCK_TIMEOUT_MS = "cluster.lock.timeout.ms";
@@ -319,6 +330,7 @@ final public class ParameterConstants {
     public static final String PURGE_STRANDED_DATA_RECAPTURE_ENABLED = "job.purge.recapture.stranded.data";
     public static final String PURGE_STRANDED_DATA_TIME_LIMIT_MS = "job.purge.stranded.max.time.ms";
     public static final String PURGE_MONITOR_EVENT_RETENTION_MINUTES = "purge.monitor.event.retention.minutes";
+    public static final String PURGE_NODE_HOST_RETENTION_MINUTES = "purge.node.host.retention.minutes";
     public static final String PURGE_MAX_NUMBER_OF_DATA_IDS = "job.purge.max.num.data.to.delete.in.tx";
     public static final String PURGE_MAX_NUMBER_OF_BATCH_IDS = "job.purge.max.num.batches.to.delete.in.tx";
     public static final String PURGE_MAX_NUMBER_OF_EVENT_BATCH_IDS = "job.purge.max.num.data.event.batches.to.delete.in.tx";
@@ -362,6 +374,8 @@ final public class ParameterConstants {
     public static final String FILE_SYNC_COMPRESSION_LEVEL = "file.compression.level";
     public static final String FILE_SYNC_RETRY_COUNT = "file.sync.retry.count";
     public static final String FILE_SYNC_RETRY_DELAY_MS = "file.sync.retry.delay.ms";
+    public static final String FILE_SYNC_VERIFY_TARGET = "file.sync.verify.target";
+    public static final String FILE_SYNC_VERIFY_USE_CRC = "file.sync.verify.use.crc";
     public static final String BSH_LOAD_FILTER_HANDLES_MISSING_TABLES = "bsh.load.filter.handles.missing.tables";
     public static final String BSH_TRANSFORM_GLOBAL_SCRIPT = "bsh.transform.global.script";
     public static final String BSH_EXTENSION_GLOBAL_SCRIPT = "bsh.extension.global.script";
@@ -438,12 +452,6 @@ final public class ParameterConstants {
     public static final String POSTGRES_SECURITY_DEFINER = "postgres.security.definer";
     public static final String POSTGRES_CONVERT_INFINITY_DATE_TO_NULL = "postgres.convert.infinity.date.to.null";
     public static final String INCLUDE_ROWIDENTIFIER_AS_COLUMN = "include.rowidentifier.as.column";
-    public static final String[] STARTUP_DB_OBJECTS_SETUP_PARAMS = new String[] { TRIGGER_CAPTURE_DDL_CHANGES,
-            POSTGRES_TRIGGER_CAPTURE_TRUNCATE, TRIGGER_CAPTURE_DDL_CHECK_TRIGGER_HIST, TRIGGER_CAPTURE_DDL_DELIMITER,
-            DB_USER, "db.url", "target.db.url" };
-    public static final String[] ALL_JDBC_PARAMS = new String[] { DB_FETCH_SIZE, DB_QUERY_TIMEOUT_SECS, JDBC_EXECUTE_BATCH_SIZE, JDBC_ISOLATION_LEVEL,
-            JDBC_READ_STRINGS_AS_BYTES, TREAT_BINARY_AS_LOB_ENABLED, LOG_SLOW_SQL_THRESHOLD_MILLIS, LOG_SQL_PARAMETERS_INLINE,
-            INCLUDE_ROWIDENTIFIER_AS_COLUMN };
     public static final String GOOGLE_BIG_QUERY_MAX_ROWS_PER_RPC = "google.bigquery.max.rows.per.rpc";
     public static final String GOOGLE_BIG_QUERY_LOCATION = "google.bigquery.location";
     public static final String GOOGLE_BIG_QUERY_PROJECT_ID = "google.bigquery.project.id";
@@ -471,9 +479,26 @@ final public class ParameterConstants {
     public static final String CAPTURE_TYPE_TIME_BASED = "time.based.capture";
     public static final String FILESYNCTRACKER_MAX_ROWS_BEFORE_COMMIT = "filesynctracker.max.rows.before.commit";
     public static final String SYNC_USE_READY_QUEUES = "sync.use.ready.queues";
+    public static final String SYNC_EVENT_ENABLED = "sync.event.enabled";
     public static final String KEEP_BULK_STAGING_FILES = "keep.bulk.staging.files";
     public static final String SHOW_PIPELINES_VIEW = "console.show.pipelines.view";
     public final static String TRIGGER_CAPTURE_DDL_SEND_TABLE = "trigger.capture.ddl.send.table";
+    // Collections of parameters:
+    public static final String[] STARTUP_DB_OBJECTS_SETUP_PARAMS = new String[] {
+            TRIGGER_CAPTURE_DDL_CHANGES,
+            POSTGRES_TRIGGER_CAPTURE_TRUNCATE,
+            TRIGGER_CAPTURE_DDL_CHECK_TRIGGER_HIST,
+            TRIGGER_CAPTURE_DDL_DELIMITER,
+            TRIGGER_CAPTURE_DDL_CHANNEL,
+            TRIGGER_CAPTURE_DDL_TABLE,
+            "db.url", "db.user", // See DataSourceProperties class
+            LOAD_ONLY_PROPERTY_PREFIX + "db.url", LOAD_ONLY_PROPERTY_PREFIX + "db.user",
+            "mssql.use.ntypes.for.sync" // See ConsoleConstants class
+    };
+    public static final String[] ALL_JDBC_PARAMS = new String[] { DB_FETCH_SIZE, DB_QUERY_TIMEOUT_SECS, JDBC_EXECUTE_BATCH_SIZE, JDBC_ISOLATION_LEVEL,
+            JDBC_READ_STRINGS_AS_BYTES, TREAT_BINARY_AS_LOB_ENABLED, LOG_SLOW_SQL_THRESHOLD_MILLIS, LOG_SQL_PARAMETERS_INLINE,
+            INCLUDE_ROWIDENTIFIER_AS_COLUMN
+    };
 
     public static Map<String, ParameterMetaData> getParameterMetaData() {
         return parameterMetaData;

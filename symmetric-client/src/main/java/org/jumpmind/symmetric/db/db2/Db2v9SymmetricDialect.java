@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -24,6 +24,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.ISqlTransaction;
+import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.service.IParameterService;
 
@@ -78,7 +79,7 @@ public class Db2v9SymmetricDialect extends Db2SymmetricDialect implements ISymme
     public void disableSyncTriggers(ISqlTransaction transaction, String nodeId) {
         transaction.execute("set " + syncTriggersDisabledUserVariable + "=1");
         if (StringUtils.isNotBlank(nodeId)) {
-            transaction.execute("set " + syncTriggersDisabledNodeVariable + "='" + nodeId + "'");
+            transaction.execute("set " + syncTriggersDisabledNodeVariable + "=" + SqlUtils.toStringLiteral(nodeId));
         }
     }
 

@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -68,7 +68,7 @@ public class DbExport {
     };
 
     public enum Compatible {
-        DB2, DB2AS400, DB2ZOS, DERBY, FIREBIRD, FIREBIRD_DIALECT1, GREENPLUM, H2, HSQLDB, HSQLDB2, INFORMIX, INGRES, INTERBASE, MSSQL, MSSQL2000, MSSQL2005, MSSQL2008, MSSQL2016, MYSQL, ORACLE, ORACLE122, ORACLE23, POSTGRES, POSTGRES95, RAIMA, SYBASE, SQLITE, MARIADB, ASE, SQLANYWHERE, REDSHIFT, VOLTDB, NUODB, TIBERO, SINGLESTORE, OPENEDGE, GENERIC, SNOWFLAKE
+        DB2, DB2AS400, DB2ZOS, DERBY, FIREBIRD, FIREBIRD_DIALECT1, GREENPLUM, H2, HDB, HSQLDB, HSQLDB2, INFORMIX, INGRES, INTERBASE, MSSQL, MSSQL2000, MSSQL2005, MSSQL2008, MSSQL2016, MYSQL, ORACLE, ORACLE122, ORACLE23, POSTGRES, POSTGRES95, RAIMA, SYBASE, SQLITE, MARIADB, ASE, SQLANYWHERE, REDSHIFT, VOLTDB, NUODB, TIBERO, SINGLESTORE, OPENEDGE, GENERIC, SNOWFLAKE
     };
 
     private Format format = Format.SQL;
@@ -471,6 +471,9 @@ public class DbExport {
         Compatible mappedCompatible = compatible;
         if (mappedCompatible == Compatible.MSSQL) {
             mappedCompatible = Compatible.MSSQL2000;
+        }
+        if (mappedCompatible == Compatible.SYBASE) {
+            mappedCompatible = Compatible.ASE;
         }
         return mappedCompatible.toString().toLowerCase();
     }

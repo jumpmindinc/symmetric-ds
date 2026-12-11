@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -119,6 +119,19 @@ public interface IRegistrationService {
      * registered successfully
      */
     public boolean attemptToRegisterWithServer(int maxNumberOfAttempts);
+
+    /**
+     * Re-register with the registration server after it answered that registration is required. Only one thread registers at a time and attempts are spaced by
+     * registration.max.time.between.retries; other callers return false immediately.
+     */
+    public boolean reRegisterWithServer(String reason);
+
+    /**
+     * Remove this node's identity so the next pull cycle registers again. Skipped when another thread is already re-registering or the identity is gone.
+     */
+    public boolean removeIdentityForReRegistration(Node remote, String reason);
+
+    public boolean isRegistrationInProgress();
 
     public List<RegistrationRequest> getRegistrationRequests(boolean includeNodesWithOpenRegistrations, boolean includeRejects);
 

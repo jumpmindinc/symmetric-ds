@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -46,9 +46,11 @@ import org.jumpmind.security.SecurityConstants;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.ServerConstants;
 import org.jumpmind.symmetric.common.SystemConstants;
+import org.jumpmind.symmetric.service.IStartupParameterService;
 import org.jumpmind.symmetric.transport.TransportManagerFactory;
 import org.jumpmind.symmetric.util.LogSummaryAppenderUtils;
 import org.jumpmind.symmetric.util.PropertiesUtil;
+import org.jumpmind.symmetric.util.StartupParameterExporter;
 import org.jumpmind.symmetric.util.TypedPropertiesFactory;
 import org.jumpmind.util.AppUtils;
 import org.slf4j.Logger;
@@ -78,6 +80,7 @@ public abstract class AbstractCommandLauncher {
     private static boolean serverPropertiesInitialized = false;
     private boolean isContainerEnabled = false;
     static {
+        TypedPropertiesFactory.importJvmEnvVars();
         System.setProperty(SystemConstants.SYSPROP_LAUNCHER, "true");
         String symHome = AppUtils.getSymHome();
         if (isBlank(System.getProperty("h2.baseDir.disable")) && isBlank(System.getProperty("h2.baseDir"))) {
@@ -104,20 +107,21 @@ public abstract class AbstractCommandLauncher {
 
     protected static void initFromServerProperties() {
         if (!serverPropertiesInitialized) {
-            File serverPropertiesFile = new File(DEFAULT_SERVER_PROPERTIES);
-            if (!serverPropertiesFile.exists()) {
-                log.debug("Failed to load " + DEFAULT_SERVER_PROPERTIES + ". File does not exist.");
-                return;
-            }
-            if (!serverPropertiesFile.isFile()) {
-                log.debug("Failed to load " + DEFAULT_SERVER_PROPERTIES + ". Object is not a file.");
-                return;
-            }
-            TypedProperties serverProperties = new TypedProperties(serverPropertiesFile);
-            TypedPropertiesFactory.mergeAndOverrideWithJvmAndEnvironmentVariables(serverProperties, false);
-            System.getProperties().putAll(serverProperties);
-            serverPropertiesInitialized = true;
+            serverPropertiesInitialized = registerServerProperties(new File(DEFAULT_SERVER_PROPERTIES),
+                    ServiceRegistry.getInstance().getStartupParameterService());
         }
+    }
+
+    static boolean registerServerProperties(File serverPropertiesFile, IStartupParameterService startupParameterService) {
+        boolean isServerPropertiesFileFound = serverPropertiesFile.isFile();
+        if (isServerPropertiesFileFound) {
+            startupParameterService.registerServerProperties(new TypedProperties(serverPropertiesFile));
+        } else {
+            log.debug("Failed to load {}. {}", serverPropertiesFile, serverPropertiesFile.exists() ? "Object is not a file." : "File does not exist.");
+            startupParameterService.registerServerProperties(new TypedProperties());
+        }
+        new StartupParameterExporter(System.getProperties()).exportMissing(startupParameterService, ServerConstants.SYSTEM_PROPERTY_STARTUP_PARAMETERS);
+        return isServerPropertiesFileFound;
     }
 
     abstract protected boolean printHelpIfNoOptionsAreProvided();
@@ -237,13 +241,16 @@ public abstract class AbstractCommandLauncher {
     }
 
     protected void configureCrypto(CommandLine line) throws Exception {
+        IStartupParameterService startupParameterService = ServiceRegistry.getInstance().getStartupParameterService();
         if (line.hasOption(OPTION_KEYSTORE_PASSWORD)) {
             System.setProperty(SecurityConstants.SYSPROP_KEYSTORE_PASSWORD,
                     line.getOptionValue(OPTION_KEYSTORE_PASSWORD));
+            startupParameterService.refreshSystemProperty(SecurityConstants.SYSPROP_KEYSTORE_PASSWORD);
         }
         if (line.hasOption(OPTION_KEYSTORE_TYPE)) {
             System.setProperty(SystemConstants.SYSPROP_KEYSTORE_TYPE,
                     line.getOptionValue(OPTION_KEYSTORE_TYPE));
+            startupParameterService.refreshSystemProperty(SystemConstants.SYSPROP_KEYSTORE_TYPE);
         }
         if (line.hasOption(OPTION_JCE_PROVIDER)) {
             Provider provider = (Provider) Class.forName(line.getOptionValue(OPTION_JCE_PROVIDER))

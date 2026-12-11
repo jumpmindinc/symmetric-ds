@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -111,7 +111,7 @@ public class MySqlDdlBuilder extends AbstractDdlBuilder {
         databaseInfo.addNativeTypeMapping(Types.REAL, "FLOAT");
         databaseInfo.addNativeTypeMapping(Types.REF, "MEDIUMBLOB", Types.LONGVARBINARY);
         databaseInfo.addNativeTypeMapping(Types.STRUCT, "LONGBLOB", Types.LONGVARBINARY);
-        databaseInfo.addNativeTypeMapping(Types.NCLOB, "LONGTEXT(MAX)");
+        databaseInfo.addNativeTypeMapping(Types.NCLOB, "LONGTEXT", Types.LONGVARCHAR);
         // Since TIMESTAMP is not a stable datatype yet, and does not support a
         // higher precision
         // than DATETIME (year to seconds) as of MySQL 5, we map the JDBC type
@@ -146,7 +146,7 @@ public class MySqlDdlBuilder extends AbstractDdlBuilder {
         databaseInfo.setBinaryQuoteStart("0x");
         databaseInfo.setBinaryQuoteEnd("");
         // MySql 5.0 returns an empty string for default values for pk columns
-        // which is different from the MySql 4 behaviour
+        // which is different from the MySql 4 behavior
         databaseInfo.setSyntheticDefaultValueForRequiredReturned(false);
         // we need to handle the backslash first otherwise the other
         // already escaped sequences would be affected
@@ -208,6 +208,24 @@ public class MySqlDdlBuilder extends AbstractDdlBuilder {
     @Override
     protected void writeColumnAutoIncrementStmt(Table table, Column column, StringBuilder ddl) {
         ddl.append("AUTO_INCREMENT");
+    }
+
+    @Override
+    protected void writeGeneratedColumn(Table table, Column column, StringBuilder ddl) {
+        writeColumnTypeDefaultRequired(table, column, ddl);
+        String definition = getDefinitionForGeneratedColumn(table, column);
+        if (StringUtils.isNotBlank(definition)) {
+            if (!(definition.startsWith("(") && definition.endsWith(")"))) {
+                ddl.append(" AS ").append("(").append(definition).append(")");
+            } else {
+                ddl.append(" AS ").append(definition);
+            }
+            ddl.append(column.isPersisted() ? " " + getPersistedGeneratedColumnKeyword() : " VIRTUAL");
+        }
+    }
+
+    protected String getPersistedGeneratedColumnKeyword() {
+        return "STORED";
     }
 
     @Override
@@ -500,7 +518,7 @@ public class MySqlDdlBuilder extends AbstractDdlBuilder {
         if (column.getMappedTypeCode() == Types.TIMESTAMP && column.getScale() > 0) {
             sqlType = "DATETIME(" + column.getScale() + ")";
         }
-        PlatformColumn pc = column.getPlatformColumns() == null ? null : column.getPlatformColumns().get(DatabaseNamesConstants.MYSQL);
+        PlatformColumn pc = column.getPlatformColumns() == null ? null : column.findPlatformColumn(DatabaseNamesConstants.MYSQL);
         if (pc != null && ("ENUM".equalsIgnoreCase(column.getJdbcTypeName()) || "ENUM".equalsIgnoreCase(pc.getType())
                 || "SET".equalsIgnoreCase(column.getJdbcTypeName()) || "SET".equalsIgnoreCase(pc.getType()))) {
             String[] enumValues = pc.getEnumValues();

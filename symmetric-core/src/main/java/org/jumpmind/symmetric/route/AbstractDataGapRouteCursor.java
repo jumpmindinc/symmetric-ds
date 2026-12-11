@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -31,6 +31,8 @@ import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.model.Channel;
 import org.jumpmind.symmetric.model.Data;
 import org.jumpmind.symmetric.model.DataGap;
+import org.jumpmind.symmetric.model.ProcessInfo;
+import org.jumpmind.symmetric.model.ProcessInfo.ProcessStatus;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.util.AppUtils;
 import org.jumpmind.util.FormatUtils;
@@ -69,19 +71,34 @@ public abstract class AbstractDataGapRouteCursor implements IDataGapRouteCursor 
         ISqlTemplate sqlTemplate = engine.getSymmetricDialect().getPlatform().getSqlTemplate();
         ISqlRowMapper<Data> dataMapper = engine.getDataService().getDataMapper();
         ISqlReadCursor<Data> cursor = null;
+        ProcessInfo processInfo = context.getReaderProcessInfo();
+        ProcessStatus statusBeforeQuery = processInfo == null ? null : processInfo.getStatus();
         long ts = System.currentTimeMillis();
         try {
-            cursor = sqlTemplate.queryForCursor(sql, dataMapper, args, types);
+            cursor = queryForCursor(sqlTemplate, dataMapper, sql, args, types, processInfo);
         } catch (RuntimeException e) {
             log.info("Failed to execute query, but will try again,", e);
             AppUtils.sleep(1000);
-            cursor = sqlTemplate.queryForCursor(sql, dataMapper, args, types);
+            cursor = queryForCursor(sqlTemplate, dataMapper, sql, args, types, processInfo);
+        } finally {
+            if (processInfo != null) {
+                processInfo.setStatus(statusBeforeQuery);
+            }
         }
         if (isSortInMemory) {
             cursor = getDataMemoryCursor(cursor);
         }
         context.incrementStat(System.currentTimeMillis() - ts, ChannelRouterContext.STAT_QUERY_EXEC_TIME_MS);
         return cursor;
+    }
+
+    protected ISqlReadCursor<Data> queryForCursor(ISqlTemplate sqlTemplate, ISqlRowMapper<Data> dataMapper, String sql, Object[] args, int[] types,
+            ProcessInfo processInfo) {
+        if (processInfo != null) {
+            processInfo.setStatus(ProcessStatus.QUERYING);
+            processInfo.incrementTotalQueryCount();
+        }
+        return sqlTemplate.queryForCursor(sql, dataMapper, args, types);
     }
 
     protected ISqlReadCursor<Data> getDataMemoryCursor(ISqlReadCursor<Data> cursor) {
@@ -95,13 +112,13 @@ public abstract class AbstractDataGapRouteCursor implements IDataGapRouteCursor 
     protected String getSql(String sqlName) {
         String select = engine.getRouterService().getSql(sqlName);
         Channel channel = context.getChannel().getChannel();
-        if (!channel.isUseOldDataToRoute() || context.isOnlyDefaultRoutersAssigned()) {
+        if (!context.isOldDataSelected()) {
             select = select.replace("d.old_data", "''");
         }
-        if (!channel.isUseRowDataToRoute() || (context.isOnlyDefaultRoutersAssigned() && !channel.isFileSyncFlag())) {
+        if (!context.isRowDataSelected()) {
             select = select.replace("d.row_data", "''");
         }
-        if (!channel.isUsePkDataToRoute() || context.isOnlyDefaultRoutersAssigned()) {
+        if (!context.isPkDataSelected()) {
             select = select.replace("d.pk_data", "''");
         }
         return engine.getSymmetricDialect().massageDataExtractionSql(select, context.isOverrideContainsBigLob() || channel.isContainsBigLob());

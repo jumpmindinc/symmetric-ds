@@ -24,8 +24,10 @@ apply from: symAssembleDir + '/common.gradle'
         testImplementation "org.apache.derby:derbytools:$derbyVersion"
         testImplementation "org.hsqldb:hsqldb:$hsqldbVersion"
         testImplementation "org.xerial:sqlite-jdbc:$sqliteVersion"
-        testImplementation "org.jumpmind.symmetric.module:db2jcc:9.7"
-        testImplementation "org.firebirdsql.jdbc:jaybird:6.0.1"
+        testImplementation "com.ibm.db2:jcc:12.1.5.0"
+        // Pinned to Jaybird 5.0.12 - v6 deadlocks the Firebird integration tests (background
+		// cleanup helper holds the connection lock, hanging the connection health check).
+        testImplementation "org.firebirdsql.jdbc:jaybird:5.0.12.java11"
         testImplementation "jakarta.resource:jakarta.resource-api:2.1.0"
         testImplementation "org.jumpmind.symmetric.module:ifxjdbc:1.0"
         testImplementation "org.jumpmind.symmetric.module:ifxlang:1.0"
@@ -40,7 +42,8 @@ apply from: symAssembleDir + '/common.gradle'
         testImplementation "net.snowflake:snowflake-jdbc:3.13.34"
         testImplementation "org.duckdb:duckdb_jdbc:1.1.2"
         testImplementation "com.exasol:exasol-jdbc:25.2.2"
-        testImplementation "org.apache.hive:hive-jdbc:4.0.1:standalone"
+        testRuntimeOnly "org.apache.hive:hive-jdbc:4.0.1"
         testImplementation "com.databricks:databricks-jdbc:2.7.3"
         testImplementation "com.sap.cloud.db.jdbc:ngdbc:2.24.8"
+        testImplementation "software.amazon.jdbc:aws-advanced-jdbc-wrapper:4.1.0"
 }

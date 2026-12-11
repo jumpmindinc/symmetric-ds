@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -116,6 +116,8 @@ public class PurgeServiceSqlMap extends AbstractSqlMap {
         putSql("deleteIncomingBatchByNodeSql" ,
 "delete from $(incoming_batch) where node_id = ?   " );
         
+        putSql("purgeNodeHostSql", "delete from $(node_host) where heartbeat_time < ?");
+
         putSql("purgeNodeHostChannelStatsSql", "delete from $(node_host_channel_stats) where start_time < ?");
         
         putSql("purgeNodeHostStatsSql", "delete from $(node_host_stats) where start_time < ?");
@@ -168,7 +170,9 @@ public class PurgeServiceSqlMap extends AbstractSqlMap {
         
         putSql("countCommonBatchNotStatusForBatchId", "select count(*) from $(outgoing_batch) where batch_id = ? and status != ?");
         
-        putSql("deleteDataByBatchId", "delete from $(data) where data_id in (select data_id from $(data_event) where batch_id = ?)");
+        putSql("deleteDataByBatchId", "delete from $(data) where data_id in (select e.data_id from $(data_event) e where e.batch_id = ? " +
+                "and not exists (select 1 from $(data_event) o inner join $(outgoing_batch) b on b.batch_id = o.batch_id " +
+                "where o.data_id = e.data_id and b.status != ?))");
         
         putSql("deleteDataEventByBatchId", "delete from $(data_event) where batch_id = ?");
         

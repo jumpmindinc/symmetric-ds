@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -111,7 +111,7 @@ import org.slf4j.LoggerFactory;
  */
 public abstract class AbstractDatabasePlatform implements IDatabasePlatform {
     /* The log for this platform. */
-    protected final Logger log = LoggerFactory.getLogger(getClass());
+    protected final Logger log = LoggerFactory.getLogger(getClassName());
     public static final String REQUIRED_FIELD_NULL_SUBSTITUTE = " ";
     public static final String ZERO_DATE_STRING = "0000-00-00 00:00:00";
     /*
@@ -1487,23 +1487,25 @@ public abstract class AbstractDatabasePlatform implements IDatabasePlatform {
 
     @Override
     public String getTruncateSql(Table table) {
-        String sql = null;
         if (supportsTruncate) {
-            sql = "truncate table ";
-            String quote = getDdlBuilder().isDelimitedIdentifierModeOn() ? getDatabaseInfo().getDelimiterToken() : "";
-            sql += table.getQualifiedName(quote, getDatabaseInfo().getCatalogSeparator(), getDatabaseInfo().getSchemaSeparator());
-        } else {
-            log.info("Truncate is not supported on " + getName() + ". Changing to equivalent delete statement");
-            sql = getDeleteSql(table);
+            String sql = "truncate table ";
+            if (table != null) {
+                String quote = getDdlBuilder().isDelimitedIdentifierModeOn() ? getDatabaseInfo().getDelimiterToken() : "";
+                sql += table.getQualifiedName(quote, getDatabaseInfo().getCatalogSeparator(), getDatabaseInfo().getSchemaSeparator());
+            }
+            return sql;
         }
-        return sql;
+        log.info("Truncate is not supported on {}. Changing to equivalent delete statement", getName());
+        return getDeleteSql(table);
     }
 
     @Override
     public String getDeleteSql(Table table) {
         String sql = "delete from ";
-        String quote = getDdlBuilder().isDelimitedIdentifierModeOn() ? getDatabaseInfo().getDelimiterToken() : "";
-        sql += table.getQualifiedName(quote, getDatabaseInfo().getCatalogSeparator(), getDatabaseInfo().getSchemaSeparator());
+        if (table != null) {
+            String quote = getDdlBuilder().isDelimitedIdentifierModeOn() ? getDatabaseInfo().getDelimiterToken() : "";
+            sql += table.getQualifiedName(quote, getDatabaseInfo().getCatalogSeparator(), getDatabaseInfo().getSchemaSeparator());
+        }
         return sql;
     }
 

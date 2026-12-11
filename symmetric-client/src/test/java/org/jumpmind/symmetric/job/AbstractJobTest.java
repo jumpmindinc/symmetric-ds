@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -38,6 +38,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
 
@@ -85,6 +86,7 @@ class AbstractJobTest {
         when(engine.getParameterService()).thenReturn(parameterService);
         when(engine.getClusterService()).thenReturn(clusterService);
         when(engine.getExtensionService()).thenReturn(extensionService);
+        when(engine.isRuntimeDbHealthy()).thenReturn(true);
         when(parameterService.getExternalId()).thenReturn(TEST_NODE_ID);
         when(parameterService.getInt(anyString())).thenReturn(10000);
         testJob = new TestableJob(TEST_JOB_NAME, engine, taskScheduler);
@@ -294,6 +296,22 @@ class AbstractJobTest {
     }
 
     @Test
+    void testCheckPrerequisites_runtimeDbUnhealthy_returnsFalse() {
+        when(engine.isStarted()).thenReturn(true);
+        when(engine.isRuntimeDbHealthy()).thenReturn(false);
+        assertFalse(testJob.checkPrerequisitesPublic(false));
+    }
+
+    @Test
+    void testCheckPrerequisites_runtimeDbUnhealthyButForced_returnsTrue() {
+        when(engine.isStarted()).thenReturn(true);
+        when(engine.isRuntimeDbHealthy()).thenReturn(false);
+        when(engine.getRegistrationService()).thenReturn(registrationService);
+        when(registrationService.isRegisteredWithServer()).thenReturn(true);
+        assertTrue(testJob.checkPrerequisitesPublic(true));
+    }
+
+    @Test
     void testCheckPrerequisites_jobPausedNotForced_returnsFalse() {
         when(engine.isStarted()).thenReturn(true);
         testJob.pause();
@@ -379,11 +397,21 @@ class AbstractJobTest {
     void testInvoke_multipleExecutions_accumulatesStatistics() {
         setupSuccessfulInvoke();
         testJob.setDoJobSleepMs(10);
-        testJob.invoke(false);
-        testJob.invoke(false);
-        testJob.invoke(false);
+        long expectedTotalExecutionTimeInMs = 0;
+        for (int run = 0; run < 3; run++) {
+            testJob.invoke(false);
+            expectedTotalExecutionTimeInMs += testJob.getLastExecutionTimeInMs();
+        }
         assertEquals(3, testJob.getNumberOfRuns());
-        assertTrue(testJob.getTotalExecutionTimeInMs() >= 30);
+        assertEquals(expectedTotalExecutionTimeInMs, testJob.getTotalExecutionTimeInMs());
+    }
+
+    @Test
+    void testInvoke_runtimeDbUnhealthy_doesNotRun() {
+        setupSuccessfulInvoke();
+        when(engine.isRuntimeDbHealthy()).thenReturn(false);
+        assertFalse(testJob.invoke(false));
+        assertEquals(0, testJob.getNumberOfRuns());
     }
 
     @Test
@@ -606,8 +634,10 @@ class AbstractJobTest {
 
         @Override
         protected void doJob(boolean force) throws Exception {
-            if (doJobSleepMs > 0) {
-                LockSupport.parkNanos(doJobSleepMs * 1_000_000L);
+            long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(doJobSleepMs);
+            // parkNanos may return early, so park until the deadline passes
+            for (long remainingNanos = deadlineNanos - System.nanoTime(); remainingNanos > 0; remainingNanos = deadlineNanos - System.nanoTime()) {
+                LockSupport.parkNanos(remainingNanos);
             }
             if (throwException) {
                 throw new RuntimeException("Test exception");

@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -158,6 +158,13 @@ public interface IDataService {
      */
     public void heartbeat(boolean force);
 
+    /**
+     * Updates the current node's heartbeat. If bypassTrigger is true, the update is applied locally to this node's own database only (via
+     * {@link INodeService#updateNodeHostForCurrentNode(boolean)}) without going through the sync pipeline. If false, a full heartbeat runs and is broadcast to
+     * other nodes.
+     */
+    public void updateNodeHostForCurrentNode(boolean bypassTrigger);
+
     public void insertHeartbeatEvent(Node node, boolean isReload);
 
     public long insertData(Data data);
@@ -273,4 +280,6 @@ public interface IDataService {
     public int resendDataAsReload(long minDataId, long maxDataId);
 
     public int reCaptureData(long minDataId, long maxDataId);
+
+    public int reCaptureData(long minDataId, long maxDataId, Date createTimeCutoff);
 }

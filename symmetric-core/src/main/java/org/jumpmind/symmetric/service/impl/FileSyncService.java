@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -26,6 +26,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
 import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Date;
@@ -588,6 +590,7 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
         }
     }
 
+    @Override
     public void save(ISqlTransaction sqlTransaction, FileSnapshot snapshot) {
         snapshot.setLastUpdateTime(new Date());
         if (0 >= executeUpdate(sqlTransaction, snapshot)) {
@@ -691,8 +694,7 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
                     } else {
                         if (dataWriter == null) {
                             stagedResource = stagingManager.create(getStagingPathComponents(currentBatch));
-                            dataWriter = new FileSyncZipDataWriter(maxBytesToSync, compressionLevel, this,
-                                    engine.getNodeService(), stagedResource, engine.getExtensionService(), engine.getConfigurationService());
+                            dataWriter = new FileSyncZipDataWriter(maxBytesToSync, compressionLevel, stagedResource, engine);
                         }
                         log.debug("Extracting batch {} for filesync.", currentBatch.getNodeBatchId());
                         ((DataExtractorService) engine.getDataExtractorService()).extractOutgoingBatch(
@@ -735,10 +737,10 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
                     log.error("Missing staged ZIP file for target node {}: {}", targetNode,
                             stagedResource == null ? "<null>" : stagedResource);
                 }
-                for (int i = 0; i < batchesToProcess.size(); i++) {
-                    batchesToProcess.get(i).setStatus(Status.LD);
+                for (int i = 0; i < processedBatches.size(); i++) {
+                    processedBatches.get(i).setStatus(Status.LD);
                 }
-                engine.getOutgoingBatchService().updateOutgoingBatches(batchesToProcess);
+                engine.getOutgoingBatchService().updateOutgoingBatches(processedBatches);
             } finally {
                 if (stagedResource != null) {
                     stagedResource.close();
@@ -749,8 +751,11 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
                 stagedResource = null;
             }
             if (currentBatch != null) {
-                engine.getStatisticManager().incrementDataExtractedErrors(
-                        currentBatch.getChannelId(), 1);
+                if (processInfo.getStatus() == ProcessInfo.ProcessStatus.TRANSFERRING) {
+                    engine.getStatisticManager().incrementDataSentErrors(currentBatch.getChannelId(), 1);
+                } else {
+                    engine.getStatisticManager().incrementDataExtractedErrors(currentBatch.getChannelId(), 1);
+                }
                 currentBatch.setSqlMessage(ExceptionUtils.getRootMessage(e));
                 currentBatch.revertStatsOnError();
                 if (currentBatch.getStatus() != Status.IG) {
@@ -1012,15 +1017,16 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
 
     protected List<IncomingBatch> processZip(InputStream is, String sourceNodeId,
             ProcessInfo processInfo) throws IOException {
-        File tempDir = new File(parameterService.getTempDirectory());
-        File unzipDir = new File(tempDir, String.format(
+        Path tempDirPath = Path.of(parameterService.getTempDirectory()).toAbsolutePath().normalize();
+        Path unzipPath = tempDirPath.resolve(String.format(
                 "filesync_incoming/%s/%s", engine.getNodeService().findIdentityNodeId(),
-                sourceNodeId));
-        if (!unzipDir.getCanonicalPath().startsWith(tempDir.getCanonicalPath() + File.separator)) {
+                sourceNodeId)).normalize();
+        if (!unzipPath.startsWith(tempDirPath)) {
             throw new IOException("Potential path traversal detected in sourceNodeId: " + sourceNodeId);
         }
+        File unzipDir = unzipPath.toFile();
         FileUtils.deleteDirectory(unzipDir);
-        unzipDir.mkdirs();
+        Files.createDirectories(unzipPath);
         try {
             AppUtils.unzip(is, unzipDir);
         } catch (IoException ex) {

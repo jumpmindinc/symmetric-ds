@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -154,28 +154,27 @@ public class DerbyFunctions {
                         context.getOldRow(), dataBuilder);
                 pkData = dataBuilder.substring(0, dataBuilder.length() - 1);
             }
-            Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
-            StringBuilder sql = new StringBuilder("insert into ");
-            sql.append(schemaName);
-            sql.append(prefixName);
-            sql.append(
-                    "_data (table_name, event_type, trigger_hist_id, pk_data, row_data, old_data, channel_id, transaction_id, source_node_id, external_data, create_time) ");
-            sql.append(" values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)");
-            PreparedStatement ps = conn.prepareStatement(sql.toString());
-            ps.setString(1, tableName);
-            ps.setString(2, dmlType);
-            ps.setLong(3, triggerHistId);
-            ps.setString(4, pkData);
-            ps.setString(5, rowData);
-            ps.setString(6, oldData);
-            ps.setString(7, channelName);
-            ps.setString(8, transactionId);
-            ps.setString(9, getSyncNodeDisabled());
-            ps.setString(10, externalData);
-            ps.executeUpdate();
-            ps.close();
-            conn.close();
+            try (Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
+                    PreparedStatement ps = conn.prepareStatement(buildInsertDataSql(schemaName, prefixName))) {
+                ps.setString(1, tableName);
+                ps.setString(2, dmlType);
+                ps.setLong(3, triggerHistId);
+                ps.setString(4, pkData);
+                ps.setString(5, rowData);
+                ps.setString(6, oldData);
+                ps.setString(7, channelName);
+                ps.setString(8, transactionId);
+                ps.setString(9, getSyncNodeDisabled());
+                ps.setString(10, externalData);
+                ps.executeUpdate();
+            }
         }
+    }
+
+    static String buildInsertDataSql(String schemaName, String prefixName) {
+        return "insert into " + SqlUtils.sanitizeDelimitedIdentifier(schemaName) + SqlUtils.sanitizeTablePrefix(prefixName)
+                + "_data (table_name, event_type, trigger_hist_id, pk_data, row_data, old_data, channel_id, transaction_id, source_node_id, external_data, create_time) "
+                + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)";
     }
 
     @Deprecated
@@ -184,27 +183,20 @@ public class DerbyFunctions {
             String pkData, String rowData, String oldRowData) throws SQLException {
         if (((dmlType.equals("I") || dmlType.equals("U")) && rowData != null)
                 || dmlType.equals("D")) {
-            Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
-            StringBuilder sql = new StringBuilder("insert into ");
-            sql.append(schemaName);
-            sql.append(prefixName);
-            sql.append(
-                    "_data (table_name, event_type, trigger_hist_id, pk_data, row_data, old_data, channel_id, transaction_id, source_node_id, external_data, create_time) ");
-            sql.append(" values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)");
-            PreparedStatement ps = conn.prepareStatement(sql.toString());
-            ps.setString(1, tableName);
-            ps.setString(2, dmlType);
-            ps.setLong(3, triggerHistId);
-            ps.setString(4, pkData);
-            ps.setString(5, rowData);
-            ps.setString(6, oldRowData);
-            ps.setString(7, channelName);
-            ps.setString(8, transactionId);
-            ps.setString(9, getSyncNodeDisabled());
-            ps.setString(10, externalData);
-            ps.executeUpdate();
-            ps.close();
-            conn.close();
+            try (Connection conn = DriverManager.getConnection(CURRENT_CONNECTION_URL);
+                    PreparedStatement ps = conn.prepareStatement(buildInsertDataSql(schemaName, prefixName))) {
+                ps.setString(1, tableName);
+                ps.setString(2, dmlType);
+                ps.setLong(3, triggerHistId);
+                ps.setString(4, pkData);
+                ps.setString(5, rowData);
+                ps.setString(6, oldRowData);
+                ps.setString(7, channelName);
+                ps.setString(8, transactionId);
+                ps.setString(9, getSyncNodeDisabled());
+                ps.setString(10, externalData);
+                ps.executeUpdate();
+            }
         }
     }
 

@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -232,11 +232,12 @@ public class ModelComparator {
         if (!platformInfo.isIndicesSupported()) {
             return;
         }
+        String sourceTableName = sourceTable.getName();
         for (int indexIdx = 0; indexIdx < sourceTable.getIndexCount(); indexIdx++) {
             IIndex sourceIndex = sourceTable.getIndex(indexIdx);
             IIndex targetIndex = findCorrespondingIndex(targetTable, sourceIndex);
             if (targetIndex == null) {
-                log.info("Index {} needs to be removed from table {}", sourceIndex.getName(), sourceTable.getName());
+                log.info("Index {} needs to be removed from table {}", sourceIndex.getName(), sourceTableName);
                 changes.add(new RemoveIndexChange(sourceTable, sourceIndex));
             }
         }
@@ -244,7 +245,13 @@ public class ModelComparator {
             IIndex targetIndex = targetTable.getIndex(indexIdx);
             IIndex sourceIndex = findCorrespondingIndex(sourceTable, targetIndex);
             if (sourceIndex == null) {
-                log.info("Index {} needs to be created for table {}", targetIndex.getName(), sourceTable.getName());
+                String targetIndexName = targetIndex.getName();
+                if (!targetTable.canCreateIndex(targetIndex, platformInfo)) {
+                    log.debug("Skipping index {} for table {} because it references a generated column that the target platform can't index",
+                            targetIndexName, sourceTableName);
+                    continue;
+                }
+                log.info("Index {} needs to be created for table {}", targetIndexName, sourceTableName);
                 // we have to use the target table here because the index might
                 // reference a new column
                 changes.add(new AddIndexChange(targetTable, targetIndex));

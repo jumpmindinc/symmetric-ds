@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -73,6 +73,7 @@ public class HttpOutgoingTransport implements IOutgoingWithResponseTransport {
     private int streamOutputChunkSize = 30720;
     private boolean fileUpload = false;
     private Map<String, String> requestProperties;
+    private boolean isReservationHeld = false;
 
     public HttpOutgoingTransport(HttpTransportManager httpTransportManager, URL url, int httpTimeout, int httpConnectTimeout, boolean useCompression,
             int compressionStrategy, int compressionLevel, String nodeId,
@@ -105,6 +106,10 @@ public class HttpOutgoingTransport implements IOutgoingWithResponseTransport {
         closeWriter(true);
         closeOutputStream(true);
         closeReader();
+        if (isReservationHeld) {
+            httpTransportManager.getReservationCookieManager().endReservation(url);
+            isReservationHeld = false;
+        }
         if (connection != null) {
             connection.disconnect();
             connection = null;
@@ -186,6 +191,10 @@ public class HttpOutgoingTransport implements IOutgoingWithResponseTransport {
             connection.setRequestProperty(WebConstants.CHANNEL_QUEUE, queue);
             analyzeResponseCode(connection.getResponseCode());
             httpTransportManager.updateSession(connection);
+            if (!isReservationHeld) {
+                httpTransportManager.getReservationCookieManager().beginReservation(url);
+                isReservationHeld = true;
+            }
         } catch (IOException ex) {
             throw new IoException(ex);
         }
@@ -258,6 +267,7 @@ public class HttpOutgoingTransport implements IOutgoingWithResponseTransport {
     private void analyzeResponseCode(int code) {
         httpTransportManager.checkResponseCode(connection, code);
         if (WebConstants.SC_SERVICE_BUSY == code) {
+            httpTransportManager.getReservationCookieManager().handleServiceBusy(connection);
             throw new ConnectionRejectedException();
         } else if (WebConstants.SC_SERVICE_UNAVAILABLE == code) {
             throw new ServiceUnavailableException();
@@ -316,6 +326,11 @@ public class HttpOutgoingTransport implements IOutgoingWithResponseTransport {
             suspendIgnoreChannelsList.addIgnoreChannels(localSuspendIgnoreChannelsList.getIgnoreChannels());
         }
         return suspendIgnoreChannelsList;
+    }
+
+    @Override
+    public boolean isReservationRequired() {
+        return true;
     }
 
     public HttpConnection getConnection() {

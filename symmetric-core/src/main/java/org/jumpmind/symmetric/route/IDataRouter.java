@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -30,14 +30,13 @@ import org.jumpmind.symmetric.model.TriggerRouter;
 
 /**
  * The data router is an extension point that allows the end user to target certain nodes with data changes. SymmetricDS comes with a build-in data routers like
- * {@link SubSelectDataRouter} and {@link ColumnMatchDataRouter}.
+ * {@link DefaultDataRouter}.
  * <p>
  * In order to configure a data router you use the router_type and router_expression column on the trigger table. The given Spring bean name of the
  * {@link IDataRouter} is the router_type and each data router is configured using the routing_expression according to its implementation.
  *
  * @since 2.0
- * @see SubSelectDataRouter
- * @see ColumnMatchDataRouter
+ * @see DefaultDataRouter
  *
  *
  */

@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -20,9 +20,10 @@
  */
 package org.jumpmind.symmetric.model;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Types;
@@ -36,7 +37,7 @@ class TriggerTest {
     @Test
     void testFilterExcludedColumnsForNull() throws Exception {
         Trigger trigger = new Trigger();
-        assertArrayEquals("Expected empty column array", new Column[0], trigger.filterExcludedColumns(null));
+        assertArrayEquals(new Column[0], trigger.filterExcludedColumns(null), "Expected empty column array");
     }
 
     @Test
@@ -45,13 +46,13 @@ class TriggerTest {
         trigger.setExcludedColumnNames("col1, col3, col5");
         Column[] param = buildColumnArray();
         Column[] expected = new Column[] { param[1], param[3], param[5] };
-        assertArrayEquals("Excluded wrong set of columns", expected, trigger.filterExcludedColumns(param));
+        assertArrayEquals(expected, trigger.filterExcludedColumns(param), "Excluded wrong set of columns");
     }
 
     @Test
     void testFilterIncludedColumnsForNull() throws Exception {
         Trigger trigger = new Trigger();
-        assertArrayEquals("Expected empty column array", new Column[0], trigger.filterIncludedColumns(null));
+        assertArrayEquals(new Column[0], trigger.filterIncludedColumns(null), "Expected empty column array");
     }
 
     @Test
@@ -60,7 +61,7 @@ class TriggerTest {
         trigger.setIncludedColumnNames("col1, col3, col5");
         Column[] param = buildColumnArray();
         Column[] expected = new Column[] { param[0], param[2], param[4] };
-        assertArrayEquals("Included wrong set of columns", expected, trigger.filterIncludedColumns(param));
+        assertArrayEquals(expected, trigger.filterIncludedColumns(param), "Included wrong set of columns");
     }
 
     @Test
@@ -70,7 +71,7 @@ class TriggerTest {
         trigger.setExcludedColumnNames("col3, col4");
         Column[] param = buildColumnArray();
         Column[] expected = new Column[] { param[0], param[1] };
-        assertArrayEquals("Filtered wrong set of columns", expected, trigger.filterExcludedAndIncludedColumns(param));
+        assertArrayEquals(expected, trigger.filterExcludedAndIncludedColumns(param), "Filtered wrong set of columns");
     }
 
     @Test
@@ -80,7 +81,7 @@ class TriggerTest {
         trigger.setExcludedColumnNames("col2, col3");
         Column[] param = buildColumnArray();
         Column[] expected = new Column[] { param[0] };
-        assertArrayEquals("Filtered wrong set of columns", expected, trigger.filterExcludedAndIncludedColumns(param));
+        assertArrayEquals(expected, trigger.filterExcludedAndIncludedColumns(param), "Filtered wrong set of columns");
     }
 
     @Test
@@ -90,7 +91,7 @@ class TriggerTest {
         trigger.setIncludedColumnNames("");
         Column[] param = buildColumnArray();
         Column[] expected = new Column[] { param[0], param[1], param[4], param[5] };
-        assertArrayEquals("Filtered wrong set of columns", expected, trigger.filterExcludedAndIncludedColumns(param));
+        assertArrayEquals(expected, trigger.filterExcludedAndIncludedColumns(param), "Filtered wrong set of columns");
     }
 
     @Test
@@ -100,7 +101,7 @@ class TriggerTest {
         trigger.setIncludedColumnNames("col1, col2");
         Column[] param = buildColumnArray();
         Column[] expected = new Column[] { param[0], param[1] };
-        assertArrayEquals("Filtered wrong set of columns", expected, trigger.filterExcludedAndIncludedColumns(param));
+        assertArrayEquals(expected, trigger.filterExcludedAndIncludedColumns(param), "Filtered wrong set of columns");
     }
 
     @Test
@@ -536,5 +537,38 @@ class TriggerTest {
         Column c5 = new Column("col5", false, Types.INTEGER, 50, 0);
         Column c6 = new Column("col6", false, Types.INTEGER, 50, 0);
         return new Column[] { c1, c2, c3, c4, c5, c6 };
+    }
+
+    @Test
+    void toHashedValue_changesWhenCaptureChangesOnlyIsEnabled() {
+        Trigger trigger = hashTestTrigger();
+        long defaultHash = trigger.toHashedValue();
+        trigger.setCaptureChangesOnly(true);
+        assertNotEquals(defaultHash, trigger.toHashedValue());
+    }
+
+    @Test
+    void toHashedValue_changesWhenStreamRowIsEnabled() {
+        Trigger trigger = hashTestTrigger();
+        long defaultHash = trigger.toHashedValue();
+        trigger.setStreamRow(true);
+        assertNotEquals(defaultHash, trigger.toHashedValue());
+    }
+
+    @Test
+    void toHashedValue_defaultsKeepTheExistingHash() {
+        Trigger trigger = hashTestTrigger();
+        long defaultHash = trigger.toHashedValue();
+        trigger.setCaptureChangesOnly(false);
+        trigger.setStreamRow(false);
+        assertEquals(defaultHash, trigger.toHashedValue());
+    }
+
+    private static Trigger hashTestTrigger() {
+        Trigger trigger = new Trigger();
+        trigger.setTriggerId("item");
+        trigger.setSourceTableName("item");
+        trigger.setChannelId("default");
+        return trigger;
     }
 }

@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -20,7 +20,7 @@
  */
 package org.jumpmind.symmetric.route;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -59,11 +59,8 @@ import org.jumpmind.symmetric.statistic.StatisticManager;
 import org.jumpmind.util.AppUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.runner.RunWith;
-import org.mockito.junit.MockitoJUnitRunner;
 
-@RunWith(MockitoJUnitRunner.class)
-public class DataGapRouteReaderTest {
+class DataGapRouteReaderTest {
     final static String ENGINE_NAME = "testengine";
     final static String CHANNEL_ID = "testchannel";
     final static String NODE_ID = "00000";
@@ -79,7 +76,7 @@ public class DataGapRouteReaderTest {
     NodeChannel nodeChannel;
 
     @BeforeEach
-    public void setUp() throws Exception {
+    void setUp() throws Exception {
         sqlTemplate = mock(ISqlTemplate.class);
         dataService = mock(DataService.class);
         parameterService = mock(ParameterService.class);
@@ -123,7 +120,7 @@ public class DataGapRouteReaderTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    public void testTransactionalOrderingWithGaps() throws Exception {
+    void testTransactionalOrderingWithGaps() throws Exception {
         nodeChannel.setBatchAlgorithm(DefaultBatchAlgorithm.NAME);
         nodeChannel.setMaxDataToRoute(100);
         when(parameterService.getInt(ParameterConstants.ROUTING_PEEK_AHEAD_WINDOW)).thenReturn(2);
@@ -153,7 +150,7 @@ public class DataGapRouteReaderTest {
     }
 
     @Test
-    public void testTransactionalChannelMaxDataToRoute() throws Exception {
+    void testTransactionalChannelMaxDataToRoute() throws Exception {
         nodeChannel.setBatchAlgorithm(TransactionalBatchAlgorithm.NAME);
         nodeChannel.setMaxDataToRoute(3);
         when(parameterService.getInt(ParameterConstants.ROUTING_PEEK_AHEAD_WINDOW)).thenReturn(100);
@@ -184,7 +181,7 @@ public class DataGapRouteReaderTest {
     }
 
     @Test
-    public void testTransactionalChannelTwoTransactionsRouted() throws Exception {
+    void testTransactionalChannelTwoTransactionsRouted() throws Exception {
         nodeChannel.setBatchAlgorithm(TransactionalBatchAlgorithm.NAME);
         nodeChannel.setMaxDataToRoute(100);
         when(parameterService.getInt(ParameterConstants.ROUTING_PEEK_AHEAD_WINDOW)).thenReturn(100);
@@ -215,7 +212,7 @@ public class DataGapRouteReaderTest {
     }
 
     @Test
-    public void testTransactionalChannelReachMaxPeekAheadSizeThreshold() throws Exception {
+    void testTransactionalChannelReachMaxPeekAheadSizeThreshold() throws Exception {
         nodeChannel.setBatchAlgorithm(TransactionalBatchAlgorithm.NAME);
         nodeChannel.setMaxDataToRoute(100);
         when(parameterService.getInt(ParameterConstants.ROUTING_PEEK_AHEAD_WINDOW)).thenReturn(100);
@@ -247,7 +244,7 @@ public class DataGapRouteReaderTest {
     }
 
     @Test
-    public void testDontPeekAheadWhenPeekAheadQueueIsAlreadyFull() throws Exception {
+    void testDontPeekAheadWhenPeekAheadQueueIsAlreadyFull() throws Exception {
         nodeChannel.setBatchAlgorithm(TransactionalBatchAlgorithm.NAME);
         nodeChannel.setMaxDataToRoute(100);
         when(parameterService.getInt(ParameterConstants.ROUTING_PEEK_AHEAD_WINDOW)).thenReturn(5);
@@ -280,7 +277,7 @@ public class DataGapRouteReaderTest {
     }
 
     @Test
-    public void testNonTransactionalChannelMaxDataToRoute() throws Exception {
+    void testNonTransactionalChannelMaxDataToRoute() throws Exception {
         nodeChannel.setBatchAlgorithm(NonTransactionalBatchAlgorithm.NAME);
         nodeChannel.setMaxDataToRoute(3);
         when(parameterService.getInt(ParameterConstants.ROUTING_PEEK_AHEAD_WINDOW)).thenReturn(2);
@@ -311,7 +308,7 @@ public class DataGapRouteReaderTest {
     }
 
     @Test
-    public void testStopReading() throws Exception {
+    void testStopReading() throws Exception {
         nodeChannel.setBatchAlgorithm(DefaultBatchAlgorithm.NAME);
         nodeChannel.setMaxDataToRoute(3);
         when(parameterService.getInt(ParameterConstants.ROUTING_PEEK_AHEAD_WINDOW)).thenReturn(1);

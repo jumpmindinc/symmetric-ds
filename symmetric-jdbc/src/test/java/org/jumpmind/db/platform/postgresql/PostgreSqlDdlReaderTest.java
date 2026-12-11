@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -20,11 +20,14 @@
  */
 package org.jumpmind.db.platform.postgresql;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
@@ -40,6 +43,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Pattern;
 
@@ -1250,6 +1254,88 @@ class PostgreSqlDdlReaderTest {
         assertEquals(index2, result);
         assertNull(ddlReader.findIndex("dne", indices));
         assertNull(ddlReader.findIndex("index2", Collections.emptyList()));
+    }
+
+    @Test
+    void testMarkGeneratedColumnStorageKind_marksAllGeneratedColumnsPersisted_belowVersion18_withoutQuerying() throws Exception {
+        Column generatedColumn = new Column("total");
+        generatedColumn.setGenerated(true);
+        Table table = new Table("test_table", generatedColumn);
+        Connection connection = mock(Connection.class);
+        PostgreSqlDdlReader ddlReader = new PostgreSqlDdlReader(platform);
+        ddlReader.markGeneratedColumnStorageKind(connection, table, 14);
+        assertTrue(generatedColumn.isPersisted());
+        verify(connection, never()).prepareStatement(ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void testMarkGeneratedColumnStorageKind_doesNothing_belowVersion12() throws Exception {
+        Column generatedColumn = new Column("total");
+        generatedColumn.setGenerated(true);
+        Table table = new Table("test_table", generatedColumn);
+        Connection connection = mock(Connection.class);
+        PostgreSqlDdlReader ddlReader = new PostgreSqlDdlReader(platform);
+        ddlReader.markGeneratedColumnStorageKind(connection, table, 11);
+        assertFalse(generatedColumn.isPersisted());
+        verify(connection, never()).prepareStatement(ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void testMarkGeneratedColumnStorageKind_doesNothing_whenTableHasNoGeneratedColumns() throws Exception {
+        Table table = new Table("test_table", new Column("a"));
+        Connection connection = mock(Connection.class);
+        PostgreSqlDdlReader ddlReader = new PostgreSqlDdlReader(platform);
+        ddlReader.markGeneratedColumnStorageKind(connection, table, 18);
+        verify(connection, never()).prepareStatement(ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void testMarkGeneratedColumnStorageKind_disambiguatesStoredAndVirtual_atVersion18() throws Exception {
+        Column storedColumn = new Column("stored_col");
+        storedColumn.setGenerated(true);
+        Column virtualColumn = new Column("virtual_col");
+        virtualColumn.setGenerated(true);
+        Table table = new Table("test_table", storedColumn, virtualColumn);
+        Connection connection = mock(Connection.class);
+        PreparedStatement ps = mock(PreparedStatement.class);
+        ResultSet rs = mock(ResultSet.class);
+        when(connection.prepareStatement(ArgumentMatchers.anyString())).thenReturn(ps);
+        when(ps.executeQuery()).thenReturn(rs);
+        when(rs.next()).thenReturn(true).thenReturn(true).thenReturn(false);
+        when(rs.getString(1)).thenReturn("stored_col").thenReturn("virtual_col");
+        when(rs.getString(2)).thenReturn("s").thenReturn("v");
+        PostgreSqlDdlReader ddlReader = new PostgreSqlDdlReader(platform);
+        ddlReader.markGeneratedColumnStorageKind(connection, table, 18);
+        assertTrue(storedColumn.isPersisted());
+        assertFalse(virtualColumn.isPersisted());
+    }
+
+    void testReadColumn_uuidColumn_setsSizeTo36() throws SQLException {
+        when(platform.getName()).thenReturn("postgres");
+        PostgreSqlDdlReader ddlReader = new PostgreSqlDdlReader(platform);
+        Column column = ddlReader.readColumn(null, uuidColumnValues("uuid", String.valueOf(Integer.MAX_VALUE)));
+        assertEquals(Types.VARCHAR, column.getMappedTypeCode());
+        assertEquals("36", column.getSize());
+        assertEquals(-1, column.findPlatformColumn("postgres").getSize());
+    }
+
+    @Test
+    void testReadColumn_nonUuidColumn_keepsReportedSize() throws SQLException {
+        when(platform.getName()).thenReturn("postgres");
+        PostgreSqlDdlReader ddlReader = new PostgreSqlDdlReader(platform);
+        Column column = ddlReader.readColumn(null, uuidColumnValues("varchar", "50"));
+        assertEquals("50", column.getSize());
+    }
+
+    private Map<String, Object> uuidColumnValues(String typeName, String columnSize) {
+        Map<String, Object> values = new HashMap<>();
+        values.put("COLUMN_NAME", "id");
+        values.put("TYPE_NAME", typeName);
+        values.put("DATA_TYPE", "uuid".equals(typeName) ? Types.OTHER : Types.VARCHAR);
+        values.put("NUM_PREC_RADIX", 10);
+        values.put("COLUMN_SIZE", columnSize);
+        values.put("DECIMAL_DIGITS", 0);
+        return values;
     }
 
     protected String getResultSetSchemaName() {

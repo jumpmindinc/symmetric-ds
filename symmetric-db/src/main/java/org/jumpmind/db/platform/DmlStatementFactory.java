@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -30,6 +30,7 @@ import org.jumpmind.db.platform.sqlanywhere.SqlAnywhereDmlStatement;
 import org.jumpmind.db.platform.sqlite.SqliteDmlStatement;
 import org.jumpmind.db.sql.DmlStatement;
 import org.jumpmind.db.sql.DmlStatementOptions;
+import org.jumpmind.db.util.DatabaseConstants;
 import org.jumpmind.util.AppUtils;
 
 public class DmlStatementFactory implements IDmlStatementFactory {
@@ -48,7 +49,7 @@ public class DmlStatementFactory implements IDmlStatementFactory {
     @Override
     public DmlStatement create(String databaseName, DmlStatementOptions options) {
         if (DatabaseNamesConstants.POSTGRESQL.equals(databaseName) || (DatabaseNamesConstants.POSTGRESQL95.equals(databaseName) &&
-                System.getProperty("postgres.use.on.conflict", "").equalsIgnoreCase("false"))) {
+                System.getProperty(DatabaseConstants.POSTGRES_USE_ON_CONFLICT, "").equalsIgnoreCase("false"))) {
             return new PostgreSqlDmlStatement(options);
         } else if (DatabaseNamesConstants.POSTGRESQL95.equals(databaseName)) {
             return new PostgreSqlDmlStatement95(options);

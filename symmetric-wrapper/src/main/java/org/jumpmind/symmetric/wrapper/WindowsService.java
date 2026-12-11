@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -383,6 +383,8 @@ public class WindowsService extends WrapperService {
                         WinsvcEx.SERVICE_DELAYED_AUTO_START_INFO delayedInfo = new WinsvcEx.SERVICE_DELAYED_AUTO_START_INFO(true);
                         advapi.ChangeServiceConfig2(service, WinsvcEx.SERVICE_CONFIG_DELAYED_AUTO_START_INFO, delayedInfo);
                     }
+                    Advapi32Ex.SERVICE_PRESHUTDOWN_TIMEOUT preshutdownTimeout = new Advapi32Ex.SERVICE_PRESHUTDOWN_TIMEOUT(config.getPreshutdownTimeout());
+                    advapi.ChangeServiceConfig2(service, WinsvcEx.SERVICE_CONFIG_PRESHUTDOWN_INFO, preshutdownTimeout);
                 } else {
                     throwException("CreateService");
                 }
@@ -465,7 +467,7 @@ public class WindowsService extends WrapperService {
                 updateStatus(Winsvc.SERVICE_START_PENDING, 0);
                 break;
             case RUNNING:
-                updateStatus(Winsvc.SERVICE_RUNNING, Winsvc.SERVICE_ACCEPT_STOP);
+                updateStatus(Winsvc.SERVICE_RUNNING, Winsvc.SERVICE_ACCEPT_STOP | Winsvc.SERVICE_ACCEPT_PRESHUTDOWN);
                 logEvent(WinNT.EVENTLOG_INFORMATION_TYPE, "The " + config.getName() + " service has started.");
                 break;
             case STOP_PENDING:
@@ -557,6 +559,7 @@ public class WindowsService extends WrapperService {
                 + Kernel32Util.formatMessageFromLastErrorCode(rc));
     }
 
+    @Override
     protected String getWrapperCommandQuote() {
         return "\"";
     }
@@ -606,12 +609,17 @@ public class WindowsService extends WrapperService {
     }
 
     class ServiceControlHandler implements HANDLER_FUNCTION {
+        @Override
         public void serviceControlHandler(int controlCode) {
             if (controlCode != Winsvc.SERVICE_CONTROL_INTERROGATE) {
                 logger.log(Level.INFO, "Service manager requesting control code " + controlCode);
             }
             if (controlCode == Winsvc.SERVICE_CONTROL_STOP) {
                 logger.log(Level.INFO, "Service manager requesting to stop service");
+                shutdown();
+            }
+            if (controlCode == Winsvc.SERVICE_CONTROL_PRESHUTDOWN) {
+                logger.log(Level.INFO, "Service manager requesting to preshutdown service");
                 shutdown();
             }
         }

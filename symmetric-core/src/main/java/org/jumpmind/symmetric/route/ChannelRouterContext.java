@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -37,6 +37,7 @@ import org.jumpmind.symmetric.model.DataMetaData;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.model.NodeChannel;
 import org.jumpmind.symmetric.model.OutgoingBatch;
+import org.jumpmind.symmetric.model.ProcessInfo;
 import org.jumpmind.symmetric.model.TriggerRouter;
 import org.slf4j.Logger;
 
@@ -84,6 +85,7 @@ public class ChannelRouterContext extends SimpleRouterContext {
     private int maxBatchesJdbcFlushSize;
     private long dataRereadCount;
     private List<DataGap> dataGaps = new ArrayList<DataGap>();
+    private ProcessInfo readerProcessInfo;
     private long lastDataId = -1;
     private List<Long> dataIds = new ArrayList<Long>();
     private List<Long> uncommittedDataIds = new ArrayList<Long>();
@@ -354,12 +356,48 @@ public class ChannelRouterContext extends SimpleRouterContext {
         this.dataGaps = dataGaps;
     }
 
+    public ProcessInfo getReaderProcessInfo() {
+        return readerProcessInfo;
+    }
+
+    public void setReaderProcessInfo(ProcessInfo readerProcessInfo) {
+        this.readerProcessInfo = readerProcessInfo;
+    }
+
     public void setOnlyDefaultRoutersAssigned(boolean onlyDefaultRoutersAssigned) {
         this.onlyDefaultRoutersAssigned = onlyDefaultRoutersAssigned;
     }
 
     public boolean isOnlyDefaultRoutersAssigned() {
         return onlyDefaultRoutersAssigned;
+    }
+
+    public boolean isRowDataUsedToRoute() {
+        return channel.isUseRowDataToRoute();
+    }
+
+    public boolean isOldDataUsedToRoute() {
+        return channel.isUseOldDataToRoute();
+    }
+
+    public boolean isPkDataUsedToRoute() {
+        return channel.isUsePkDataToRoute();
+    }
+
+    public boolean isAnyDataUsedToRoute() {
+        return isRowDataUsedToRoute() || isOldDataUsedToRoute() || isPkDataUsedToRoute();
+    }
+
+    public boolean isRowDataSelected() {
+        return isRowDataUsedToRoute() && (!onlyDefaultRoutersAssigned || channel.isFileSyncFlag());
+    }
+
+    public boolean isOldDataSelected() {
+        return isOldDataUsedToRoute() && !onlyDefaultRoutersAssigned;
+    }
+
+    public boolean isPkDataSelected() {
+        return isPkDataUsedToRoute() && !onlyDefaultRoutersAssigned;
     }
 
     public List<Long> getDataIds() {

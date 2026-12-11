@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -56,6 +57,7 @@ import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.db.AbstractSymmetricDialect;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
+import org.jumpmind.symmetric.ext.ISyncEventListener;
 import org.jumpmind.symmetric.io.data.CsvUtils;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.load.IReloadGenerator;
@@ -99,6 +101,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 public class DataServiceTest {
@@ -112,6 +115,7 @@ public class DataServiceTest {
     ISymmetricDialect symmetricDialect;
     TableReloadRequest request;
     ISymmetricEngine engine;
+    IExtensionService extensionService;
     IDatabasePlatform platform;
     public final String strandedTableName = "sym_node_host";
     public final String strandedChannelId = "heartbeat";
@@ -130,9 +134,11 @@ public class DataServiceTest {
         when(symmetricDialect.getPlatform()).thenReturn(platform);
         parameterService = mock(ParameterService.class);
         when(parameterService.getLong(ParameterConstants.ROUTING_LARGEST_GAP_SIZE)).thenReturn(50000000L);
-        IExtensionService extensionService = mock(ExtensionService.class);
+        extensionService = mock(ExtensionService.class);
         engine = mock(AbstractSymmetricEngine.class);
         when(engine.getParameterService()).thenReturn(parameterService);
+        when(parameterService.is(ParameterConstants.SYNC_EVENT_ENABLED)).thenReturn(true);
+        when(engine.getExtensionService()).thenReturn(extensionService);
         when(engine.getSymmetricDialect()).thenReturn(symmetricDialect);
         when(parameterService.getTablePrefix()).thenReturn("sym");
         when(platform.getSqlTemplateDirty()).thenReturn(sqlTemplate);
@@ -569,6 +575,42 @@ public class DataServiceTest {
                 "Expected 4 batches on reload channel (no DROP FK or deferred index)");
     }
 
+    @Test
+    void testInsertReloadEvents_notifiesLoadStartedAfterCommit() {
+        ISyncEventListener listener = mock(ISyncEventListener.class);
+        when(extensionService.getExtensionPointList(ISyncEventListener.class)).thenReturn(List.of(listener));
+        ReloadTestFixture f = setupFullReloadTest(false);
+        dataService.insertReloadEvents(f.targetNode, false, f.reloadRequests, f.processInfo, f.triggerRouters, f.extractRequests, f.reloadGenerator);
+        InOrder inOrder = Mockito.inOrder(sqlTransaction, listener);
+        inOrder.verify(sqlTransaction, Mockito.atLeastOnce()).commit();
+        inOrder.verify(listener).loadStarted(ArgumentMatchers.isNull(), ArgumentMatchers.any(TableReloadStatus.class), ArgumentMatchers.eq("client"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testInsertReloadEvents_withoutLoadStatus_doesNotNotifyLoadStarted() {
+        ISyncEventListener listener = mock(ISyncEventListener.class);
+        when(extensionService.getExtensionPointList(ISyncEventListener.class)).thenReturn(List.of(listener));
+        ReloadTestFixture f = setupFullReloadTest(false);
+        when(sqlTemplate.queryForObject(ArgumentMatchers.anyString(), (ISqlRowMapper<TableReloadStatus>) ArgumentMatchers.any(), ArgumentMatchers.anyLong(),
+                ArgumentMatchers.anyString())).thenReturn(null);
+        dataService.insertReloadEvents(f.targetNode, false, f.reloadRequests, f.processInfo, f.triggerRouters, f.extractRequests, f.reloadGenerator);
+        verify(listener, never()).loadStarted(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testInsertReloadEvents_withListener_queriesLoadStatusOnlyOnce() {
+        ISyncEventListener listener = mock(ISyncEventListener.class);
+        when(extensionService.getExtensionPointList(ISyncEventListener.class)).thenReturn(List.of(listener));
+        ReloadTestFixture f = setupFullReloadTest(false);
+        dataService.insertReloadEvents(f.targetNode, false, f.reloadRequests, f.processInfo, f.triggerRouters, f.extractRequests, f.reloadGenerator);
+        verify(sqlTemplate, times(1)).queryForObject(ArgumentMatchers.anyString(), (ISqlRowMapper<TableReloadStatus>) ArgumentMatchers.any(), ArgumentMatchers
+                .anyLong(),
+                ArgumentMatchers.anyString());
+        verify(listener).loadStarted(ArgumentMatchers.isNull(), ArgumentMatchers.any(TableReloadStatus.class), ArgumentMatchers.eq("client"));
+    }
+
     @ParameterizedTest
     @CsvSource({ "" + 0 + "", "" + 1 + "", "" + 2 + "" })
     void testSendSQL(int scenario) throws Exception {
@@ -640,6 +682,19 @@ public class DataServiceTest {
         int recapturedCount = dataService.reCaptureData(1, 1);
         verify(sqlTransaction, times(1)).queryForObject("queryData", String.class);
         verify(sqlTransaction, times(1)).queryForObject("queryPk", String.class);
+        assertEquals(1, recapturedCount);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void recaptureStranded_Insert_ExistingRowOlderThanCutoff() throws Exception {
+        String strandedRowData = "I1, bobo, abc", pkData = "I1, bobo", actualRowData = "I1, bobo, abc";
+        setupRecapture(strandedTableName, strandedChannelId, strandedColumnNames, strandedPkNames, DataEventType.INSERT, strandedRowData, pkData, null,
+                actualRowData);
+        Timestamp createTimeCutoff = new Timestamp(1000L);
+        int recapturedCount = dataService.reCaptureData(1, 1, createTimeCutoff);
+        verify(sqlTemplate).query(ArgumentMatchers.eq(((DataService) dataService).getSql("selectData", "whereDataIdBetweenOlderThan")),
+                (ISqlRowMapper<Data>) ArgumentMatchers.any(), ArgumentMatchers.eq(1L), ArgumentMatchers.eq(1L), ArgumentMatchers.eq(createTimeCutoff));
         assertEquals(1, recapturedCount);
     }
 
@@ -1092,6 +1147,8 @@ public class DataServiceTest {
         datas.add(data);
         when(sqlTemplate.query(ArgumentMatchers.any(), (ISqlRowMapper<Data>) ArgumentMatchers.any(), ArgumentMatchers.anyLong(), ArgumentMatchers.anyLong()))
                 .thenReturn(datas);
+        when(sqlTemplate.query(ArgumentMatchers.any(), (ISqlRowMapper<Data>) ArgumentMatchers.any(), ArgumentMatchers.anyLong(), ArgumentMatchers.anyLong(),
+                ArgumentMatchers.any(Timestamp.class))).thenReturn(datas);
         String[] existingRowData = (existingRow != null) ? CsvUtils.tokenizeCsvData(existingRow) : (parsedRowData != null ? parsedRowData : parsedOldData);
         String existingRowDataAsString = (existingRow == null) ? null : CsvUtils.escapeCsvData(existingRowData);
         String existingRowPkDataAsString = (existingRow == null) ? null : pkData;
@@ -1128,6 +1185,22 @@ public class DataServiceTest {
             row = new Row(columnNamesArr, parsedRowData);
         }
         when(sqlTransaction.queryForRow(ArgumentMatchers.eq("queryData"))).thenReturn(row);
+    }
+
+    @Test
+    void buildDeleteTableReloadRequestSql_escapesQuotedValues() {
+        TableReloadRequest reloadRequest = new TableReloadRequest();
+        reloadRequest.setTargetNodeId("t'1");
+        reloadRequest.setSourceNodeId("s'1");
+        reloadRequest.setTriggerId("tr'1");
+        reloadRequest.setRouterId("r'1");
+        assertEquals("delete from sym_table_reload_request where target_node_id='t''1' and source_node_id='s''1'"
+                + " and trigger_id='tr''1' and router_id='r''1'", ((DataService) dataService).buildDeleteTableReloadRequestSql(reloadRequest));
+    }
+
+    @Test
+    void buildNodeIdWhereClause_escapesQuotedNodeId() {
+        assertEquals(" t.node_id = 'a''b'", DataService.buildNodeIdWhereClause("a'b"));
     }
 
     /**

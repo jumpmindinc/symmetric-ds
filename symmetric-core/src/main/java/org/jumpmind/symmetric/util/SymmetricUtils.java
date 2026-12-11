@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -19,6 +19,8 @@
  * under the License.
  */
 package org.jumpmind.symmetric.util;
+
+import static org.jumpmind.db.platform.h2.H2UrlDetector.isH2DbUrl;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -194,9 +196,9 @@ final public class SymmetricUtils {
                             "|" + StringUtils.rightPad(" See doc/license.html", pad) + "|%n");
         } else {
             notices += String.format(
-                    "|" + StringUtils.rightPad(" Licensed under the GNU General Public License version 3.", pad) + "|%n" +
+                    "|" + StringUtils.rightPad(" Licensed under the GNU Affero General Public License version 3.", pad) + "|%n" +
                             "|" + StringUtils.rightPad(" This software comes with ABSOLUTELY NO WARRANTY.", pad) + "|%n" +
-                            "|" + StringUtils.rightPad(" See http://www.gnu.org/licenses/gpl.html", pad) + "|%n");
+                            "|" + StringUtils.rightPad(" See http://www.gnu.org/licenses/agpl.html", pad) + "|%n");
         }
         notices += "+" + StringUtils.repeat("-", pad) + "+";
         log.info(notices);
@@ -247,7 +249,7 @@ final public class SymmetricUtils {
                     return Constants.DEPLOYMENT_SUB_TYPE_LOG_BASED;
                 }
                 String dbUrl = properties.getProperty("db.url");
-                if (dbUrl != null && dbUrl.startsWith("jdbc:h2:file:") && dbUrl.contains("extract-only")) {
+                if (isH2DbUrl(dbUrl) && isExtractOnlyDbUrl(dbUrl)) {
                     return Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY;
                 } else {
                     return Constants.DEPLOYMENT_SUB_TYPE_LOAD_ONLY;
@@ -255,6 +257,10 @@ final public class SymmetricUtils {
             }
         }
         return Constants.DEPLOYMENT_SUB_TYPE_TRIGGER_BASED;
+    }
+
+    public static boolean isExtractOnlyDbUrl(String dbUrl) {
+        return dbUrl != null && dbUrl.contains(Constants.DEPLOYMENT_SUB_TYPE_EXTRACT_ONLY);
     }
 
     public static Certificate[] getCertificates(String urlString)

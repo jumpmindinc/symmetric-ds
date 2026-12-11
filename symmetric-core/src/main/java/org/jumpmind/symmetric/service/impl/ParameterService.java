@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -39,7 +39,8 @@ import org.jumpmind.symmetric.config.IParameterSaveFilter;
 import org.jumpmind.symmetric.model.DatabaseParameter;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.service.IParameterService;
-import org.jumpmind.symmetric.util.TypedPropertiesFactory;
+import org.jumpmind.symmetric.service.IStartupParameterService;
+import org.jumpmind.symmetric.service.impl.IParameterAuditor.AuditedProperties;
 
 /**
  * @see IParameterService
@@ -47,16 +48,26 @@ import org.jumpmind.symmetric.util.TypedPropertiesFactory;
 public class ParameterService extends AbstractParameterService implements IParameterService {
     String tablePrefix;
     private ITypedPropertiesFactory factory;
+    private IStartupParameterService startupParameterService;
     private ParameterServiceSqlMap sql;
     private ISqlTemplate sqlTemplate;
     private Date lastUpdateTime;
     private List<DatabaseParameter> offlineParameters;
+    private List<IParameterAuditor> auditors;
 
     public ParameterService(IDatabasePlatform platform, ITypedPropertiesFactory factory, String tablePrefix) {
         this.tablePrefix = SqlUtils.sanitizeTablePrefix(tablePrefix);
         this.factory = factory;
         this.sql = new ParameterServiceSqlMap(platform, tablePrefix);
         this.sqlTemplate = platform.getSqlTemplate();
+        this.auditors = List.of(new ClusteredExtractJobParameterAuditor());
+    }
+
+    public ParameterService(IStartupParameterService startupParameterService, String engineName, IDatabasePlatform platform,
+            ITypedPropertiesFactory factory, String tablePrefix) {
+        this(platform, factory, tablePrefix);
+        this.startupParameterService = startupParameterService;
+        this.engineName = engineName;
     }
 
     @Override
@@ -66,18 +77,35 @@ public class ParameterService extends AbstractParameterService implements IParam
 
     @Override
     public boolean refreshFromDatabase() {
-        Date date = sqlTemplate.queryForObject(sql.getSql("selectMaxLastUpdateTime"), Date.class);
-        if (date != null) {
-            if (lastUpdateTime == null || lastUpdateTime.before(date)) {
-                if (lastUpdateTime != null) {
-                    log.info("Newer database parameters were detected");
-                }
-                lastUpdateTime = date;
-                rereadParameters();
-                return true;
-            }
+        boolean isExternalSourceChanged = refreshExternalSource();
+        boolean isDatabaseChanged = refreshDatabaseTimestamp();
+        if (isDatabaseChanged || isExternalSourceChanged) {
+            rereadParameters();
         }
-        return false;
+        return isDatabaseChanged || isExternalSourceChanged;
+    }
+
+    /**
+     * Re-reads values supplied by the engine's external parameter source, if one is registered. Only the startup layer is updated here; the runtime parameter
+     * cache is rebuilt separately by {@link #rereadParameters()}.
+     */
+    protected boolean refreshExternalSource() {
+        return startupParameterService != null && startupParameterService.refreshExternalSource(engineName);
+    }
+
+    /**
+     * Checks whether sym_parameter has rows newer than the last time they were read, and records the newest timestamp seen.
+     */
+    protected boolean refreshDatabaseTimestamp() {
+        Date newestUpdate = sqlTemplate.queryForObject(sql.getSql("selectMaxLastUpdateTime"), Date.class);
+        if (newestUpdate == null || (lastUpdateTime != null && !lastUpdateTime.before(newestUpdate))) {
+            return false;
+        }
+        if (lastUpdateTime != null) {
+            log.info("Newer database parameters were detected");
+        }
+        lastUpdateTime = newestUpdate;
+        return true;
     }
 
     /**
@@ -187,12 +215,20 @@ public class ParameterService extends AbstractParameterService implements IParam
 
     @Override
     protected TypedProperties rereadApplicationParameters() {
-        TypedProperties p = this.factory.reload();
-        p.putAll(systemProperties);
-        p.putAll(rereadDatabaseParameters(p));
-        TypedPropertiesFactory.mergeAndOverrideWithJvmAndEnvironmentVariables(p, true);
+        TypedProperties currentProperties = startupParameterService != null ? startupParameterService.asTypedProperties(engineName)
+                : this.factory.reload();
+        currentProperties.putAll(rereadDatabaseParameters(currentProperties));
         rereadOfflineNodeParameters();
-        return p;
+        for (IParameterAuditor auditor : auditors) {
+            AuditedProperties result = auditor.audit(currentProperties);
+            if (result.isModified()) {
+                currentProperties = result.parameters();
+                String violationMessage = "Engine " + engineName + " is configured with conflicting parameters. ";
+                violationMessage += result.violationMessage();
+                log.error(violationMessage);
+            }
+        }
+        return currentProperties;
     }
 
     protected synchronized void rereadOfflineNodeParameters() {

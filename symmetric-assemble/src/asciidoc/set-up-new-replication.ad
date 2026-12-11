@@ -21,6 +21,24 @@ The first step in setting up new replication is to connect to one of the endpoin
 
 As the endpoint type and display name change, the changes will be reflected in the Configure Diagram on the left. When proceeding to the next screen, SymmetricDS will verify that it can connect to the endpoint using the provided information.
 
+*FILE SYNC ONLY ENDPOINTS*
+
+NOTE: In addition to database endpoint types, the endpoint type list includes six file sync types: Filesystem,
+File Sync S3, SFTP, Azure Blob, Google Drive, and MinIO. These allow the Diagram to synchronize files and folders
+instead of database tables. Once the first endpoint is set to a file sync type, every additional endpoint in the
+same pipeline must also be a file sync type (and vice versa for database types) -- a single pipeline cannot mix
+file sync and database endpoints.
+
+Each file sync type has its own connection fields in place of the host/port/database fields used by database
+endpoints:
+
+* *Filesystem* -- a local base directory path.
+* *File Sync S3* -- bucket, region, access key, and secret key.
+* *SFTP* -- host, port, username, and password.
+* *Azure Blob* -- storage account name and SAS token.
+* *Google Drive* -- a service account key and target folder path.
+* *MinIO* -- endpoint URL, access key, and secret key.
+
 === Connect to Additional Endpoints
 
 image::images/canvas/DefineEndpointScreen_second.png[]
@@ -56,6 +74,35 @@ When using the pipelines view, another way to configure synchronization is to en
 When mirroring is configured, DML changes made to any table within the selected catalogs and/or schemas will be replicated across the pipeline. In addition, all DDL changes will be replicated across the pipeline.
 
 Subset rules and transforms cannot be configured via the Configure Diagram for mirrored tables. Advanced configuration such as this can be set up via the Configure Details screens.
+
+=== File Capture Setup 
+
+image::images/canvas/ConfigureFileTriggersScreen.png[]
+
+When both endpoints on a link are file sync endpoints, the Diagram replaces the Select Tables screen with the
+Configure File Triggers screen. This screen lists file synchronization in both directions between the two
+endpoints: an outgoing grid for files sent from the first endpoint to the second, and an incoming grid for files
+sent back, if the endpoints are different. Each row shows the source directory, target directory, and include
+pattern for a file trigger. Use the Add, Edit, and Remove buttons to manage entries.
+
+image::images/canvas/FileTriggerDialog.png[]
+
+Clicking Add or Edit opens a dialog to configure a single file trigger and its routing in one step:
+
+* *Trigger ID* -- a unique identifier, generated automatically from the source directory but editable.
+* *Source Base Directory* -- the directory on the source endpoint to monitor for changes.
+* *Recurse Subdirectories* -- whether to watch child directories as well.
+* *Include Files* / *Exclude Files* -- wildcard-enabled, comma-separated filters for which files are synchronized.
+* *Sync On Create*, *Sync On Modified*, *Sync On Delete* -- which file events trigger synchronization.
+* *Target Base Directory* -- the directory on the target endpoint that files are synchronized to.
+* *Conflict Strategy* -- Source Wins, Target Wins, or Manual, used when a file has changed on both sides. See
+<<File Routing>> for details on each strategy.
+* *Auto Reload* -- whether the target should be seeded with existing files from the source directory during
+initial load. Equivalent to <<File Routing,Initial Load Enabled>> in the Configure Details screens.
+
+Subset rules and transforms cannot be configured via the Configure Diagram for file sync pipelines, the same
+restriction that applies to mirrored tables. Behind the scenes, each entry here creates the equivalent <<File
+Triggers>> and <<File Routing>> configuration that the Configure Details screens use.
 
 === Subset Rule Configuration
 
@@ -193,11 +240,13 @@ image::images/wizard-deploy/PermissionsDialog.png[]
 
 Both the application database and the runtime database will go through a permissions check. When each endpoint completes its permissions check, the results will show up as either passed or failed. Click the icon to the right of each result to view more details about how each permissions check went. For more information about the specific permissions that each endpoint type requires, find the endpoint type under the <<Database Notes>> appendix.
 
+Alongside the permissions check, the Deploy Wizard also runs a connection pool availability check for each endpoint, confirming that its database can actually handle as many connections as the endpoint will use once deployed. If an endpoint has a separate runtime database, each database is checked separately. The number of connections tested can be adjusted directly from the Permissions dialog. See <<Sizing the Database Connection Pool>> for guidance on choosing an appropriate pool size.
+
 --
 
 The Deploy Wizard will run a performance test on any local trigger-based endpoints that pass their permissions check. After 5 seconds, the test will be complete and the performance column will contain either a green or a red icon. A green icon indicates that the endpoint has a good enough connection to be deployed locally, while a red icon indicates that it's recommended to deploy the endpoint remotely. Click the icon to view the test results, including an overall score out of 10.
 
-If the capture type is not set to trigger-based, then it's possible to have SymmetricDS install its tables in a separate runtime database. The default runtime database is H2, a lightweight embedded single-user database. There are a variety of other database types that can be used for the runtime database.
+If the capture type is not set to trigger-based, then it's possible to have SymmetricDS install its tables in a separate runtime database. There are a variety of database types that can be used for the runtime database. The default runtime database for time-based or write-only endpoints is H2. H2 is a simple, fast, embedded database well suited to non-production or low-volume deployments. For a high-volume production deployment (especially when using log-based capture), it's recommended to use a more robust database instead.
 
 The location setting can be set to either local or remote. When using the Pipelines view, this is an advanced setting. Select local to deploy the endpoint within the current installation of SymmetricDS, or select remote if the endpoint will be deployed elsewhere. The Deploy Wizard will create all of the necessary configuration for a remote endpoint, but the endpoint itself must be deployed at a later time using the Connect Database Wizard within a separate installation of SymmetricDS. At least one endpoint must be local in order to proceed with deployment.
 
@@ -224,6 +273,26 @@ image::images/wizard-deploy/TimeBasedScreen.png[]
 If any of the endpoints are using a time-based capture type, then it will be necessary to choose which columns should be checked during capture. The Deploy Wizard will check each configured table for timestamp columns or a numeric column that represents the single primary key column on the table. The field at the top of the screen can be used to enter specific column names that the Deploy Wizard should search for.
 
 If the Deploy Wizard finds a suitable column for a table, its name will be displayed in green next to the table name. If there is more than one suitable column for a table and none of their names match the names at the top of the screen, the Deploy Wizard will allow the column name to be chosen via a dropdown field next to the table name. If no suitable columns are found for a table, then time-based change capture will not be possible for that table.
+
+==== Data Refresh Configuration
+
+image::images/wizard-deploy/DataRefreshScreen.png[]
+
+Tables or views that cannot be captured using Change Data Capture (CDC) must instead be kept in sync using a Data Refresh job. The Deploy Wizard will display the Data Refresh Configuration screen whenever any of the following conditions apply:
+
+* A view has been configured.
+* A table with no compatible timestamp or numeric columns has been configured on a time-based source endpoint.
+* A table with no primary key has been configured on a log-based SQL Server source endpoint.
+
+Each table or view listed must be assigned both a reload strategy and a schedule before the wizard can proceed.
+
+The *Reload Strategy* dropdown offers three options:
+
+Full Truncate & Reload:: Truncates the target table and reloads all rows from the source.
+Full Delete & Reload:: Deletes all rows from the target table and reloads all rows from the source.
+Compare & Repair:: Compares rows between source and target and synchronizes only the differences. This option requires a Compare & Repair license.
+
+The *Schedule* dropdown lists available Data Refresh jobs to assign. Predefined schedules such as hourly, daily, and weekly options are included. To define a custom schedule, select *+ Create New Schedule...*, enter a name for the schedule (up to 35 characters), and configure the desired frequency using the cron or periodic schedule editor. Custom schedules are saved as new Data Refresh jobs and become available for selection by other tables and views on the same screen.
 
 ==== Configuration Change Overview
 

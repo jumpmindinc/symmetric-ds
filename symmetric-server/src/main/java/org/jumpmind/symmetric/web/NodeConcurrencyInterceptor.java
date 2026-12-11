@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -23,12 +23,16 @@ package org.jumpmind.symmetric.web;
 import java.io.IOException;
 
 import org.apache.commons.lang3.StringUtils;
+import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.model.NodeChannels;
 import org.jumpmind.symmetric.model.NodeSecurity;
 import org.jumpmind.symmetric.service.IConfigurationService;
 import org.jumpmind.symmetric.service.INodeService;
+import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.statistic.IStatisticManager;
+import org.jumpmind.symmetric.transport.ConcurrentConnectionManager.Reservation;
 import org.jumpmind.symmetric.transport.IConcurrentConnectionManager;
+import org.jumpmind.symmetric.transport.IConcurrentConnectionManager.ReservationResult;
 import org.jumpmind.symmetric.transport.IConcurrentConnectionManager.ReservationStatus;
 import org.jumpmind.symmetric.transport.IConcurrentConnectionManager.ReservationType;
 import org.slf4j.Logger;
@@ -43,18 +47,32 @@ import jakarta.servlet.http.HttpServletResponse;
  * An intercepter that controls access to this node for pushes and pulls. It is configured within symmetric-web.xml
  */
 public class NodeConcurrencyInterceptor implements IInterceptor {
+    private static final String FILE_SYNC_PATH_SEGMENT = "filesync";
     private static Logger log = LoggerFactory.getLogger(NodeConcurrencyInterceptor.class);
     private IConcurrentConnectionManager concurrentConnectionManager;
     private IConfigurationService configurationService;
     private INodeService nodeService;
     private IStatisticManager statisticManager;
+    private IParameterService parameterService;
+    private IReservationConnectionCloseTracker reservationConnectionCloseTracker;
 
+    /**
+     * Creates an interceptor that never releases reservations on connection close, because it has no parameter service to read the setting from.
+     */
     public NodeConcurrencyInterceptor(IConcurrentConnectionManager concurrentConnectionManager,
             IConfigurationService configurationService, INodeService nodeService, IStatisticManager statisticManager) {
+        this(concurrentConnectionManager, configurationService, nodeService, statisticManager, null, null);
+    }
+
+    public NodeConcurrencyInterceptor(IConcurrentConnectionManager concurrentConnectionManager,
+            IConfigurationService configurationService, INodeService nodeService, IStatisticManager statisticManager,
+            IParameterService parameterService, IReservationConnectionCloseTracker reservationConnectionCloseTracker) {
         this.concurrentConnectionManager = concurrentConnectionManager;
         this.configurationService = configurationService;
         this.nodeService = nodeService;
         this.statisticManager = statisticManager;
+        this.parameterService = parameterService;
+        this.reservationConnectionCloseTracker = reservationConnectionCloseTracker;
     }
 
     @Override
@@ -66,14 +84,16 @@ public class NodeConcurrencyInterceptor implements IInterceptor {
         String method = req.getMethod();
         String threadChannel = req.getHeader(WebConstants.CHANNEL_QUEUE);
         String normalizedRequestUri = ServletUtils.normalizeRequestUri(req);
-        boolean isPush = normalizedRequestUri.contains("push");
-        boolean isFileSync = normalizedRequestUri.contains("filesync");
+        boolean isPush = hasPathSegment(normalizedRequestUri, WebConstants.URL_PUSH);
+        boolean isFileSync = hasPathSegment(normalizedRequestUri, FILE_SYNC_PATH_SEGMENT);
         if (method.equals(WebConstants.METHOD_HEAD) && isPush) {
             resp.setContentLength(0);
-            ReservationStatus status = concurrentConnectionManager.reserveConnection(nodeId, threadChannel, poolId, ReservationType.SOFT, false);
+            ReservationResult result = concurrentConnectionManager.reserveConnectionWithResult(nodeId, threadChannel, poolId, ReservationType.SOFT, false);
+            ReservationStatus status = result.status();
             if (status == ReservationStatus.ACCEPTED) {
                 try {
                     buildSuspendIgnoreResponseHeaders(nodeId, identityNodeId, resp);
+                    trackReservationForConnectionClose(req, nodeId, threadChannel, poolId, result.reservation());
                 } catch (Exception ex) {
                     log.error("Error building response headers", ex);
                     log.debug("Releasing reservation for node={}, pool={}, channel={}", nodeId, poolId, threadChannel);
@@ -139,10 +159,31 @@ public class NodeConcurrencyInterceptor implements IInterceptor {
         }
     }
 
+    protected void trackReservationForConnectionClose(HttpServletRequest req, String nodeId, String channelId, String poolId,
+            Reservation reservation) {
+        if (parameterService == null || !parameterService.is(ParameterConstants.CONCURRENT_RESERVATION_RELEASE_ON_CLOSE, false)) {
+            return;
+        }
+        if (ServletUtils.hasForwardingHeader(req)) {
+            log.debug("Not releasing reservation on connection close for node={} because the request was forwarded by a proxy", nodeId);
+            return;
+        }
+        try {
+            if (!reservationConnectionCloseTracker.isMarkedForRelease(req, concurrentConnectionManager, nodeId, channelId, poolId, reservation)) {
+                log.debug("Not releasing reservation on connection close for node={} because the connection cannot be tracked", nodeId);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Failed to track reservation for release on connection close for node=" + nodeId + ", pool=" + poolId + ", channel=" + channelId, ex);
+        }
+    }
+
     protected void sendError(HttpServletResponse resp, ReservationStatus status, String nodeId) throws IOException {
         if (status == ReservationStatus.DUPLICATE) {
             log.debug("Node {} is already connected", nodeId);
             ServletUtils.sendError(resp, WebConstants.SC_ALREADY_CONNECTED);
+        } else if (status == ReservationStatus.NOT_READY) {
+            log.debug("Node {} rejected because this node is not ready", nodeId);
+            ServletUtils.sendError(resp, WebConstants.SC_SERVICE_NOT_READY);
         } else if (status == ReservationStatus.NOT_FOUND) {
             log.debug("Node {} has no reservation here", nodeId);
             ServletUtils.sendError(resp, WebConstants.SC_NO_RESERVATION);
@@ -178,5 +219,17 @@ public class NodeConcurrencyInterceptor implements IInterceptor {
         NodeChannels suspendIgnoreChannels = configurationService.getSuspendIgnoreChannelLists(sourceNodeId);
         httpResponse.setHeader(WebConstants.SUSPENDED_CHANNELS, suspendIgnoreChannels.getSuspendChannelsAsString(targetNodeId));
         httpResponse.setHeader(WebConstants.IGNORED_CHANNELS, suspendIgnoreChannels.getIgnoreChannelsAsString(targetNodeId));
+    }
+
+    static boolean hasPathSegment(String requestUri, String segment) {
+        if (requestUri == null || segment == null) {
+            return false;
+        }
+        for (String pathSegment : requestUri.split("/")) {
+            if (pathSegment.equals(segment)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

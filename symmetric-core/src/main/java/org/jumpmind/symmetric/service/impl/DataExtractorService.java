@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -71,9 +71,11 @@ import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.DdlBuilderFactory;
+import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.IDdlBuilder;
 import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTransaction;
+import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.db.sql.Row;
 import org.jumpmind.db.sql.mapper.LongMapper;
 import org.jumpmind.exception.IoException;
@@ -87,6 +89,7 @@ import org.jumpmind.symmetric.common.ErrorConstants;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.ext.IReloadQueueThreadAssigner;
+import org.jumpmind.symmetric.ext.SyncEventNotifier;
 import org.jumpmind.symmetric.extract.ExtractDataReaderFactory;
 import org.jumpmind.symmetric.extract.IExtractDataReaderFactory;
 import org.jumpmind.symmetric.extract.MultiBatchStagingWriter;
@@ -205,6 +208,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
     private IClusterService clusterService;
     private Map<String, BatchLock> locks = new ConcurrentHashMap<String, BatchLock>();
     private CustomizableThreadFactory threadPoolFactory;
+    private final Set<Long> deferredConstraintsSentForLoads;
     private long backOffCount;
 
     public DataExtractorService(ISymmetricEngine engine) {
@@ -223,6 +227,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         this.clusterService = engine.getClusterService();
         this.sequenceService = engine.getSequenceService();
         this.initialLoadService = engine.getInitialLoadService();
+        this.deferredConstraintsSentForLoads = ConcurrentHashMap.newKeySet();
         setSqlMap(new DataExtractorServiceSqlMap(symmetricDialect.getPlatform(),
                 createSqlReplacementTokens()));
     }
@@ -290,6 +295,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
             ExtractDataReader dataReader = new ExtractDataReader(symmetricDialect.getPlatform(), source, symmetricDialect.getTargetPlatform());
             ProtocolDataWriter dataWriter = new ProtocolDataWriter(nodeService.findIdentityNodeId(), writer, targetNode.requires13Compatiblity(), false, false);
             List<TransformTableNodeGroupLink> transformsList = transformService.getConfigExtractTransforms(nodeGroupLink);
+            removeSmtpPasswordDecryptTransformIfExportingToSelf(transformsList, sourceNode, targetNode);
             TransformTable[] transforms = transformsList.toArray(new TransformTable[transformsList.size()]);
             TransformWriter transformWriter = new TransformWriter(symmetricDialect.getTargetPlatform(), TransformPoint.EXTRACT, dataWriter, transformService
                     .getColumnTransforms(), transforms);
@@ -305,6 +311,14 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         }
     }
 
+    protected void removeSmtpPasswordDecryptTransformIfExportingToSelf(List<TransformTableNodeGroupLink> transforms, Node sourceNode, Node targetNode) {
+        if (targetNode.getNodeId().equals(sourceNode.getNodeId())) {
+            log.debug("Removing the smtp decryption transform so smtp.password stays encrypted in the config export for node {}", sourceNode.getNodeId());
+            transforms.removeIf(rule -> rule.getTransformColumns().stream()
+                    .anyMatch(column -> Strings.CS.contains(column.getTransformExpression(), "onSmtpPasswordRender")));
+        }
+    }
+
     private void addPurgeCriteriaToConfigurationTables(Node targetNode, String sourceTableName, StringBuilder sql) {
         if ((TableConstants
                 .getTableName(parameterService.getTablePrefix(), TableConstants.SYM_NODE)
@@ -317,10 +331,11 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
 
     private String buildInitialLoadSqlForConfigurationTable(TriggerHistory triggerHistory, String tableName) {
         String initialLoadSql = Constants.ALWAYS_TRUE_CONDITION;
+        IDatabasePlatform platform = symmetricDialect.getPlatform();
         if (!tableName.endsWith(TableConstants.SYM_CONSOLE_ROLE)) {
             initialLoadSql += " order by ";
             String quote = platform.getDdlBuilder().getDatabaseInfo().getDelimiterToken();
-            Relation table = symmetricDialect.getPlatform().getRelationFromCache(triggerHistory.getSourceCatalogName(),
+            Relation table = platform.getRelationFromCache(triggerHistory.getSourceCatalogName(),
                     triggerHistory.getSourceSchemaName(), triggerHistory.getSourceTableName(), false);
             Column[] pkColumns = table.getPrimaryKeyColumns();
             for (int j = 0; j < pkColumns.length; j++) {
@@ -331,6 +346,13 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
             }
         }
         return initialLoadSql;
+    }
+
+    /*
+     * The data batch count is -1 until the load has created its data batches, which is when change capture batches must already wait for the load.
+     */
+    static boolean isLoadDataPending(TableReloadStatus loadStatus) {
+        return loadStatus.getDataBatchCount() < 0 || loadStatus.getDataBatchLoaded() < loadStatus.getDataBatchCount();
     }
 
     private List<OutgoingBatch> filterBatchesForExtraction(OutgoingBatches batches,
@@ -346,61 +368,35 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
             duration = System.currentTimeMillis() - ts;
             logQueryDuration("Filter for channel took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
         }
-        // We now have either our local suspend/ignore list, or the combined
-        // remote send/ignore list and our local list (along with a
-        // reservation, if we go this far...)
-        // Now, we need to skip the suspended channels and ignore the
-        // ignored ones by ultimately setting the status to ignored and
-        // updating them.
-        ts = System.currentTimeMillis();
-        List<OutgoingBatch> ignoredBatches = batches.filterIgnoredBatches(suspendIgnoreChannelsList);
-        duration = System.currentTimeMillis() - ts;
-        logQueryDuration("Filter ignored batches took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
-        // Finally, update the ignored outgoing batches such that they
-        // will be skipped in the future.
-        ts = System.currentTimeMillis();
-        for (OutgoingBatch batch : ignoredBatches) {
-            batch.setStatus(OutgoingBatch.Status.OK);
-            batch.incrementIgnoreCount();
-            if (log.isDebugEnabled()) {
-                log.debug("Batch {} is being ignored", batch.getBatchId());
-            }
-        }
-        outgoingBatchService.updateOutgoingBatches(ignoredBatches);
-        duration = System.currentTimeMillis() - ts;
-        logQueryDuration("Update ignored outgoing batches took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
-        ts = System.currentTimeMillis();
-        batches.filterSuspendedBatches(suspendIgnoreChannelsList);
-        duration = System.currentTimeMillis() - ts;
-        logQueryDuration("Filter suspended batches took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
+        filterSuspendedAndIgnoredBatches(batches, suspendIgnoreChannelsList);
         // Remove non-load batches so that an initial load finishes before
         // any other batches are loaded.
         if (parameterService.is(ParameterConstants.INITIAL_LOAD_BLOCK_CHANNELS, true) && !Constants.QUEUE_RELOAD.equals(QueueThread.getQueueName(queue))) {
             if (batches.containsLoadBatches()) {
                 if (!(parameterService.is(ParameterConstants.INITIAL_LOAD_UNBLOCK_CHANNELS_ON_ERROR, true) && batches.containsBatchesInError())) {
                     batches.removeNonLoadBatches();
-                    log.info("Pausing non-load batches from queue {} for target node {} because a load is active", queue, targetNode);
+                    log.info("Deferring non-load batches from queue {} for target node {} because a load is active", queue, targetNode);
                 }
             } else {
                 NodeSecurity nodeSecurity = nodeService.findNodeSecurity(targetNode.getNodeId(), true);
                 if (nodeSecurity != null) {
                     ts = System.currentTimeMillis();
                     long loadId = 0;
-                    List<TableReloadStatus> l = dataService.getActiveOutgoingTableReloadStatusByTargetNodeId(targetNode.getNodeId());
-                    if (!l.isEmpty()) {
-                        loadId = l.get(0).getLoadId();
+                    List<TableReloadStatus> targetNodeLoadStatuses = dataService.getActiveOutgoingTableReloadStatusByTargetNodeId(targetNode.getNodeId());
+                    if (!targetNodeLoadStatuses.isEmpty()) {
+                        loadId = targetNodeLoadStatuses.get(0).getLoadId();
                     }
                     duration = System.currentTimeMillis() - ts;
                     logQueryDuration("Get active reload status took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
                     if (loadId != 0) {
                         ts = System.currentTimeMillis();
-                        TableReloadStatus status = dataService.getTableReloadStatusByLoadIdAndSourceNodeId(loadId, engine.getNodeId());
+                        TableReloadStatus loadStatus = dataService.getTableReloadStatusByLoadIdAndSourceNodeId(loadId, engine.getNodeId());
                         duration = System.currentTimeMillis() - ts;
                         logQueryDuration("Get table reload status by load and source node took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
-                        if (status != null && status.getDataBatchLoaded() < status.getDataBatchCount()) {
+                        if (loadStatus != null && isLoadDataPending(loadStatus)) {
                             batches.removeNonLoadBatches();
-                            log.info("Pausing non-load batches from queue {} for target node {} because load ID {} is active", queue, targetNode,
-                                    status.getLoadId());
+                            log.info("Deferring non-load batches from queue {} for target node {} because load ID {} is active", queue, targetNode,
+                                    loadStatus.getLoadId());
                         }
                     }
                 }
@@ -409,11 +405,57 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         return batches.getBatches();
     }
 
+    /**
+     * Removes the batches on channels the target has suspended or ignored, completing the ignored ones so that they are not offered again. Safe to call more
+     * than once for the same batches: each call only sees what earlier calls left behind, so a local list can be applied before the combined remote and local
+     * list is available.
+     *
+     * @return the batches that were removed, empty when there was nothing to filter
+     */
+    List<OutgoingBatch> filterSuspendedAndIgnoredBatches(OutgoingBatches batches, NodeChannels suspendIgnoreChannelsList) {
+        if (batches == null || !batches.containsBatches() || suspendIgnoreChannelsList == null) {
+            return Collections.emptyList();
+        }
+        long ts = System.currentTimeMillis();
+        List<OutgoingBatch> ignoredBatches = batches.filterIgnoredBatches(suspendIgnoreChannelsList);
+        long duration = System.currentTimeMillis() - ts;
+        logQueryDuration("Filter ignored batches took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
+        ts = System.currentTimeMillis();
+        for (OutgoingBatch batch : ignoredBatches) {
+            batch.setStatus(OutgoingBatch.Status.OK);
+            batch.incrementIgnoreCount();
+            if (log.isDebugEnabled()) {
+                log.debug("Batch {} is being ignored", batch.getBatchId());
+            }
+        }
+        if (!ignoredBatches.isEmpty()) {
+            outgoingBatchService.updateOutgoingBatches(ignoredBatches);
+            duration = System.currentTimeMillis() - ts;
+            logQueryDuration("Updated {} ignored outgoing batches in {} ms", ignoredBatches.size(), duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
+        }
+        if (!suspendIgnoreChannelsList.getSuspendChannels().isEmpty()) {
+            ts = System.currentTimeMillis();
+            List<OutgoingBatch> suspendedBatches = batches.filterSuspendedBatches(suspendIgnoreChannelsList);
+            duration = System.currentTimeMillis() - ts;
+            logQueryDuration("Filtering of {} suspended batches took {} ms", suspendedBatches.size(), duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
+            ignoredBatches.addAll(suspendedBatches);
+        }
+        return ignoredBatches;
+    }
+
     private void logQueryDuration(String message, long duration, long maxDuration) {
         if (duration > maxDuration) {
             log.info(message, duration);
         } else {
             log.debug(message, duration);
+        }
+    }
+
+    private void logQueryDuration(String message, Object arg, long duration, long maxDuration) {
+        if (duration > maxDuration) {
+            log.info(message, arg, duration);
+        } else {
+            log.debug(message, arg, duration);
         }
     }
 
@@ -461,36 +503,58 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         return extract(extractInfo, targetNode, null, transport);
     }
 
-    @Override
-    public List<OutgoingBatch> extract(ProcessInfo extractInfo, Node targetNode, String queue,
-            IOutgoingTransport transport) {
-        /*
-         * make sure that data is routed before extracting if the route job is not configured to start automatically
-         */
-        String startRouteJob = parameterService.getString(ParameterConstants.START_ROUTE_JOB_38);
-        boolean startRoutingJob = false;
-        if (StringUtils.isBlank(startRouteJob)) {
-            startRoutingJob = parameterService.is(ParameterConstants.START_ROUTE_JOB);
-        } else {
-            startRoutingJob = parameterService.is(ParameterConstants.START_ROUTE_JOB_38);
-        }
-        if (!startRoutingJob && parameterService.is(ParameterConstants.ROUTE_ON_EXTRACT)) {
+    /**
+     * Data is only routed here when the routing job is not configured to start automatically, otherwise the job has already done it.
+     */
+    protected void routeDataIfRequiredBeforeExtract() {
+        if (!isRoutingJobStarted() && parameterService.is(ParameterConstants.ROUTE_ON_EXTRACT)) {
             initialLoadService.queueLoads(true);
             routerService.routeData(true);
         }
-        OutgoingBatches batches = loadPendingBatches(extractInfo, targetNode, queue, transport);
-        if (batches != null && batches.containsBatches()) {
-            NodeChannels nodeChannels = transport.getSuspendIgnoreChannelLists(configurationService, queue, targetNode);
-            List<OutgoingBatch> activeBatches = filterBatchesForExtraction(batches, nodeChannels, queue, targetNode);
-            if (activeBatches.size() > 0) {
-                BufferedWriter writer = transport.openWriter();
-                IDataWriter dataWriter = new ProtocolDataWriter(nodeService.findIdentityNodeId(),
-                        writer, targetNode.requires13Compatiblity(), targetNode.allowCaptureTimeInProtocol(),
-                        parameterService.is(ParameterConstants.EXTRACT_ROW_CAPTURE_TIME, true));
-                return extract(extractInfo, targetNode, activeBatches, dataWriter, writer, ExtractMode.FOR_SYM_CLIENT);
-            }
+    }
+
+    protected boolean isRoutingJobStarted() {
+        String startRouteJob = parameterService.getString(ParameterConstants.START_ROUTE_JOB_38);
+        if (StringUtils.isBlank(startRouteJob)) {
+            return parameterService.is(ParameterConstants.START_ROUTE_JOB);
         }
-        return Collections.emptyList();
+        return parameterService.is(ParameterConstants.START_ROUTE_JOB_38);
+    }
+
+    @Override
+    public List<OutgoingBatch> extract(ProcessInfo extractInfo, Node targetNode, String queue,
+            IOutgoingTransport transport) {
+        routeDataIfRequiredBeforeExtract();
+        OutgoingBatches batches = loadPendingBatches(extractInfo, targetNode, queue, transport);
+        if (batches == null || !batches.containsBatches()) {
+            log.debug("No batches to extract for targetNode={}", targetNode.getNodeId());
+            return Collections.emptyList();
+        }
+        List<OutgoingBatch> activeBatches;
+        if (transport.isReservationRequired()) {
+            activeBatches = filterBatchesBeforeAndAfterReservation(batches, queue, targetNode, transport);
+        } else {
+            activeBatches = filterBatchesForExtraction(batches, transport.getSuspendIgnoreChannelLists(configurationService, queue, targetNode), queue,
+                    targetNode);
+        }
+        if (activeBatches.isEmpty()) {
+            log.debug("The suspend and ignore lists left no batches to extract for targetNode={}", targetNode.getNodeId());
+            return Collections.emptyList();
+        }
+        BufferedWriter writer = transport.openWriter();
+        IDataWriter dataWriter = new ProtocolDataWriter(nodeService.findIdentityNodeId(),
+                writer, targetNode.requires13Compatiblity(), targetNode.allowCaptureTimeInProtocol(),
+                parameterService.is(ParameterConstants.EXTRACT_ROW_CAPTURE_TIME, true));
+        return extract(extractInfo, targetNode, activeBatches, dataWriter, writer, ExtractMode.FOR_SYM_CLIENT);
+    }
+
+    private List<OutgoingBatch> filterBatchesBeforeAndAfterReservation(OutgoingBatches batches, String queue, Node targetNode,
+            IOutgoingTransport transport) {
+        if (filterBatchesForExtraction(batches, configurationService.getSuspendIgnoreChannelLists(), queue, targetNode).isEmpty()) {
+            return Collections.emptyList();
+        }
+        filterSuspendedAndIgnoredBatches(batches, transport.getSuspendIgnoreChannelLists(configurationService, queue, targetNode));
+        return batches.getBatches();
     }
 
     protected OutgoingBatches loadPendingBatches(ProcessInfo extractInfo, Node targetNode, String queue, IOutgoingTransport transport) {
@@ -586,6 +650,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
             Set<String> channelsProcessed = new HashSet<String>();
             long batchesSelectedAtMs = System.currentTimeMillis();
             OutgoingBatch currentBatch = null;
+            boolean isSendPhaseError = false;
             ExecutorService executor = null;
             Node sourceNode = nodeService.findIdentity();
             try {
@@ -705,6 +770,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                             writeKeepAliveAck(writer, sourceNode, streamToFileEnabled);
                         } catch (Exception e) {
                             if (transferInfo != null && transferInfo.getStatus() != ProcessStatus.OK) {
+                                isSendPhaseError = transferInfo.getStatus() == ProcessStatus.TRANSFERRING;
                                 transferInfo.setStatus(ProcessStatus.ERROR);
                             }
                             if (ExceptionUtils.is(e, BadPaddingException.class, IllegalBlockSizeException.class)) {
@@ -768,7 +834,11 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                         if (currentBatch.getStatus() != Status.IG && currentBatch.getStatus() != Status.OK) {
                             currentBatch.setStatus(Status.ER);
                             currentBatch.setErrorFlag(isNewErrorStaging ? false : true);
-                            statisticManager.incrementDataExtractedErrors(currentBatch.getChannelId(), 1);
+                            if (isSendPhaseError) {
+                                statisticManager.incrementDataSentErrors(currentBatch.getChannelId(), 1);
+                            } else {
+                                statisticManager.incrementDataExtractedErrors(currentBatch.getChannelId(), 1);
+                            }
                             extractInfo.setStatus(ProcessInfo.ProcessStatus.ERROR);
                         }
                         outgoingBatchService.updateOutgoingBatch(currentBatch);
@@ -973,6 +1043,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                                 currentBatch.setErrorFlag(true);
                                 currentBatch.setSqlMessage(ExceptionUtils.unwrapMessages(e));
                                 outgoingBatchService.updateOutgoingBatch(currentBatch);
+                                SyncEventNotifier.outgoingBatchEnded(engine, null, currentBatch);
                                 if (currentBatch.isLoadFlag()) {
                                     dataService.updateTableReloadStatusFailed(currentBatch.getLoadId(), sourceNode.getNodeId(), currentBatch.getBatchId());
                                 }
@@ -1532,6 +1603,29 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
     }
 
     @Override
+    public List<ExtractRequest> getTablesForExtractByLoadId(ISqlTransaction transaction, long loadId) {
+        return transaction.query(getSql("selectTablesForExtractByLoadId"), new ExtractRequestMapper(), new Object[] { loadId, engine.getNodeId() }, null);
+    }
+
+    @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndNodeId(ISqlTransaction transaction, long loadId, String nodeId) {
+        return transaction.query(getSql("selectTablesForExtractByLoadIdAndNodeId"), new ExtractRequestMapper(), new Object[] { loadId, nodeId }, null);
+    }
+
+    @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(long loadId, String sourceNodeId, String nodeId) {
+        return sqlTemplate.query(getSql("selectTablesForExtractByLoadIdAndSourceNodeIdAndNodeId"), new ExtractRequestMapper(), loadId, sourceNodeId,
+                nodeId);
+    }
+
+    @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(ISqlTransaction transaction, long loadId, String sourceNodeId,
+            String nodeId) {
+        return transaction.query(getSql("selectTablesForExtractByLoadIdAndSourceNodeIdAndNodeId"), new ExtractRequestMapper(),
+                new Object[] { loadId, sourceNodeId, nodeId }, null);
+    }
+
+    @Override
     public void updateExtractRequestLoadTime(ISqlTransaction transaction, Date loadTime, OutgoingBatch outgoingBatch) {
         if (platform.supportsParametersInSelect()) {
             transaction.prepareAndExecute(getSql("updateExtractRequestLoadTime"), outgoingBatch.getBatchId(), new Date(),
@@ -1555,14 +1649,21 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         TableReloadStatus status = dataService.updateTableReloadStatusDataLoaded(transaction,
                 outgoingBatch.getLoadId(), engine.getNodeId(), outgoingBatch.getBatchId(), 1, outgoingBatch.isBulkLoaderFlag());
         if (status != null && (status.isCancelled() || status.isCompleted())) {
-            if (status.isFullLoad()) {
-                log.info("Initial load ended for node {}, load ID {}", outgoingBatch.getNodeId(), status.getLoadId());
-                nodeService.setInitialLoadEnded(transaction, outgoingBatch.getNodeId());
-            } else {
-                log.info("Partial load ended for node {}, load ID {}", outgoingBatch.getNodeId(), status.getLoadId());
-                nodeService.setPartialLoadEnded(transaction, outgoingBatch.getNodeId());
-            }
+            handleLoadTerminated(transaction, status, outgoingBatch.getNodeId());
         }
+    }
+
+    protected void handleLoadTerminated(ISqlTransaction transaction, TableReloadStatus status, String nodeId) {
+        log.debug("Removing loadID from Set deferredConstraintsSentForLoads in order to prevent accumulation");
+        deferredConstraintsSentForLoads.remove((long) status.getLoadId());
+        if (status.isFullLoad()) {
+            log.info("Initial load ended for node {}, load ID {}", nodeId, status.getLoadId());
+            nodeService.setInitialLoadEnded(transaction, nodeId);
+        } else {
+            log.info("Partial load ended for node {}, load ID {}", nodeId, status.getLoadId());
+            nodeService.setPartialLoadEnded(transaction, nodeId);
+        }
+        SyncEventNotifier.loadTerminated(engine, transaction, status, nodeId);
     }
 
     @Override
@@ -2154,9 +2255,8 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         String symIncomingBatch = TableConstants.getTableName(parameterService.getTablePrefix(), TableConstants.SYM_INCOMING_BATCH);
         String nodeIdentityId = nodeService.findIdentityNodeId();
         for (ExtractRequest extractRequest : allRequests) {
-            String sql = "delete from " + symIncomingBatch + " where node_id = '" + nodeIdentityId +
-                    "' and batch_id between " + extractRequest.getStartBatchId() + " and " + extractRequest.getEndBatchId();
-            dataService.sendSQL(extractRequest.getNodeId(), sql);
+            dataService.sendSQL(extractRequest.getNodeId(),
+                    buildDeleteIncomingBatchRangeSql(symIncomingBatch, nodeIdentityId, extractRequest.getStartBatchId(), extractRequest.getEndBatchId()));
         }
         for (ExtractRequest extractRequest : allRequests) {
             TableReloadStatus reloadStatus = dataService.getTableReloadStatusByLoadIdAndSourceNodeId(extractRequest.getLoadId(), nodeIdentityId);
@@ -2164,14 +2264,18 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                     reloadStatus.getStartDataBatchId() - 1, extractRequest.getTableName().toLowerCase());
             // clear incoming batch table for all batches at the target node that were used to setup this load for a specific table (delete, truncate, etc)
             for (OutgoingBatch batch : setupBatches.getBatches()) {
-                String sql = "delete from " + symIncomingBatch + " where node_id = '" + nodeIdentityId +
-                        "' and batch_id = " + batch.getBatchId();
-                dataService.sendSQL(batch.getNodeId(), sql);
+                dataService.sendSQL(batch.getNodeId(),
+                        buildDeleteIncomingBatchRangeSql(symIncomingBatch, nodeIdentityId, batch.getBatchId(), batch.getBatchId()));
                 // set status of these batches back to new so they are resent
                 batch.setStatus(Status.NE);
                 outgoingBatchService.updateOutgoingBatch(batch);
             }
         }
+    }
+
+    protected static String buildDeleteIncomingBatchRangeSql(String incomingBatchTable, String nodeId, long startBatchId, long endBatchId) {
+        return "delete from " + incomingBatchTable + " where node_id = " + SqlUtils.toStringLiteral(nodeId)
+                + " and batch_id between " + startBatchId + " and " + endBatchId;
     }
 
     @Override
@@ -2187,9 +2291,28 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
     }
 
     protected void checkSendDeferredForeignKeys(long loadId, Node targetNode) {
-        if (!parameterService.is(ParameterConstants.INITIAL_LOAD_DEFER_CREATE_CONSTRAINTS, false) || sqlTemplateDirty
-                .queryForLong(getSql("countIncompleteExtractRequestsByLoadId"), loadId, engine.getNodeId()) > 0) {
+        boolean deferConstraintsEnabled = parameterService.is(ParameterConstants.INITIAL_LOAD_DEFER_CREATE_CONSTRAINTS, false);
+        if (!deferConstraintsEnabled) {
+            if (log.isDebugEnabled()) {
+                log.debug("Nothing to do. Deferred constraints do not apply to load {} because parameter {} is not enabled", loadId,
+                        ParameterConstants.INITIAL_LOAD_DEFER_CREATE_CONSTRAINTS);
+            }
             return;
+        }
+        TableReloadRequest load = dataService.getTableReloadRequest(loadId);
+        boolean isLoadDeferringConstraints = load == null ? true : (load.isCreateTable() && deferConstraintsEnabled);
+        if (isLoadDeferringConstraints) {
+            long incompleteExtractRequestsCount = sqlTemplateDirty.queryForLong(getSql("countIncompleteExtractRequestsByLoadId"),
+                    loadId, engine.getNodeId());
+            if (incompleteExtractRequestsCount > 0) {
+                log.info("Skipped sending deferred constraints for load {} because {} export thread(s) are not done yet",
+                        loadId, incompleteExtractRequestsCount);
+                return;
+            }
+            if (!deferredConstraintsSentForLoads.add(loadId)) {
+                log.debug("Deferred constraints for load {} were already sent by another extract thread", loadId);
+                return;
+            }
         }
         for (ExtractRequest request : getTablesForExtractByLoadId(loadId)) {
             if (request.getParentRequestId() <= 0 && isDeferredCreateRequired(request)) {
@@ -2200,17 +2323,26 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
 
     private void sendDeferredForeignKeysForRequest(ExtractRequest request, long loadId, Node targetNode) {
         Trigger trigger = triggerRouterService.getTriggerById(request.getTriggerId());
-        if (trigger == null || configurationService.getChannel(trigger.getReloadChannelId()).isFileSyncFlag()) {
+        if (trigger == null) {
+            log.warn("Unable to find trigger_id='{}' ! Router='{}', Load={}, Table={}",
+                    request.getTriggerId(), request.getRouterId(), request.getLoadId(), request.getTableName());
+            return;
+        }
+        if (configurationService.getChannel(trigger.getReloadChannelId()).isFileSyncFlag()) {
+            log.debug("Ignoring deferred constraints for load {} because channel {} is file sync. Table={}",
+                    loadId, trigger.getReloadChannelId(), request.getTableName());
             return;
         }
         TriggerHistory history = findMatchingHistory(trigger, request.getTableName());
         if (history == null) {
+            log.warn("Did not find an active trigger history entry for trigger_id='{}' ! Router='{}', Load={}, Table={}",
+                    trigger.getTriggerId(), request.getRouterId(), request.getLoadId(), request.getTableName());
             return;
         }
-        log.info("Deferred create event (foreign keys) for load {} table {} on channel {}",
+        log.info("Sending deferred create event (foreign keys) for load {} table {} on channel {}",
                 loadId, history.getSourceTableName(), trigger.getChannelId());
         insertDeferredCreateData(history, trigger.getChannelId(), loadId, targetNode.getNodeId(), null);
-        insertDeferredCreateDataForChildren(getExtractChildRequestsForNode(request), history,
+        insertDeferredCreateDataForChildren(loadId, getExtractChildRequestsForNode(request), history,
                 trigger.getChannelId(), null);
     }
 
@@ -2240,14 +2372,23 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
             data.setOldData(oldData);
         }
         dataService.insertData(data);
+        if (log.isDebugEnabled()) {
+            log.debug("Inserted deferred create event for load {}. Table={}, Channel={}, NodeId={}",
+                    loadId, history.getSourceTableName(), channelId, nodeId);
+        }
     }
 
-    private void insertDeferredCreateDataForChildren(List<ExtractRequest> childRequests, TriggerHistory history,
+    private void insertDeferredCreateDataForChildren(long loadId, List<ExtractRequest> childRequests, TriggerHistory history,
             String channelId, String oldData) {
-        if (childRequests != null) {
-            for (ExtractRequest childRequest : childRequests) {
-                insertDeferredCreateData(history, channelId, childRequest.getLoadId(), childRequest.getNodeId(), oldData);
-            }
+        if (childRequests == null) {
+            return;
+        }
+        for (ExtractRequest childRequest : childRequests) {
+            insertDeferredCreateData(history, channelId, childRequest.getLoadId(), childRequest.getNodeId(), oldData);
+        }
+        if (log.isDebugEnabled()) {
+            log.debug("Inserted deferred create events for load {}. Table={}, Channel={}, childRequests.size={}",
+                    loadId, history.getSourceTableName(), channelId, childRequests.size());
         }
     }
 

@@ -1,23 +1,36 @@
 package org.jumpmind.symmetric.service.impl;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Method;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 
+import org.jumpmind.db.model.Column;
+import org.jumpmind.db.model.IIndex;
+import org.jumpmind.db.model.IndexColumn;
+import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.ISqlTransaction;
@@ -25,11 +38,15 @@ import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.config.TriggerFailureListener;
+import org.jumpmind.symmetric.db.AbstractTriggerTemplate;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.io.data.DataEventType;
+import org.jumpmind.symmetric.model.Router;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.model.TriggerHistory;
+import org.jumpmind.symmetric.model.TriggerReBuildReason;
 import org.jumpmind.symmetric.model.TriggerRouter;
 import org.jumpmind.symmetric.service.IClusterService;
 import org.jumpmind.symmetric.service.IConfigurationService;
@@ -45,9 +62,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.AdditionalAnswers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 
-public class TriggerRouterServiceTest {
+class TriggerRouterServiceTest {
+    private static final int RUNTIME_TEMPLATE_HASH = 111;
+    private static final int TARGET_TEMPLATE_HASH = 222;
+    private AbstractTriggerTemplate runtimeTemplate;
+    private AbstractTriggerTemplate targetTemplate;
     protected ICacheManager cacheManager;
     protected IClusterService clusterService;
     protected IConfigurationService configurationService;
@@ -530,6 +553,49 @@ public class TriggerRouterServiceTest {
     }
 
     @Test
+    void testFindMatchingTriggerInfo_nullListReturnsNull() throws Exception {
+        TriggerRouterService spy = spy(buildService());
+        TriggerRelationSupportingInfo result = invokeFindMatchingTriggerInfo(spy, null,
+                new Table("cat", "schem", TableConstants.getTableName("sym", TableConstants.SYM_NODE_HOST)));
+        assertNull(result);
+    }
+
+    @Test
+    void testFindMatchingTriggerInfo_emptyListReturnsNull() throws Exception {
+        TriggerRouterService spy = spy(buildService());
+        stubGetFullyQualifiedName(spy);
+        TriggerRelationSupportingInfo result = invokeFindMatchingTriggerInfo(spy, new ArrayList<>(),
+                new Table("cat", "schem", TableConstants.getTableName("sym", TableConstants.SYM_NODE_HOST)));
+        assertNull(result);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "sym_node_host, sym_node_host",
+            "SYM_NODE_HOST, sym_node_host",
+            "sym_node_host, SYM_NODE_HOST"
+    })
+    void testFindMatchingTriggerInfo_matchesTableNameCaseInsensitively(String supportingInfoName, String inputName) throws Exception {
+        TriggerRouterService spy = spy(buildService());
+        stubGetFullyQualifiedName(spy);
+        TriggerRelationSupportingInfo info = mock(TriggerRelationSupportingInfo.class);
+        when(info.getRelation()).thenReturn(new Table("cat", "schem", supportingInfoName));
+        TriggerRelationSupportingInfo result = invokeFindMatchingTriggerInfo(spy, List.of(info), new Table("cat", "schem", inputName));
+        assertEquals(info, result);
+    }
+
+    @Test
+    void testFindMatchingTriggerInfo_noMatchReturnsNull() throws Exception {
+        TriggerRouterService spy = spy(buildService());
+        stubGetFullyQualifiedName(spy);
+        TriggerRelationSupportingInfo info = mock(TriggerRelationSupportingInfo.class);
+        when(info.getRelation()).thenReturn(new Table("cat", "schem", TableConstants.getTableName("sym", TableConstants.SYM_DATA)));
+        TriggerRelationSupportingInfo result = invokeFindMatchingTriggerInfo(spy, List.of(info),
+                new Table("cat", "schem", TableConstants.getTableName("sym", TableConstants.SYM_NODE_HOST)));
+        assertNull(result);
+    }
+
+    @Test
     void testFindTriggerHistories() throws Exception {
         when(engine.getCacheManager()).thenReturn(cacheManager);
         when(engine.getClusterService()).thenReturn(clusterService);
@@ -578,5 +644,398 @@ public class TriggerRouterServiceTest {
         assertArrayEquals(expectedList.toArray(), actualList.toArray());
         actualList = spyTriggerRouterService.findTriggerHistories("", "schem", "table");
         assertArrayEquals(expectedList.toArray(), actualList.toArray());
+    }
+
+    @Test
+    void testResetCachedRelationModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
+        TriggerRouterService service = buildService();
+        IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
+        when(symmetricDialect.getTargetPlatform()).thenReturn(targetPlatform);
+        service.resetCachedRelationModels();
+        verify(platform).resetCachedRelationModel();
+        verify(targetPlatform).resetCachedRelationModel();
+    }
+
+    @Test
+    void testResetCachedRelationModels_resetsSharedPlatformOnce() {
+        TriggerRouterService service = buildService();
+        when(symmetricDialect.getTargetPlatform()).thenReturn(platform);
+        service.resetCachedRelationModels();
+        verify(platform, times(1)).resetCachedRelationModel();
+    }
+
+    @Test
+    void testSaveTriggerInsertsNewTriggerAfterUpdateWithoutCreateTime() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger();
+        when(sqlTemplate.update(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class), ArgumentMatchers.any(int[].class)))
+                .thenReturn(0, 1);
+        service.saveTrigger(trigger);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        ArgumentCaptor<int[]> types = ArgumentCaptor.forClass(int[].class);
+        verify(sqlTemplate, times(2)).update(sql.capture(), values.capture(), types.capture());
+        String insertSql = service.getSql("insertTriggerSql");
+        assertEquals(service.getSql(TriggerRouterServiceSqlMap.SQL_UPDATE_TRIGGER), sql.getAllValues().get(0));
+        UpsertSqlAssertions.assertUpdateMatchesInsertWithoutCreateTime(insertSql, sql.getAllValues().get(0),
+                values.getAllValues().get(0), types.getAllValues().get(0));
+        assertEquals(insertSql, sql.getAllValues().get(1));
+        assertNotNull(trigger.getCreateTime());
+        assertEquals(trigger.getCreateTime(), values.getAllValues().get(1)[UpsertSqlAssertions.getCreateTimeIndex(insertSql)]);
+        assertEquals(Types.TIMESTAMP, types.getAllValues().get(1)[UpsertSqlAssertions.getCreateTimeIndex(insertSql)]);
+    }
+
+    @Test
+    void testSaveTriggerUpdatesExistingTriggerWithoutTouchingCreateTime() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger();
+        when(sqlTemplate.update(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class), ArgumentMatchers.any(int[].class)))
+                .thenReturn(1);
+        service.saveTrigger(trigger);
+        verify(sqlTemplate, times(1)).update(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class),
+                ArgumentMatchers.any(int[].class));
+        assertNull(trigger.getCreateTime());
+    }
+
+    @Test
+    void testSaveTriggerInTransactionUpdatesWithoutCreateTime() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger();
+        when(sqlTransaction.prepareAndExecute(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class),
+                ArgumentMatchers.any(int[].class))).thenReturn(0, 1);
+        service.saveTrigger(sqlTransaction, trigger);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        ArgumentCaptor<int[]> types = ArgumentCaptor.forClass(int[].class);
+        verify(sqlTransaction, times(2)).prepareAndExecute(sql.capture(), values.capture(), types.capture());
+        String insertSql = service.getSql("insertTriggerSql");
+        UpsertSqlAssertions.assertUpdateMatchesInsertWithoutCreateTime(insertSql, sql.getAllValues().get(0),
+                values.getAllValues().get(0), types.getAllValues().get(0));
+        assertEquals(trigger.getCreateTime(), values.getAllValues().get(1)[UpsertSqlAssertions.getCreateTimeIndex(insertSql)]);
+    }
+
+    @Test
+    void testSaveTriggerRouterInsertsNewTriggerRouterAfterUpdateWithoutCreateTime() {
+        TriggerRouterService service = buildService();
+        TriggerRouter triggerRouter = newTriggerRouter();
+        when(sqlTemplate.update(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class), ArgumentMatchers.any(int[].class)))
+                .thenReturn(0, 1);
+        service.saveTriggerRouter(triggerRouter, true);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        ArgumentCaptor<int[]> types = ArgumentCaptor.forClass(int[].class);
+        verify(sqlTemplate, times(2)).update(sql.capture(), values.capture(), types.capture());
+        String insertSql = service.getSql("insertTriggerRouterSql");
+        assertEquals(service.getSql(TriggerRouterServiceSqlMap.SQL_UPDATE_TRIGGER_ROUTER), sql.getAllValues().get(0));
+        UpsertSqlAssertions.assertUpdateMatchesInsertWithoutCreateTime(insertSql, sql.getAllValues().get(0),
+                values.getAllValues().get(0), types.getAllValues().get(0));
+        assertEquals(insertSql, sql.getAllValues().get(1));
+        assertNotNull(triggerRouter.getCreateTime());
+        assertEquals(triggerRouter.getCreateTime(), values.getAllValues().get(1)[UpsertSqlAssertions.getCreateTimeIndex(insertSql)]);
+        assertEquals(Types.TIMESTAMP, types.getAllValues().get(1)[UpsertSqlAssertions.getCreateTimeIndex(insertSql)]);
+    }
+
+    @Test
+    void testSaveTriggerRouterInTransactionUpdatesWithoutCreateTime() {
+        TriggerRouterService service = buildService();
+        TriggerRouter triggerRouter = newTriggerRouter();
+        when(sqlTransaction.prepareAndExecute(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class),
+                ArgumentMatchers.any(int[].class))).thenReturn(1);
+        service.saveTriggerRouter(sqlTransaction, triggerRouter, true);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        ArgumentCaptor<int[]> types = ArgumentCaptor.forClass(int[].class);
+        verify(sqlTransaction, times(1)).prepareAndExecute(sql.capture(), values.capture(), types.capture());
+        UpsertSqlAssertions.assertUpdateMatchesInsertWithoutCreateTime(service.getSql("insertTriggerRouterSql"), sql.getValue(),
+                values.getValue(), types.getValue());
+        assertNull(triggerRouter.getCreateTime());
+    }
+
+    @Test
+    void testUpdateTriggerRoutersBatchesUpdateWithoutCreateTime() {
+        TriggerRouterService service = buildService();
+        when(sqlTemplate.startSqlTransaction()).thenReturn(sqlTransaction);
+        List<TriggerRouter> triggerRouters = new ArrayList<>();
+        triggerRouters.add(newTriggerRouter());
+        service.updateTriggerRouters(triggerRouters);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        ArgumentCaptor<int[]> types = ArgumentCaptor.forClass(int[].class);
+        String updateSql = service.getSql(TriggerRouterServiceSqlMap.SQL_UPDATE_TRIGGER_ROUTER);
+        verify(sqlTransaction).prepare(updateSql);
+        verify(sqlTransaction).addRow(ArgumentMatchers.isNull(), values.capture(), types.capture());
+        UpsertSqlAssertions.assertUpdateMatchesInsertWithoutCreateTime(service.getSql("insertTriggerRouterSql"), updateSql,
+                values.getValue(), types.getValue());
+        verify(sqlTransaction).commit();
+    }
+
+    @Test
+    void testInsertTriggersAndTriggerRoutersBatchesInsertWithCreateTime() {
+        TriggerRouterService service = buildService();
+        when(sqlTemplate.startSqlTransaction()).thenReturn(sqlTransaction);
+        TriggerRouter triggerRouter = newTriggerRouter();
+        List<Trigger> triggers = new ArrayList<>();
+        triggers.add(triggerRouter.getTrigger());
+        List<TriggerRouter> triggerRouters = new ArrayList<>();
+        triggerRouters.add(triggerRouter);
+        service.insertTriggersAndTriggerRouters(triggers, triggerRouters);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        verify(sqlTransaction, times(2)).addRow(ArgumentMatchers.isNull(), values.capture(), ArgumentMatchers.any(int[].class));
+        String insertTriggerSql = service.getSql("insertTriggerSql");
+        String insertTriggerRouterSql = service.getSql("insertTriggerRouterSql");
+        assertEquals(UpsertSqlAssertions.getInsertColumns(insertTriggerSql).size(), values.getAllValues().get(0).length);
+        assertEquals(triggerRouter.getTrigger().getCreateTime(),
+                values.getAllValues().get(0)[UpsertSqlAssertions.getCreateTimeIndex(insertTriggerSql)]);
+        assertEquals(UpsertSqlAssertions.getInsertColumns(insertTriggerRouterSql).size(), values.getAllValues().get(1).length);
+        assertEquals(triggerRouter.getCreateTime(), values.getAllValues().get(1)[UpsertSqlAssertions.getCreateTimeIndex(insertTriggerRouterSql)]);
+    }
+
+    @Test
+    void testCreateTimeIndexesMatchInsertColumns() {
+        TriggerRouterService service = buildService();
+        assertEquals(TriggerRouterService.TRIGGER_CREATE_TIME_INDEX, UpsertSqlAssertions.getCreateTimeIndex(service.getSql("insertTriggerSql")));
+        assertEquals(TriggerRouterService.TRIGGER_ROUTER_CREATE_TIME_INDEX,
+                UpsertSqlAssertions.getCreateTimeIndex(service.getSql("insertTriggerRouterSql")));
+    }
+
+    private Trigger newTrigger() {
+        Trigger trigger = new Trigger("item", "default");
+        trigger.setTriggerId("item_trigger");
+        trigger.setCreateTime(null);
+        return trigger;
+    }
+
+    private TriggerRouter newTriggerRouter() {
+        Router router = new Router();
+        router.setRouterId("corp_2_store");
+        TriggerRouter triggerRouter = new TriggerRouter(newTrigger(), router);
+        triggerRouter.setCreateTime(null);
+        return triggerRouter;
+    }
+
+    private TriggerRouterService buildService() {
+        when(engine.getCacheManager()).thenReturn(cacheManager);
+        when(engine.getClusterService()).thenReturn(clusterService);
+        when(engine.getConfigurationService()).thenReturn(configurationService);
+        when(engine.getStatisticManager()).thenReturn(statisticManager);
+        when(engine.getGroupletService()).thenReturn(groupletService);
+        when(engine.getNodeService()).thenReturn(nodeService);
+        when(engine.getSequenceService()).thenReturn(sequenceService);
+        when(engine.getExtensionService()).thenReturn(extensionService);
+        when(engine.getParameterService()).thenReturn(parameterService);
+        when(engine.getSymmetricDialect()).thenReturn(symmetricDialect);
+        when(parameterService.getTablePrefix()).thenReturn(tablePrefix);
+        when(symmetricDialect.getPlatform()).thenReturn(platform);
+        when(symmetricDialect.getPlatform().getSqlTemplate()).thenReturn(sqlTemplate);
+        when(symmetricDialect.getPlatform().getSqlTemplateDirty()).thenReturn(sqlTemplate);
+        when(platform.scrubSql(ArgumentMatchers.anyString())).thenAnswer(AdditionalAnswers.returnsFirstArg());
+        return new TriggerRouterService(engine);
+    }
+
+    private TriggerRelationSupportingInfo invokeFindMatchingTriggerInfo(TriggerRouterService spy,
+            List<TriggerRelationSupportingInfo> list, Relation relation) throws Exception {
+        Method method = TriggerRouterService.class.getDeclaredMethod("findMatchingTriggerInfo", List.class, Relation.class);
+        method.setAccessible(true);
+        return (TriggerRelationSupportingInfo) method.invoke(spy, list, relation);
+    }
+
+    private void stubGetFullyQualifiedName(TriggerRouterService spy) {
+        doAnswer(invocation -> {
+            Relation r = invocation.getArgument(0);
+            return r.getCatalog() + "." + r.getSchema() + "." + r.getName();
+        }).when(spy).getFullyQualifiedName(ArgumentMatchers.any(Relation.class));
+    }
+
+    private Trigger newTrigger(String triggerId, String tableName) {
+        Trigger trigger = new Trigger();
+        trigger.setTriggerId(triggerId);
+        trigger.setSourceTableName(tableName);
+        return trigger;
+    }
+
+    @Test
+    void testGetFilteredRelationFromExcludeAndIncludeColumns_noPrimaryKey_synthesizesPrimaryKeys() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger("test_table", "test_table");
+        Table sourceTable = new Table("test_table");
+        sourceTable.addColumn(new Column("col1"));
+        sourceTable.addColumn(new Column("col2"));
+        Table allColumnsPkTable = new Table("test_table");
+        Column pk1 = new Column("col1");
+        pk1.setPrimaryKey(true);
+        Column pk2 = new Column("col2");
+        pk2.setPrimaryKey(true);
+        allColumnsPkTable.addColumn(pk1);
+        allColumnsPkTable.addColumn(pk2);
+        when(platform.makeAllColumnsPrimaryKeys(ArgumentMatchers.any(Relation.class))).thenReturn(allColumnsPkTable);
+        Relation result = service.getFilteredRelationFromExcludeAndIncludeColumns(sourceTable, trigger);
+        // A table with no primary key among the synced columns gets a synthetic key, and that result is returned.
+        verify(platform, times(1)).makeAllColumnsPrimaryKeys(ArgumentMatchers.any(Relation.class));
+        assertSame(allColumnsPkTable, result);
+    }
+
+    @Test
+    void testGetFilteredRelationFromExcludeAndIncludeColumns_withPrimaryKey_doesNotSynthesizePrimaryKeys() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger("test_table", "test_table");
+        Table sourceTable = new Table("test_table");
+        Column idColumn = new Column("id");
+        idColumn.setPrimaryKey(true);
+        sourceTable.addColumn(idColumn);
+        sourceTable.addColumn(new Column("name"));
+        Relation result = service.getFilteredRelationFromExcludeAndIncludeColumns(sourceTable, trigger);
+        // A real primary key is present among the synced columns, so no synthetic key is generated and the relation is unchanged.
+        verify(platform, never()).makeAllColumnsPrimaryKeys(ArgumentMatchers.any(Relation.class));
+        assertSame(sourceTable, result);
+    }
+
+    private Table buildTableWithUniqueIndexOnExcludedColumn() {
+        Table sourceTable = new Table("test_table");
+        sourceTable.addColumn(new Column("id"));
+        sourceTable.addColumn(new Column("status"));
+        UniqueIndex uniqueIndex = new UniqueIndex("status_uidx");
+        uniqueIndex.addColumn(new IndexColumn("status"));
+        sourceTable.addIndex(uniqueIndex);
+        return sourceTable;
+    }
+
+    @Test
+    void testGetFilteredRelationFromExcludeAndIncludeColumns_excludedUniqueIndexColumn_filtersColumnsBeforeSynthesizingPk() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger("test_table", "test_table");
+        trigger.setExcludedColumnNames("status");
+        Table sourceTable = buildTableWithUniqueIndexOnExcludedColumn();
+        Table synthesized = new Table("test_table");
+        Column synthesizedPk = new Column("id");
+        synthesizedPk.setPrimaryKey(true);
+        synthesized.addColumn(synthesizedPk);
+        ArgumentCaptor<Relation> captor = ArgumentCaptor.forClass(Relation.class);
+        when(platform.makeAllColumnsPrimaryKeys(captor.capture())).thenReturn(synthesized);
+        service.getFilteredRelationFromExcludeAndIncludeColumns(sourceTable, trigger);
+        verify(platform, times(1)).makeAllColumnsPrimaryKeys(ArgumentMatchers.any(Relation.class));
+        Table passedToSynthesis = (Table) captor.getValue();
+        assertNotNull(passedToSynthesis.getColumnWithName("id"));
+        assertNull(passedToSynthesis.getColumnWithName("status"));
+        assertEquals(0, passedToSynthesis.getUniqueIndices().length);
+    }
+
+    @Test
+    void testGetFilteredRelationFromExcludeAndIncludeColumns_excludedUniqueIndexColumn_producesNonBlankPrimaryKey() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger("test_table", "test_table");
+        trigger.setExcludedColumnNames("status");
+        Table sourceTable = buildTableWithUniqueIndexOnExcludedColumn();
+        when(platform.makeAllColumnsPrimaryKeys(ArgumentMatchers.any(Relation.class))).thenAnswer(invocation -> {
+            Table passed = (Table) invocation.getArgument(0);
+            Table result = passed.copy();
+            IIndex[] uniqueIndices = result.getUniqueIndices();
+            if (uniqueIndices != null && uniqueIndices.length > 0) {
+                for (IndexColumn indexColumn : uniqueIndices[0].getColumns()) {
+                    Column column = result.getColumnWithName(indexColumn.getName());
+                    if (column != null) {
+                        column.setPrimaryKey(true);
+                    }
+                }
+            } else {
+                for (Column column : result.getColumns()) {
+                    column.setPrimaryKey(true);
+                }
+                result.setMadeAllColumnsPrimaryKey(true);
+            }
+            return result;
+        });
+        Table resultTable = (Table) service.getFilteredRelationFromExcludeAndIncludeColumns(sourceTable, trigger);
+        Column[] pkColumns = trigger.filterExcludedAndIncludedColumns(trigger.getSyncKeysColumnsForTable(resultTable));
+        String pkColumnNames = Table.getCommaDeliminatedColumns(pkColumns);
+        assertFalse(pkColumnNames.isEmpty());
+        assertEquals(1, pkColumns.length);
+        assertEquals("id", pkColumns[0].getName());
+    }
+
+    @Test
+    void testDetermineForceRebuildReason_nonSymTableWithUnchangedTargetTemplate_returnsNull() throws Exception {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        TriggerHistory latestHistory = new TriggerHistory(relation, trigger, targetTemplate, TriggerReBuildReason.NEW_TRIGGERS);
+        assertNull(invokeDetermineForceRebuildReason(service, latestHistory, relation, trigger));
+    }
+
+    @Test
+    void testDetermineForceRebuildReason_nonSymTableWithChangedTargetTemplate_returnsTemplateChanged() throws Exception {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        TriggerHistory latestHistory = new TriggerHistory(relation, trigger, targetTemplate, TriggerReBuildReason.NEW_TRIGGERS);
+        when(targetTemplate.toHashedValue()).thenReturn(TARGET_TEMPLATE_HASH + 1);
+        assertEquals(TriggerReBuildReason.TRIGGER_TEMPLATE_CHANGED, invokeDetermineForceRebuildReason(service, latestHistory, relation, trigger));
+    }
+
+    @Test
+    void testDetermineForceRebuildReason_symTableWithUnchangedRuntimeTemplate_returnsNull() throws Exception {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        String tableName = TableConstants.getTableName(tablePrefix, TableConstants.SYM_NODE);
+        Trigger trigger = newTrigger("node_trigger", tableName);
+        Table relation = buildKeyedTable(tableName);
+        TriggerHistory latestHistory = new TriggerHistory(relation, trigger, runtimeTemplate, TriggerReBuildReason.NEW_TRIGGERS);
+        assertNull(invokeDetermineForceRebuildReason(service, latestHistory, relation, trigger));
+    }
+
+    @Test
+    void testDetermineForceRebuildReason_symTableWithChangedRuntimeTemplate_returnsTemplateChanged() throws Exception {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        String tableName = TableConstants.getTableName(tablePrefix, TableConstants.SYM_NODE);
+        Trigger trigger = newTrigger("node_trigger", tableName);
+        Table relation = buildKeyedTable(tableName);
+        TriggerHistory latestHistory = new TriggerHistory(relation, trigger, runtimeTemplate, TriggerReBuildReason.NEW_TRIGGERS);
+        when(runtimeTemplate.toHashedValue()).thenReturn(RUNTIME_TEMPLATE_HASH + 1);
+        assertEquals(TriggerReBuildReason.TRIGGER_TEMPLATE_CHANGED, invokeDetermineForceRebuildReason(service, latestHistory, relation, trigger));
+    }
+
+    @Test
+    void testDetermineForceRebuildReason_symTableIgnoresTargetTemplateChange() throws Exception {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        String tableName = TableConstants.getTableName(tablePrefix, TableConstants.SYM_NODE);
+        Trigger trigger = newTrigger("node_trigger", tableName);
+        Table relation = buildKeyedTable(tableName);
+        TriggerHistory latestHistory = new TriggerHistory(relation, trigger, runtimeTemplate, TriggerReBuildReason.NEW_TRIGGERS);
+        when(targetTemplate.toHashedValue()).thenReturn(TARGET_TEMPLATE_HASH + 1);
+        assertNull(invokeDetermineForceRebuildReason(service, latestHistory, relation, trigger));
+    }
+
+    @Test
+    void testDetermineForceRebuildReason_withoutSeparateTargetDialect_comparesRuntimeTemplate() throws Exception {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        when(symmetricDialect.getTargetDialect()).thenReturn(symmetricDialect);
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        TriggerHistory latestHistory = new TriggerHistory(relation, trigger, runtimeTemplate, TriggerReBuildReason.NEW_TRIGGERS);
+        assertNull(invokeDetermineForceRebuildReason(service, latestHistory, relation, trigger));
+    }
+
+    private TriggerRouterService buildServiceWithSeparateTargetDialect() {
+        runtimeTemplate = mock(AbstractTriggerTemplate.class);
+        targetTemplate = mock(AbstractTriggerTemplate.class);
+        ISymmetricDialect targetDialect = mock(ISymmetricDialect.class);
+        when(runtimeTemplate.toHashedValue()).thenReturn(RUNTIME_TEMPLATE_HASH);
+        when(targetTemplate.toHashedValue()).thenReturn(TARGET_TEMPLATE_HASH);
+        when(symmetricDialect.getTriggerTemplate()).thenReturn(runtimeTemplate);
+        when(symmetricDialect.getTablePrefix()).thenReturn(tablePrefix);
+        when(symmetricDialect.getTargetDialect()).thenReturn(targetDialect);
+        when(targetDialect.getTriggerTemplate()).thenReturn(targetTemplate);
+        return buildService();
+    }
+
+    private Table buildKeyedTable(String tableName) {
+        return new Table(tableName, new Column("id", true, Types.INTEGER, 10, 0), new Column("name", false, Types.VARCHAR, 50, 0));
+    }
+
+    private TriggerReBuildReason invokeDetermineForceRebuildReason(TriggerRouterService service, TriggerHistory latestHistory, Relation relation,
+            Trigger trigger) throws Exception {
+        trigger.setLastUpdateTime(new Date(0));
+        latestHistory.setCreateTime(new Date());
+        Method method = TriggerRouterService.class.getDeclaredMethod("determineForceRebuildReason", TriggerHistory.class, Relation.class, Trigger.class,
+                boolean.class);
+        method.setAccessible(true);
+        return (TriggerReBuildReason) method.invoke(service, latestHistory, relation, trigger, false);
     }
 }

@@ -4,6 +4,8 @@
 A monitor watches some part of the system for a problem, checking to see if the monitored value exceeds a threshold.
 (To be notified immediately of new monitor events, configure a notification.)
 
+TIP: The `cpu`, `memory`, `loadAverage`, `connectionPool`, `fileHandles`, and `jvmOutOfMemory` monitor types below are also the recommended feedback loop for right-sizing CPU, heap, and connection pool settings in production — see <<CPU and Memory Sizing>>.
+
 Monitor ID:: The monitor ID is a unique name to refer to the monitor.
 
 Target Nodes:: The group of nodes that will run this monitor.
@@ -53,6 +55,10 @@ be compared to a threshold value.
 
 |postgresWal|Size in MB of the backlog of PostgreSQL Write-Ahead Logging (WAL) changes that haven't yet been mined by the PostgreSQL log miner.|
 
+|emptyTargetNodeGroup|Number of node group links whose target node group has no enabled nodes (and source includes the current node), whether those nodes were removed, disabled, or never registered, which is a misconfiguration that is known to degrade the performance of the Routing job.|
+
+|disabledNodeBatches|Number of pending outgoing batches held for disabled nodes (sync_enabled = 0), which can never be delivered and degrade the performance of jobs that scan outgoing batches. Remove or clean up nodes that are not coming back.|
+
 |jvmOutOfMemoryMonitor|Number of times a java.lang.OutOfMemoryError appears in the wrapper.log file within the last 24 hours.|
 
 |jvm64Bit|Value of 0 or 1 indicating whether or not the operating system is 64-bit and the JVM is 32-bit.|✔
@@ -75,7 +81,9 @@ be compared to a threshold value.
 
 |maxDataToRoute|Largest Max Data to Route for a channel.|✔
 
-|maxBatchToSend|Smallest Max Batch to Send for a channel.|✔
+|maxBatchToSend|Largest Max Batch to Send for a channel.|✔
+
+|multiHomedMaxBatchToSend|Largest Max Batch to Send for a channel used only for multi-homed nodes.|✔
 
 |maxChannels|Number of channels.|✔
 
@@ -87,7 +95,7 @@ be compared to a threshold value.
 
 |jobTrending|Largest percentage by which a job's most recent runtime has exceeded its previous peak runtime. This only applies to jobs that record statistics in the <<NODE_HOST_JOB_STATS>> table (see jobError monitor above). This will only take effect for a particular job when the <<NODE_HOST_JOB_STATS>> table contains a sufficient amount of statistics for that job (10 or 100 rows, depending on the job). |✔
 
-|connectionPool|Value of 0 or 1 indicating whether all connections in the database connection pool are in use.|✔
+|connectionPool|Percentage of connections in the database connection pool that are in use. |✔
 
 |connectionReset|Value of 0 or 1 indicating whether or not a "connection reset" error has occurred recently. The duration in the past during which this insight checks for "connection reset" errors is determined by the purge.log.summary.retention.minutes parameter, which defaults to 60 minutes. |✔
 

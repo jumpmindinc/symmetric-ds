@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -27,15 +27,19 @@ import org.jumpmind.db.platform.firebird.FirebirdDdlBuilder;
 import org.jumpmind.db.platform.firebird.FirebirdDialect1DdlBuilder;
 import org.jumpmind.db.platform.greenplum.GreenplumDdlBuilder;
 import org.jumpmind.db.platform.h2.H2DdlBuilder;
+import org.jumpmind.db.platform.hana.HanaDdlBuilder;
 import org.jumpmind.db.platform.hbase.HbaseDdlBuilder;
 import org.jumpmind.db.platform.hsqldb.HsqlDbDdlBuilder;
 import org.jumpmind.db.platform.hsqldb2.HsqlDb2DdlBuilder;
 import org.jumpmind.db.platform.informix.InformixDdlBuilder;
+import org.jumpmind.db.platform.ingres.IngresDdlBuilder;
 import org.jumpmind.db.platform.interbase.InterbaseDdlBuilder;
+import org.jumpmind.db.platform.mariadb.MariaDBDdlBuilder;
 import org.jumpmind.db.platform.mysql.MySqlDdlBuilder;
 import org.jumpmind.db.platform.nuodb.NuoDbDdlBuilder;
 import org.jumpmind.db.platform.postgresql.PostgreSqlDdlBuilder;
 import org.jumpmind.db.platform.postgresql.PostgreSqlDdlBuilder95;
+import org.jumpmind.db.platform.raima.RaimaDdlBuilder;
 import org.jumpmind.db.platform.redshift.RedshiftDdlBuilder;
 import org.jumpmind.db.platform.sqlanywhere.SqlAnywhereDdlBuilder;
 import org.jumpmind.db.platform.sqlite.SqliteDdlBuilder;
@@ -100,6 +104,14 @@ public class DdlBuilderFactory implements IDdlBuilderFactory {
             return new NuoDbDdlBuilder();
         } else if (DatabaseNamesConstants.HBASE.equalsIgnoreCase(databaseName)) {
             return new HbaseDdlBuilder();
+        } else if (DatabaseNamesConstants.HANA.equalsIgnoreCase(databaseName)) {
+            return new HanaDdlBuilder();
+        } else if (DatabaseNamesConstants.MARIADB.equalsIgnoreCase(databaseName)) {
+            return new MariaDBDdlBuilder();
+        } else if (DatabaseNamesConstants.INGRES.equalsIgnoreCase(databaseName)) {
+            return new IngresDdlBuilder();
+        } else if (DatabaseNamesConstants.RAIMA.equalsIgnoreCase(databaseName)) {
+            return new RaimaDdlBuilder();
         } else {
             return null;
         }

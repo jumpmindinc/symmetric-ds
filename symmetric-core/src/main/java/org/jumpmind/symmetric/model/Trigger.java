@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -680,6 +680,8 @@ public class Trigger implements IModelObject, Cloneable {
         hashedValue += useCaptureLobs ? "useCaptureLobs".hashCode() : 0;
         hashedValue += useCaptureOldData ? "useCaptureOldData".hashCode() : 0;
         hashedValue += useHandleKeyUpdates ? "useHandleKeyUpdates".hashCode() : 0;
+        hashedValue += captureChangesOnly ? "captureChangesOnly".hashCode() : 0;
+        hashedValue += streamRow ? "streamRow".hashCode() : 0;
         if (null != nameForInsertTrigger) {
             hashedValue += nameForInsertTrigger.hashCode();
         }

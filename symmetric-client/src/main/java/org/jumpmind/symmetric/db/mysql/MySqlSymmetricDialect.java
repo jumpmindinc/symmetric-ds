@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -38,8 +38,8 @@ import org.jumpmind.db.sql.JdbcSqlTransaction;
 import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.db.sql.mapper.StringMapper;
-import org.jumpmind.db.util.DataSourceProperties;
 import org.jumpmind.db.util.BinaryEncoding;
+import org.jumpmind.db.util.DataSourceProperties;
 import org.jumpmind.symmetric.SymmetricException;
 import org.jumpmind.symmetric.Version;
 import org.jumpmind.symmetric.common.ParameterConstants;
@@ -100,6 +100,8 @@ public class MySqlSymmetricDialect extends AbstractSymmetricDialect implements I
                 : "utf8mb4");
         this.triggerTemplate = new MySqlTriggerTemplate(this, isConvertZeroDateToNull, characterSet);
         platform.getDatabaseInfo().setGeneratedColumnsSupported(!Version.isOlderThanVersion(version, "5.7.0"));
+        platform.getDatabaseInfo().setPersistedGeneratedColumnsSupported(!Version.isOlderThanVersion(version, "5.7.0"));
+        platform.getDatabaseInfo().setNonPersistedGeneratedColumnsIndexSupported(!Version.isOlderThanVersion(version, "5.7.8"));
         platform.getDatabaseInfo().setExpressionsAsDefaultValuesSupported(!Version.isOlderThanVersion(version, "8.0.13"));
     }
 
@@ -193,9 +195,15 @@ public class MySqlSymmetricDialect extends AbstractSymmetricDialect implements I
             String triggerName) {
         catalog = catalog == null ? (platform.getDefaultCatalog() == null ? null : platform.getDefaultCatalog()) : catalog;
         String checkCatalogSql = (catalog != null && catalog.length() > 0) ? " and trigger_schema='" + SqlUtils.sanitizeIdentifier(catalog) + "'" : "";
-        return platform.getSqlTemplate().queryForInt(
-                "select count(*) from information_schema.triggers where trigger_name like ? and event_object_table like ?"
+        boolean exists = platform.getSqlTemplate().queryForInt(
+                "select count(*) from information_schema.triggers where trigger_name = ? and event_object_table = ?"
                         + checkCatalogSql, new Object[] { triggerName, tableName }) > 0;
+        if (!exists && platform.isMetadataIgnoreCase()) {
+            exists = platform.getSqlTemplate().queryForInt(
+                    "select count(*) from information_schema.triggers where trigger_name = ? and lower(event_object_table) = lower(?)"
+                            + checkCatalogSql, new Object[] { triggerName, tableName }) > 0;
+        }
+        return exists;
     }
 
     @Override
@@ -220,7 +228,7 @@ public class MySqlSymmetricDialect extends AbstractSymmetricDialect implements I
         transaction.prepareAndExecute("set " + SYNC_TRIGGERS_DISABLED_USER_VARIABLE + "=1");
         if (nodeId != null) {
             transaction
-                    .prepareAndExecute("set " + SYNC_TRIGGERS_DISABLED_NODE_VARIABLE + "='" + nodeId + "'");
+                    .prepareAndExecute("set " + SYNC_TRIGGERS_DISABLED_NODE_VARIABLE + "=?", nodeId);
         }
     }
 
@@ -231,6 +239,14 @@ public class MySqlSymmetricDialect extends AbstractSymmetricDialect implements I
 
     public String getSyncTriggersExpression() {
         return SYNC_TRIGGERS_DISABLED_USER_VARIABLE + " is null";
+    }
+
+    protected boolean isConvertZeroDateToNull() {
+        return isConvertZeroDateToNull;
+    }
+
+    protected String getCharacterSet() {
+        return characterSet;
     }
 
     public String getSyncTriggersOnIncomingExpression() {
@@ -296,8 +312,10 @@ public class MySqlSymmetricDialect extends AbstractSymmetricDialect implements I
 
     @Override
     public long getCurrentSequenceValue(SequenceIdentifier identifier) {
-        return platform.getSqlTemplate().queryForLong("select auto_increment from information_schema.tables where table_schema = ? and table_name = ?",
-                platform.getDefaultCatalog(), parameterService.getTablePrefix() + "_" + identifier);
+        Long autoIncrement = platform.getSqlTemplate().queryForObject(
+                "select auto_increment from information_schema.tables where table_schema = ? and table_name = ?", Long.class,
+                platform.getDefaultCatalog(), TableConstants.getTableName(parameterService.getTablePrefix(), TableConstants.SYM_DATA));
+        return autoIncrement == null ? -1 : autoIncrement;
     }
 
     @Override

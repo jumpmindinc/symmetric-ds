@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -34,5 +34,7 @@ public class ClusterServiceSqlMap extends AbstractSqlMap {
                 "select lock_action, lock_type, locking_server_id, lock_time, shared_count, shared_enable, last_lock_time, last_locking_server_id from $(lock)");
         putSql("updateLastLockTimeSql",
                 "update $(lock) set last_lock_time = ?, last_locking_server_id = ? where lock_action = ?");
+        putSql("clearLocksForServerSql",
+                "update $(lock) set locking_server_id = null, lock_time = null, shared_count = 0, shared_enable = 0 where locking_server_id = ?");
     }
 }

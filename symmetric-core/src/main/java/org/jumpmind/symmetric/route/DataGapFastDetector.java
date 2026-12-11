@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -54,14 +54,11 @@ import org.jumpmind.symmetric.service.INodeService;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.service.IRouterService;
 import org.jumpmind.symmetric.statistic.IStatisticManager;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Responsible for managing gaps in data ids to ensure that all captured data is routed for delivery to other nodes.
  */
 public class DataGapFastDetector extends DataGapDetector implements ISqlRowMapper<Long> {
-    private static final Logger log = LoggerFactory.getLogger(DataGapFastDetector.class);
     private static final String EXPIRED_GAP_COLLISION_MSG = "Detected expired data gap collision during insert, clearing conflicts and retrying";
     protected IContextService contextService;
     protected IClusterService clusterService;
@@ -100,6 +97,7 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
     public void beforeRouting() {
         ProcessInfo processInfo = this.statisticManager.newProcessInfo(new ProcessInfoKey(
                 nodeService.findIdentityNodeId(), null, ProcessType.GAP_DETECT));
+        DataGapPassStats passStats = new DataGapPassStats();
         processInfo.setStatus(ProcessStatus.QUERYING);
         try {
             maxDataToSelect = parameterService.getLong(ParameterConstants.ROUTING_LARGEST_GAP_SIZE);
@@ -109,25 +107,31 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                 log.info("Full gap analysis is running");
                 long ts = System.currentTimeMillis();
                 gaps = dataService.findDataGaps();
+                incrementGapQueryStats(passStats, processInfo);
                 if (detectInvalidGaps) {
-                    fixOverlappingGaps(gaps, processInfo);
+                    fixOverlappingGaps(gaps, processInfo, passStats);
                 }
-                queryDataIdMap();
+                queryDataIdMap(processInfo, passStats);
                 processInfo.setStatus(ProcessStatus.OK);
                 log.info("Querying data in gaps from database took {} ms", System.currentTimeMillis() - ts);
                 isAllDataRead = false;
                 afterRouting();
                 reset();
                 log.info("Full gap analysis is done after {} ms", System.currentTimeMillis() - ts);
+                detectionSummary.recordFullAnalysis(System.currentTimeMillis());
             } else if (gaps == null || parameterService.is(ParameterConstants.CLUSTER_LOCKING_ENABLED)) {
                 gaps = dataService.findDataGaps();
+                incrementGapQueryStats(passStats, processInfo);
                 if (detectInvalidGaps) {
-                    fixOverlappingGaps(gaps, processInfo);
+                    fixOverlappingGaps(gaps, processInfo, passStats);
                 }
                 processInfo.setStatus(ProcessStatus.OK);
             } else {
                 processInfo.setStatus(ProcessStatus.OK);
             }
+            long currentTime = System.currentTimeMillis();
+            detectionSummary.recordDetection(passStats.getPassDurationMs(currentTime), gaps.size());
+            logGapDetectionSummary(currentTime, passStats);
         } catch (RuntimeException e) {
             if (processInfo.getStatus() != ProcessStatus.OK) {
                 processInfo.setStatus(ProcessStatus.ERROR);
@@ -173,7 +177,7 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
         ProcessInfo processInfo = this.statisticManager.newProcessInfo(new ProcessInfoKey(
                 nodeService.findIdentityNodeId(), null, ProcessType.GAP_DETECT));
         processInfo.setStatus(ProcessStatus.PROCESSING);
-        long printStats = System.currentTimeMillis();
+        DataGapPassStats passStats = new DataGapPassStats();
         long gapTimoutInMs = parameterService.getLong(ParameterConstants.ROUTING_STALE_DATA_ID_GAP_TIME);
         final int dataIdIncrementBy = parameterService.getInt(ParameterConstants.DATA_ID_INCREMENT_BY);
         Date currentDate = new Date(routingStartTime);
@@ -190,23 +194,16 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
             setLastBusyExpireRunTime(0);
         }
         try {
-            long ts = System.currentTimeMillis();
             long lastDataId = -1;
-            int dataIdCount = 0;
-            int rangeChecked = 0;
-            int expireChecked = 0;
             gapsAll.addAll(gaps);
             Map<DataGap, List<Long>> dataIdMap = getDataIdMap();
-            if (System.currentTimeMillis() - ts > 30000) {
-                log.info("It took {}ms to map {} data IDs into {} gaps", new Object[] { System.currentTimeMillis() - ts,
-                        dataIds.size(), gaps.size() });
-            }
+            logGapMappingTime(System.currentTimeMillis(), passStats);
             for (final DataGap dataGap : gaps) {
                 final boolean lastGap = dataGap.equals(gaps.get(gaps.size() - 1));
                 lastDataId = -1;
                 List<Long> ids = dataIdMap.get(dataGap);
-                dataIdCount += ids.size();
-                rangeChecked += dataGap.getEndId() - dataGap.getStartId();
+                passStats.addIdsFound(ids.size());
+                passStats.addRangeChecked(dataGap.getEndId() - dataGap.getStartId());
                 // if we found data in the gap
                 if (ids.size() > 0) {
                     gapsDeleted.add(dataGap);
@@ -216,7 +213,8 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                     boolean isGapEmpty = false;
                     if (!isAllDataRead) {
                         isGapEmpty = dataService.countDataInRange(dataGap.getStartId() - 1, dataGap.getEndId() + 1) == 0;
-                        expireChecked++;
+                        incrementGapQueryStats(passStats, processInfo);
+                        passStats.incrementGapsExpireChecked();
                     }
                     if (isAllDataRead || isGapEmpty) {
                         gapsExpired.add(dataGap);
@@ -242,33 +240,29 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                 if (Thread.interrupted()) {
                     throw new SymmetricException("Thread received interrupt");
                 }
-                if (System.currentTimeMillis() - printStats > 30000) {
+                long currentTime = System.currentTimeMillis();
+                if (progressLog.isDebugDue(currentTime)) {
+                    logFullGapDetectionProgress(currentTime, passStats);
                     checkInterrupted();
                     clusterService.refreshLock(ClusterConstants.ROUTE);
-                    log.info("The data gap detection has been running for {}ms, detected {} rows over a gap range of {}, "
-                            + "found {} new gaps, found old {} gaps, and checked data in {} gaps", new Object[] { System.currentTimeMillis() - ts,
-                                    dataIdCount, rangeChecked, gapsAdded.size(), gapsDeleted.size(), expireChecked });
-                    printStats = System.currentTimeMillis();
                 }
             }
             if (lastDataId != -1) {
+                detectionSummary.recordLastDataId(lastDataId);
                 DataGap newGap = new DataGap(lastDataId + 1, lastDataId + maxDataToSelect, currentDate);
                 if (addDataGap(newGap)) {
                     log.debug("Inserting new last data gap: {}", newGap);
                 }
             }
             processInfo.setStatus(ProcessStatus.CREATING);
-            saveDataGaps();
+            saveDataGaps(processInfo, passStats);
+            detectionSummary.recordGapChanges(gapsAdded.size(), gapsDeleted.size() + gapsExpired.size());
             if (gaps.size() > 0) {
                 lastGap = gaps.get(gaps.size() - 1);
             }
             setFullGapAnalysis(false);
             if (isBusyExpire) {
                 setLastBusyExpireRunTime(System.currentTimeMillis());
-            }
-            long updateTimeInMs = System.currentTimeMillis() - ts;
-            if (updateTimeInMs > 10000) {
-                log.info("Detecting gaps took {} ms", updateTimeInMs);
             }
             processInfo.setStatus(ProcessStatus.OK);
         } catch (RuntimeException ex) {
@@ -312,7 +306,7 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
         log.info(buff.toString());
     }
 
-    protected void saveDataGaps() {
+    protected void saveDataGaps(ProcessInfo processInfo, DataGapPassStats passStats) {
         ISqlTemplate sqlTemplate = symmetricDialect.getPlatform().getSqlTemplate();
         int totalGapChanges = gapsDeleted.size() + gapsAdded.size() + gapsExpired.size();
         if (totalGapChanges > 0) {
@@ -323,12 +317,13 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                 transaction = sqlTemplate.startSqlTransaction();
                 int maxGapChanges = parameterService.getInt(ParameterConstants.ROUTING_MAX_GAP_CHANGES);
                 if (!parameterService.is(ParameterConstants.CLUSTER_LOCKING_ENABLED) && (totalGapChanges > maxGapChanges || useInMemoryGaps)) {
+                    incrementGapQueryStats(passStats, processInfo);
                     dataService.deleteAllDataGaps(transaction);
                     if (useInMemoryGaps && totalGapChanges <= maxGapChanges) {
                         log.info("There are {} data gap changes, which is within the max of {}, so switching to database",
                                 totalGapChanges, maxGapChanges);
                         useInMemoryGaps = false;
-                        transaction = insertDataGapsOrRetryOnExpiredCollision(sqlTemplate, transaction, gaps, true, null);
+                        transaction = insertDataGapsOrRetryOnExpiredCollision(sqlTemplate, transaction, gaps, true, null, processInfo, passStats);
                     } else {
                         if (!useInMemoryGaps) {
                             log.info("There are {} data gap changes, which exceeds the max of {}, so switching to in-memory",
@@ -336,12 +331,14 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                             useInMemoryGaps = true;
                         }
                         DataGap newGap = new DataGap(gaps.get(0).getStartId(), gaps.get(gaps.size() - 1).getEndId());
-                        transaction = insertDataGapOrRetryOnExpiredCollision(sqlTemplate, transaction, newGap);
+                        transaction = insertDataGapOrRetryOnExpiredCollision(sqlTemplate, transaction, newGap, processInfo, passStats);
                     }
                 } else {
+                    incrementGapQueryStats(passStats, processInfo);
                     dataService.deleteDataGaps(transaction, gapsDeleted);
-                    transaction = insertDataGapsOrRetryOnExpiredCollision(sqlTemplate, transaction, gapsAdded, false, gapsDeleted);
+                    transaction = insertDataGapsOrRetryOnExpiredCollision(sqlTemplate, transaction, gapsAdded, false, gapsDeleted, processInfo, passStats);
                 }
+                incrementGapQueryStats(passStats, processInfo);
                 dataService.expireDataGaps(transaction, gapsExpired);
                 transaction.commit();
             } catch (Error ex) {
@@ -363,8 +360,10 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
     }
 
     private ISqlTransaction insertDataGapsOrRetryOnExpiredCollision(ISqlTemplate sqlTemplate, ISqlTransaction transaction,
-            Collection<DataGap> gapsToInsert, boolean replayDeleteAll, Collection<DataGap> replayDeletedGaps) {
+            Collection<DataGap> gapsToInsert, boolean replayDeleteAll, Collection<DataGap> replayDeletedGaps, ProcessInfo processInfo,
+            DataGapPassStats passStats) {
         try {
+            incrementGapQueryStats(passStats, processInfo);
             dataService.insertDataGaps(transaction, gapsToInsert);
         } catch (UniqueKeyException ex) {
             log.warn(EXPIRED_GAP_COLLISION_MSG);
@@ -372,41 +371,63 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
             transaction.close();
             transaction = sqlTemplate.startSqlTransaction();
             if (replayDeleteAll) {
+                incrementGapQueryStats(passStats, processInfo);
                 dataService.deleteAllDataGaps(transaction);
             }
             if (replayDeletedGaps != null && !replayDeletedGaps.isEmpty()) {
+                incrementGapQueryStats(passStats, processInfo);
                 dataService.deleteDataGaps(transaction, replayDeletedGaps);
             }
+            incrementGapQueryStats(passStats, processInfo);
             dataService.deleteDataGaps(transaction, gapsToInsert);
+            incrementGapQueryStats(passStats, processInfo);
             dataService.insertDataGaps(transaction, gapsToInsert);
         }
         return transaction;
     }
 
     private ISqlTransaction insertDataGapOrRetryOnExpiredCollision(ISqlTemplate sqlTemplate,
-            ISqlTransaction transaction, DataGap gapToInsert) {
+            ISqlTransaction transaction, DataGap gapToInsert, ProcessInfo processInfo, DataGapPassStats passStats) {
         try {
+            incrementGapQueryStats(passStats, processInfo);
             dataService.insertDataGap(transaction, gapToInsert);
         } catch (UniqueKeyException ex) {
             log.warn(EXPIRED_GAP_COLLISION_MSG);
             transaction.rollback();
             transaction.close();
             transaction = sqlTemplate.startSqlTransaction();
+            incrementGapQueryStats(passStats, processInfo);
             dataService.deleteAllDataGaps(transaction);
+            incrementGapQueryStats(passStats, processInfo);
             dataService.deleteDataGap(transaction, gapToInsert);
+            incrementGapQueryStats(passStats, processInfo);
             dataService.insertDataGap(transaction, gapToInsert);
         }
         return transaction;
     }
 
-    protected synchronized void queryDataIdMap() {
+    protected void logFullGapDetectionProgress(long currentTime, DataGapPassStats passStats) {
+        long passDuration = passStats.getPassDurationMs(currentTime);
+        progressLog.infoOrDebug(currentTime,
+                "Full gap detection running for {} ms: {} routed rows found in gap range {}, {} gaps added, {} gaps deleted, "
+                        + "data checked in {} gaps, {} queries",
+                passDuration, passStats.getIdsFound(), passStats.getRangeChecked(), gapsAdded.size(), gapsDeleted.size(),
+                passStats.getGapsExpireChecked(), passStats.getGapQueriesCount());
+    }
+
+    protected synchronized void queryDataIdMap(ProcessInfo processInfo, DataGapPassStats passStats) {
         String sql = routerService.getSql("selectDistinctDataIdFromDataEventUsingGapsSql");
         ISqlTemplate sqlTemplate = symmetricDialect.getPlatform().getSqlTemplate();
         for (DataGap dataGap : gaps) {
             long queryForIdsTs = System.currentTimeMillis();
             Object[] params = new Object[] { dataGap.getStartId(), dataGap.getEndId() };
             List<Long> ids = sqlTemplate.query(sql, this, params);
+            incrementGapQueryStats(passStats, processInfo);
             dataIds.addAll(ids);
+            if (progressLog.isDebugDue(System.currentTimeMillis())) {
+                progressLog.infoOrDebug(System.currentTimeMillis(), "The data gap query for full analysis has executed {} queries for {} gaps",
+                        passStats.getGapQueriesCount(), gaps.size());
+            }
             if (System.currentTimeMillis() - queryForIdsTs > Constants.LONG_OPERATION_THRESHOLD) {
                 checkInterrupted();
                 clusterService.refreshLock(ClusterConstants.ROUTE);
@@ -443,7 +464,7 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
         return map;
     }
 
-    protected void fixOverlappingGaps(List<DataGap> gapsToCheck, ProcessInfo processInfo) {
+    protected void fixOverlappingGaps(List<DataGap> gapsToCheck, ProcessInfo processInfo, DataGapPassStats passStats) {
         List<DataGap> gapsCopy = new ArrayList<DataGap>(gapsToCheck);
         boolean ok = true;
         try {
@@ -458,6 +479,7 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                     if (lastGap != null) {
                         ok = false;
                         log.warn("Removing gap found after last gap: " + curGap);
+                        incrementGapQueryStats(passStats, processInfo);
                         dataService.deleteDataGap(transaction, curGap);
                         gapsCopy.remove(i--);
                     } else {
@@ -468,7 +490,9 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                             if (prevGap.overlaps(curGap)) {
                                 ok = false;
                                 log.warn("Removing overlapping gaps: " + prevGap + ", " + curGap);
+                                incrementGapQueryStats(passStats, processInfo);
                                 dataService.deleteDataGap(transaction, prevGap);
+                                incrementGapQueryStats(passStats, processInfo);
                                 dataService.deleteDataGap(transaction, curGap);
                                 DataGap newGap = null;
                                 if (curGap.equals(lastGap)) {
@@ -478,6 +502,7 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
                                             prevGap.getEndId() > curGap.getEndId() ? prevGap.getEndId() : curGap.getEndId());
                                 }
                                 log.warn("Inserting new gap to fix overlap: " + newGap);
+                                incrementGapQueryStats(passStats, processInfo);
                                 dataService.insertDataGap(transaction, newGap);
                                 gapsCopy.remove(i--);
                                 gapsCopy.set(i, newGap);
@@ -621,5 +646,14 @@ public class DataGapFastDetector extends DataGapDetector implements ISqlRowMappe
             contextService.save(ContextConstants.ROUTING_LAST_BUSY_EXPIRE_RUN_TIME, String.valueOf(lastBusyExpireRunTime));
         }
         this.lastBusyExpireRunTime = lastBusyExpireRunTime;
+    }
+
+    protected void logGapMappingTime(long currentTime, DataGapPassStats passStats) {
+        if (!progressLog.isDebugDue(currentTime) || passStats == null) {
+            return;
+        }
+        long passDuration = passStats.getPassDurationMs(currentTime);
+        progressLog.infoOrDebug(currentTime, "It took {}ms to map {} data IDs into {} gaps",
+                passDuration, dataIds.size(), gaps.size());
     }
 }

@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -32,6 +32,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.jumpmind.symmetric.common.InfoConstants;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.common.ServerConstants;
 import org.jumpmind.symmetric.model.Node;
 import org.jumpmind.symmetric.model.NodeGroupLink;
 import org.jumpmind.symmetric.service.IClusterService;
@@ -113,7 +114,7 @@ public class InfoUriHandler extends AbstractUriHandler {
         boolean isClustered = parameterService.is(ParameterConstants.CLUSTER_LOCKING_ENABLED);
         properties.setProperty(ParameterConstants.CLUSTER_LOCKING_ENABLED, Boolean.toString(isClustered));
         if (isClustered) {
-            properties.setProperty(ParameterConstants.CLUSTER_SERVER_ID, clusterService.getServerId());
+            properties.setProperty(ServerConstants.CLUSTER_SERVER_ID, clusterService.getServerId());
         }
         properties.store(res.getOutputStream(), "SymmetricDS");
         res.flushBuffer();

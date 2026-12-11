@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -23,7 +23,6 @@ package org.jumpmind.db.util;
 import java.sql.Driver;
 import java.sql.DriverManager;
 import java.util.Enumeration;
-import java.util.HashMap;
 import java.util.Map;
 
 import javax.sql.DataSource;
@@ -36,18 +35,19 @@ import org.jumpmind.security.SecurityServiceFactory.SecurityServiceType;
 import org.slf4j.LoggerFactory;
 
 public class DataSourceFactory {
-    protected static Map<String, String> requiredConnectionProperties = new HashMap<>();
+    private static final String FIREBIRD_DRIVER = "org.firebirdsql.jdbc.FBDriver";
+    private static final Map<String, String> FIREBIRD_REQUIRED_CONNECTION_PROPERTIES = Map.of("columnLabelForName", "true");
 
     private DataSourceFactory() {
     }
 
     public static void prepareDriver(String clazzName) throws Exception {
-        Class<?> clazz = Class.forName(clazzName);
-        if (!Driver.class.isAssignableFrom(clazz)) {
-            throw new NotJdbcDriverException(clazzName + " is not a JDBC driver");
-        }
-        Driver driver = (Driver) clazz.getDeclaredConstructor().newInstance();
         synchronized (DriverManager.class) {
+            Class<?> clazz = Class.forName(clazzName);
+            if (!Driver.class.isAssignableFrom(clazz)) {
+                throw new NotJdbcDriverException(clazzName + " is not a JDBC driver");
+            }
+            Driver driver = (Driver) clazz.getDeclaredConstructor().newInstance();
             Enumeration<Driver> drivers = DriverManager.getDrivers();
             while (drivers.hasMoreElements()) {
                 Driver driver2 = drivers.nextElement();
@@ -62,9 +62,10 @@ public class DataSourceFactory {
                 }
             }
         }
-        if (clazzName.equals("org.firebirdsql.jdbc.FBDriver")) {
-            requiredConnectionProperties.put("columnLabelForName", "true");
-        }
+    }
+
+    public static Map<String, String> getRequiredConnectionProperties(String driverClassName) {
+        return FIREBIRD_DRIVER.equals(driverClassName) ? FIREBIRD_REQUIRED_CONNECTION_PROPERTIES : Map.of();
     }
 
     public static DataSource create(TypedProperties properties) {

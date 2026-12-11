@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -20,8 +20,6 @@
  */
 package org.jumpmind.symmetric;
 
-import static org.apache.commons.lang3.StringUtils.isBlank;
-
 import java.io.File;
 import java.io.InputStreamReader;
 import java.lang.reflect.Constructor;
@@ -29,10 +27,10 @@ import java.lang.reflect.Method;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.security.UnrecoverableKeyException;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,16 +39,13 @@ import java.util.Map.Entry;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-
+import java.security.UnrecoverableKeyException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.jumpmind.db.io.DatabaseXmlUtil;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Relation;
-import org.jumpmind.db.platform.AbstractDatabasePlatform;
 import org.jumpmind.db.platform.DatabaseInfo;
-import org.jumpmind.db.platform.DatabaseNamesConstants;
-import org.jumpmind.db.platform.DatabaseVersion;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlResultsListener;
 import org.jumpmind.db.sql.ISqlTemplate;
@@ -58,13 +53,21 @@ import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.db.sql.SqlScript;
 import org.jumpmind.db.sql.SqlScriptReader;
 import org.jumpmind.extension.IProcessInfoListener;
+import org.jumpmind.properties.DefaultParameterParser.ParameterMetaData;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.security.ISecurityService;
 import org.jumpmind.security.SecurityServiceFactory;
 import org.jumpmind.security.SecurityServiceFactory.SecurityServiceType;
 import org.jumpmind.symmetric.cache.CacheManager;
+import org.jumpmind.symmetric.cache.ClusteredEngineState;
+import org.jumpmind.symmetric.cache.ClusterServerStatusMessage;
 import org.jumpmind.symmetric.cache.ICacheManager;
+import org.jumpmind.symmetric.cache.IClusteredCacheManager;
+import org.jumpmind.symmetric.model.DbHealthCheckResult;
+import org.jumpmind.symmetric.model.NodeHost;
+import org.jumpmind.symmetric.model.StartupParameter.Source;
 import org.jumpmind.symmetric.common.Constants;
+import org.jumpmind.symmetric.common.ServerConstants;
 import org.jumpmind.symmetric.common.ContextConstants;
 import org.jumpmind.symmetric.common.LoggingConstants;
 import org.jumpmind.symmetric.common.ParameterConstants;
@@ -91,8 +94,11 @@ import org.jumpmind.symmetric.observability.interfaces.IEngineMetricsService;
 import org.jumpmind.symmetric.security.INodePasswordFilter;
 import org.jumpmind.symmetric.service.IAcknowledgeService;
 import org.jumpmind.symmetric.service.IBandwidthService;
+import org.jumpmind.symmetric.service.IStartupParameterMetaDataProvider;
 import org.jumpmind.symmetric.service.IClusterService;
 import org.jumpmind.symmetric.service.IConfigurationService;
+import org.jumpmind.symmetric.service.IStartupParameterService;
+import org.jumpmind.symmetric.service.IExternalParameterSource;
 import org.jumpmind.symmetric.service.IContextService;
 import org.jumpmind.symmetric.service.IDataExtractorService;
 import org.jumpmind.symmetric.service.IDataLoaderService;
@@ -150,12 +156,16 @@ import org.jumpmind.symmetric.service.impl.TransformService;
 import org.jumpmind.symmetric.service.impl.TriggerRouterService;
 import org.jumpmind.symmetric.service.impl.UpdateService;
 import org.jumpmind.symmetric.statistic.IStatisticManager;
+
 import org.jumpmind.symmetric.transport.ConcurrentConnectionManager;
 import org.jumpmind.symmetric.transport.IConcurrentConnectionManager;
 import org.jumpmind.symmetric.transport.ITransportManager;
 import org.jumpmind.symmetric.transport.TransportManagerFactory;
+import org.jumpmind.symmetric.util.DatabaseHealthTracker;
+import org.jumpmind.symmetric.util.IDatabaseHealthTracker;
 import org.jumpmind.symmetric.util.LogUtils;
 import org.jumpmind.symmetric.util.PropertiesUtil;
+import org.jumpmind.symmetric.util.TypedPropertiesFactory;
 import org.jumpmind.util.AppUtils;
 import org.jumpmind.util.ExceptionUtils;
 import org.jumpmind.util.FormatUtils;
@@ -179,6 +189,7 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     protected ISecurityService securityService;
     protected ParameterService parameterService;
     protected ISymmetricDialect symmetricDialect;
+    protected IDatabaseHealthTracker databaseHealthTracker;
     protected INodeService nodeService;
     protected IConfigurationService configurationService;
     protected IBandwidthService bandwidthService;
@@ -217,6 +228,8 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     protected IUpdateService updateService;
     protected IEngineMetricsService metricsService;
     protected ICacheManager cacheManager;
+    protected IClusteredCacheManager clusteredCacheManager;
+    protected IStartupParameterService startupParameterService;
     protected Date lastRestartTime = null;
 
     abstract protected ITypedPropertiesFactory createTypedPropertiesFactory();
@@ -286,8 +299,8 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         return engineName;
     }
 
-    private void initEngineParametersFromDatabase(TypedProperties engineProperties) {
-        this.parameterService = new ParameterService(this.platform, propertiesFactory,
+    private void initEngineParametersFromDatabase(String engineName, TypedProperties engineProperties) {
+        this.parameterService = new ParameterService(this.startupParameterService, engineName, this.platform, propertiesFactory,
                 engineProperties.get(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX, "sym"));
         Relation paramTable = this.platform.readRelationFromDatabase(null, null,
                 TableConstants.getTableName(engineProperties.get(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX), TableConstants.SYM_PARAMETER));
@@ -353,16 +366,23 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     protected void init() {
         ensurePropertiesFactoryIsCreated();
         ensureSecurityServiceIsCreated();
-        TypedProperties properties = this.propertiesFactory.reload();
+        ServiceRegistry serviceRegistry = ServiceRegistry.getInstance();
+        this.startupParameterService = serviceRegistry.getStartupParameterService();
+        this.clusteredCacheManager = serviceRegistry.getClusteredCacheManager();
+        TypedProperties properties = this.startupParameterService.registerEngine(this.propertiesFactory,
+                findKnownEnginePropertiesFileSources(), getSupplementalStartupParameterMetaData(), getExternalParameterSource());
         registerSymDSDriver(properties);
-        initEngineNameAndLoggingContext(properties);
+        String engineName = initEngineNameAndLoggingContext(properties);
         this.platform = createDatabasePlatform(properties);
-        initEngineParametersFromDatabase(properties);
+        initEngineParametersFromDatabase(engineName, properties);
+        if (log.isDebugEnabled()) {
+            log.debug(this.startupParameterService.dumpAsText(engineName));
+        }
         LogUtils.setTreadLogContext(LoggingConstants.CONTEXT_ENGINE, parameterService.getEngineName());
         updatePlatformWithParametersFromDatabase();
         this.symmetricDialect = createSymmetricDialect();
         this.symmetricDialect.setTargetDialect(createTargetDialect());
-        ensureMetricsServiceIsCreated();
+        this.databaseHealthTracker = new DatabaseHealthTracker(() -> getSymmetricDialect().getPlatform().getSqlTemplate(), parameterService);
         ensureExtensionServiceIsCreated();
         this.cacheManager = new CacheManager(this);
         this.contextService = new ContextService(parameterService, symmetricDialect);
@@ -373,10 +393,12 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         this.configurationService = new ConfigurationService(this, symmetricDialect);
         this.dataService = createDataService();
         this.clusterService = createClusterService();
+        this.securityService.validateKeystoreIntegrity();
+        this.clusteredCacheManager.registerEngine(this, ClusteredEngineState.STARTING);
         this.statisticService = new StatisticService(parameterService, symmetricDialect);
         this.statisticManager = createStatisticManager();
         this.concurrentConnectionManager = new ConcurrentConnectionManager(parameterService,
-                metricsService);
+                metricsService, databaseHealthTracker);
         this.purgeService = new PurgeService(parameterService, symmetricDialect, clusterService, dataService, sequenceService,
                 statisticManager, extensionService, contextService);
         this.transformService = new TransformService(this, symmetricDialect);
@@ -415,6 +437,29 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         }
     }
 
+    private Map<String, Source> findKnownEnginePropertiesFileSources() {
+        if (propertiesFactory instanceof TypedPropertiesFactory typedPropertiesFactory) {
+            File enginePropertiesFile = typedPropertiesFactory.getPropertiesFile();
+            if (enginePropertiesFile != null && enginePropertiesFile.exists()) {
+                Map<String, Source> knownFileSources = new HashMap<String, Source>();
+                for (String key : new TypedProperties(enginePropertiesFile).stringPropertyNames()) {
+                    knownFileSources.put(key, Source.ENGINE_PROPERTIES_FILE);
+                }
+                return knownFileSources;
+            }
+        }
+        return Map.of();
+    }
+
+    protected Map<String, ParameterMetaData> getSupplementalStartupParameterMetaData() {
+        IStartupParameterMetaDataProvider provider = AppUtils.newInstance(IStartupParameterMetaDataProvider.class, null);
+        return provider != null ? provider.getParameterMetaData() : Map.of();
+    }
+
+    protected IExternalParameterSource getExternalParameterSource() {
+        return AppUtils.newInstance(IExternalParameterSource.class, null);
+    }
+
     protected void registerSymDSDriver(TypedProperties engineProperties) {
         try {
             Class<?> driverClass = Thread.currentThread().getContextClassLoader().loadClass("org.jumpmind.driver.Driver");
@@ -438,7 +483,9 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
 
     protected IClusterService createClusterService() {
         return AppUtils.newInstance(IClusterService.class, ClusterService.class, new Object[] { parameterService, symmetricDialect, nodeService,
-                extensionService }, new Class<?>[] { IParameterService.class, ISymmetricDialect.class, INodeService.class, IExtensionService.class });
+                extensionService, this.startupParameterService, this.clusteredCacheManager },
+                new Class<?>[] { IParameterService.class, ISymmetricDialect.class, INodeService.class, IExtensionService.class,
+                        IStartupParameterService.class, IClusteredCacheManager.class });
     }
 
     protected IDataService createDataService() {
@@ -500,21 +547,57 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
             return;
         }
         isStartupDbParametersDifferentFromLastStart = detectStartupDbParametersDifferentFromLastStart();
-        setupDatabase(isStartupDbParametersDifferentFromLastStart);
+        try {
+            setupDatabase(isStartupDbParametersDifferentFromLastStart);
+        } catch (RuntimeException ex) {
+            clusteredCacheManager.broadcastEngineState(getEngineName(), ClusteredEngineState.OFFLINE);
+            throw ex;
+        }
+        clusteredCacheManager.broadcastEngineState(getEngineName(), ClusteredEngineState.STARTING);
         parameterService.setDatabaseHasBeenInitialized(true);
-        String databaseVersion = this.getNodeService().findIdentity() != null ? this.getNodeService().findIdentity().getSymmetricVersion() : null;
+        String databaseVersion = getInstalledDatabaseVersion();
         String softwareVersion = Version.version();
         log.info("SymmetricDS database version : " + databaseVersion);
         log.info("SymmetricDS software version : " + softwareVersion);
         if (databaseVersion != null && !softwareVersion.equals(databaseVersion)) {
             log.info("SymmetricDS database version does not match the current software version, running software upgrade listeners.");
-            List<ISoftwareUpgradeListener> softwareUpgradeListeners = extensionService.getExtensionPointList(ISoftwareUpgradeListener.class);
-            for (ISoftwareUpgradeListener listener : softwareUpgradeListeners) {
-                listener.upgrade(databaseVersion, softwareVersion);
-            }
+            waitForClusterPeerToFinishDbUpgrade();
+            upgradeDatabaseVersion(databaseVersion, softwareVersion);
         }
         parameterService.setDatabaseHasBeenSetup(true);
         dbSetupDone = true;
+    }
+
+    private String getInstalledDatabaseVersion() {
+        Node identity = this.getNodeService().findIdentity();
+        return identity != null ? identity.getSymmetricVersion() : null;
+    }
+
+    private void upgradeDatabaseVersion(String databaseVersion, String softwareVersion) {
+        clusteredCacheManager.broadcastEngineState(getEngineName(), ClusteredEngineState.UPGRADING);
+        try {
+            callUpgradeListeners(databaseVersion, softwareVersion);
+        } catch (Exception ex) {
+            clusteredCacheManager.broadcastEngineState(getEngineName(), ClusteredEngineState.OFFLINE);
+            throw new SymmetricException("Failed to upgrade database from version " + databaseVersion
+                    + " to " + softwareVersion, ex);
+        }
+        clusteredCacheManager.broadcastEngineState(getEngineName(), ClusteredEngineState.STARTING);
+    }
+
+    private void callUpgradeListeners(String databaseVersion, String softwareVersion) {
+        List<ISoftwareUpgradeListener> softwareUpgradeListeners = extensionService.getExtensionPointList(ISoftwareUpgradeListener.class);
+        for (ISoftwareUpgradeListener listener : softwareUpgradeListeners) {
+            listener.upgrade(databaseVersion, softwareVersion);
+            String newDatabaseVersion = getInstalledDatabaseVersion();
+            if (databaseVersion.equals(newDatabaseVersion) || log.isDebugEnabled()) {
+                log.debug("Processed database upgrade listener {}. SymmetricDS database version={}, Prior version={}",
+                        listener.getClass().getName(), newDatabaseVersion, databaseVersion);
+            } else {
+                log.info("Processed database upgrade listener {}. SymmetricDS database version={}",
+                        listener.getClass().getName(), newDatabaseVersion);
+            }
+        }
     }
 
     @Override
@@ -527,7 +610,10 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
                 log.info("Version matches for tables and objects");
             } else {
                 log.info("Checking tables and objects. force={}", force);
+                waitForClusterPeerToFinishDbUpgrade();
+                clusteredCacheManager.broadcastEngineState(getEngineName(), ClusteredEngineState.UPGRADING);
                 symmetricDialect.initTablesAndDatabaseObjects();
+                detectStartupDbParametersDifferentFromLastStart(); // persist hash now that sym_context exists
             }
         } else {
             if (hasSoftwareVersionChanged() && !Version.isDevelopment(Version.version())) {
@@ -718,63 +804,13 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         if (!starting && !started) {
             try {
                 starting = true;
+                setEngineReadinessInAppHealthTracker(false);
                 symmetricDialect.verifyDatabaseIsCompatible();
-                checkForProOnlyDatabase();
+                new ProOnlyDatabaseValidator(platform).validate();
                 setup();
                 if (isConfigured()) {
                     Node node = nodeService.findIdentity();
-                    node = checkSystemIntegrity(node);
-                    isInitialized = true;
-                    if (node != null) {
-                        log.info(
-                                "Starting registered node [group={}, id={}, nodeId={}]",
-                                new Object[] { node.getNodeGroupId(), node.getNodeId(),
-                                        node.getExternalId() });
-                        boolean force = isStartupDbParametersDifferentFromLastStart
-                                || parameterService.is(ParameterConstants.AUTO_SYNC_TRIGGERS_AT_STARTUP_FORCE);
-                        if (force || parameterService.is(ParameterConstants.AUTO_SYNC_TRIGGERS_AT_STARTUP, true)
-                                || triggerRouterService.getActiveTriggerHistories().size() == 0) {
-                            triggerRouterService.syncTriggers(force);
-                        } else {
-                            log.info(ParameterConstants.AUTO_SYNC_TRIGGERS_AT_STARTUP
-                                    + " is turned off");
-                        }
-                        if (parameterService
-                                .is(ParameterConstants.HEARTBEAT_SYNC_ON_STARTUP, false)
-                                || isBlank(node.getDatabaseType())
-                                || !Strings.CS.equals(node.getSyncUrl(),
-                                        parameterService.getSyncUrl())) {
-                            heartbeat(false);
-                        }
-                        if (parameterService.is(ParameterConstants.AUTO_SYNC_CONFIG_AT_STARTUP, true)) {
-                            pullService.pullConfigData(false);
-                        }
-                    } else {
-                        log.info("Starting unregistered node [group={}, externalId={}]",
-                                parameterService.getNodeGroupId(), parameterService.getExternalId());
-                    }
-                    if (jobManager != null) {
-                        jobManager.init();
-                    }
-                    if (startJobs && jobManager != null) {
-                        jobManager.startJobs();
-                    }
-                    if (parameterService.isRegistrationServer()) {
-                        this.updateService.init();
-                    }
-                    if (isFirstStart) {
-                        isFirstStart = false;
-                    } else {
-                        this.clearCaches();
-                    }
-                    lastRestartTime = new Date();
-                    statisticManager.incrementRestart();
-                    startMetricsAggregation();
-                    started = true;
-                    ApplicationHealthTracker.getTracker().setEngineReadiness(getEngineName(), true);
-                    for (ISymmetricEngineLifecycle ext : extensionService.getExtensionPointList(ISymmetricEngineLifecycle.class)) {
-                        ext.started(this);
-                    }
+                    startNodeAndJobs(node, startJobs);
                 } else {
                     log.error("Did not start SymmetricDS.  It has not been configured properly");
                 }
@@ -795,102 +831,191 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         return started;
     }
 
-    protected void checkForProOnlyDatabase() {
-        if (platform instanceof AbstractDatabasePlatform
-                && ((AbstractDatabasePlatform) platform).isDedicatedPlatform()) {
-            return;
-        }
-        DatabaseVersion dbVersion = platform.getDatabaseVersion();
-        if (dbVersion != null) {
-            String dbVersionName = dbVersion.getName();
-            if (dbVersionName != null) {
-                String nameLower = dbVersionName.toLowerCase();
-                if (nameLower.startsWith(DatabaseNamesConstants.ORACLE)
-                        || nameLower.contains("sql server")) {
-                    throw new SymmetricException(
-                            "The detected database platform '%s' is not supported in SymmetricDS open source. "
-                                    + "Some DB platforms, including Oracle and Microsoft SQL Server, require SymmetricDS Pro. "
-                                    + "Contact the SymmetricDS sales team for more information.",
-                            dbVersionName);
-                }
+    private void waitForClusterPeerToFinishDbUpgrade() {
+        String engineName = getEngineName();
+        clusteredCacheManager.broadcastEngineState(engineName, ClusteredEngineState.STARTING);
+        long delayMs = clusteredCacheManager.generatePeerCoordinationDelay();
+        if (clusteredCacheManager.isAnyPeerWithEngineInState(engineName, ClusteredEngineState.STARTING)) {
+            try {
+                log.debug("Waiting {} ms for cluster peer heartbeat messages to arrive", delayMs);
+                Thread.sleep(delayMs);
+            } catch (InterruptedException e) {
+                log.warn("Interrupted while waiting for cluster peer heartbeat messages to arrive!");
+                Thread.currentThread().interrupt();
             }
+        }
+        long startTime = System.currentTimeMillis();
+        long actualWaitTime = 0;
+        while ((actualWaitTime < ServerConstants.CLUSTER_PEER_WAIT_FOR_DBUPGRADE_MS)
+                && clusteredCacheManager.isAnyPeerOnline()
+                && clusteredCacheManager.isAnyPeerWithEngineInState(engineName, ClusteredEngineState.UPGRADING)) {
+            delayMs = clusteredCacheManager.generatePeerCoordinationDelay();
+            log.info("A cluster peer is upgrading the database. Pausing engine startup for {} ms ...", delayMs);
+            try {
+                Thread.sleep(delayMs);
+                delayMs = ServerConstants.CLUSTER_PEER_WAIT_FOR_DBUPGRADE_MS;
+                actualWaitTime = System.currentTimeMillis() - startTime;
+            } catch (InterruptedException e) {
+                log.warn("Interrupted while waiting for cluster peer to complete database upgrade.");
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (actualWaitTime > ServerConstants.CLUSTER_PEER_WAIT_FOR_DBUPGRADE_MS) {
+            log.warn("Waited {} ms for cluster peer to complete database upgrade, but timeout had expired! Proceeding with engine startup...",
+                    actualWaitTime);
+        } else if (log.isDebugEnabled()) {
+            log.debug("Waited {} ms for cluster peer to complete database upgrade. Proceeding with engine startup...", actualWaitTime);
+        }
+    }
+
+    private void startNodeAndJobs(Node node, boolean startJobs) {
+        ensureMetricsServiceIsCreated();
+        node = checkSystemIntegrity(node);
+        isInitialized = true;
+        if (node != null) {
+            refreshClusterPeers(node.getNodeId());
+            log.info("Starting registered node [group={}, id={}, nodeId={}]",
+                    (Object) node.getNodeGroupId(), node.getNodeId(), node.getExternalId());
+            boolean force = isStartupDbParametersDifferentFromLastStart
+                    || parameterService.is(ParameterConstants.AUTO_SYNC_TRIGGERS_AT_STARTUP_FORCE);
+            if (force || parameterService.is(ParameterConstants.AUTO_SYNC_TRIGGERS_AT_STARTUP, true)
+                    || triggerRouterService.getActiveTriggerHistories().size() == 0) {
+                triggerRouterService.syncTriggers(force);
+            } else {
+                log.info(ParameterConstants.AUTO_SYNC_TRIGGERS_AT_STARTUP + " is turned off");
+            }
+            refreshClusterPeers(node.getNodeId());
+            updateNodeHeartbeat();
+            if (parameterService.is(ParameterConstants.AUTO_SYNC_CONFIG_AT_STARTUP, true)) {
+                pullService.pullConfigData(false);
+            }
+        } else {
+            log.info("Starting unregistered node [group={}, externalId={}]",
+                    parameterService.getNodeGroupId(), parameterService.getExternalId());
+        }
+        if (jobManager != null) {
+            jobManager.init();
+        }
+        if (startJobs && jobManager != null) {
+            jobManager.startJobs();
+        }
+        if (parameterService.isRegistrationServer()) {
+            this.updateService.init();
+        }
+        if (isFirstStart) {
+            isFirstStart = false;
+        } else {
+            this.clearCaches();
+        }
+        lastRestartTime = new Date();
+        statisticManager.incrementRestart();
+        startMetricsAggregation();
+        started = true;
+        clusteredCacheManager.broadcastEngineState(getEngineName(), ClusteredEngineState.RUNNING);
+        setEngineReadinessInAppHealthTracker(started);
+        for (ISymmetricEngineLifecycle ext : extensionService.getExtensionPointList(ISymmetricEngineLifecycle.class)) {
+            ext.started(this);
         }
     }
 
     protected Node checkSystemIntegrity(Node node) {
+        checkNodeIdentityMatchesConfiguration(node);
+        checkExtractJobCompatibleWithStreaming(node);
+        if (extensionService.getExtensionPoint(INodePasswordFilter.class) != null) {
+            validateKeystoreIntegrity();
+            node = checkNodeSecurityIntegrity(node);
+        }
+        return node;
+    }
+
+    protected void checkNodeIdentityMatchesConfiguration(Node node) {
         if (node != null && (!node.getExternalId().equals(getParameterService().getExternalId())
                 || !node.getNodeGroupId().equals(getParameterService().getNodeGroupId()))) {
             if (parameterService.is(ParameterConstants.NODE_COPY_MODE_ENABLED, false)) {
                 registrationService.requestNodeCopy();
             } else {
                 throw new SymmetricException(
-                        "The configured state does not match recorded database state.  The recorded external id is '%s' while the configured external id is '%s'. The recorded node group id is '%s' while the configured node group id is '%s'",
-                        new Object[] { node.getExternalId(),
-                                getParameterService().getExternalId(),
-                                node.getNodeGroupId(),
-                                getParameterService().getNodeGroupId() });
+                        "The configured state does not match recorded database state.  The recorded external id is '%s' "
+                                + "while the configured external id is '%s'. The recorded node group id is '%s' while the"
+                                + "configured node group id is '%s'",
+                        new Object[] { node.getExternalId(), getParameterService().getExternalId(),
+                                node.getNodeGroupId(), getParameterService().getNodeGroupId() });
             }
         }
+    }
+
+    protected void checkExtractJobCompatibleWithStreaming(Node node) {
         boolean useExtractJob = parameterService.is(ParameterConstants.INITIAL_LOAD_USE_EXTRACT_JOB, true);
         boolean streamToFile = parameterService.is(ParameterConstants.STREAM_TO_FILE_ENABLED, true);
         if (useExtractJob && !streamToFile) {
             throw new SymmetricException(String.format(
-                    "Node '%s' is configured with conflicting parameters which may result in replication stopping and/or empty load batches. "
-                            + "One of these two parameters needs to be changed: %s=%s and %s=%s",
+                    "Node '%s' is configured with conflicting parameters which may result in replication stopping "
+                            + "and/or empty load batches. One of these two parameters needs to be changed: %s=%s and %s=%s",
                     node != null ? node.getNodeId() : "null", ParameterConstants.INITIAL_LOAD_USE_EXTRACT_JOB,
                     useExtractJob, ParameterConstants.STREAM_TO_FILE_ENABLED, streamToFile));
         }
-        INodePasswordFilter filter = extensionService.getExtensionPoint(INodePasswordFilter.class);
-        if (filter != null) {
-            log.info("Testing keystore integrity");
-            try {
-                securityService.encrypt(ParameterConstants.EXTERNAL_ID);
-            } catch (Exception e) {
-                if (ExceptionUtils.is(e, UnrecoverableKeyException.class)) {
-                    throw new SymmetricException("Failed to open keystore because keystore password is wrong.  "
-                            + "Check javax.net.ssl.keyStorePassword in conf/sym_service.conf and bin/setenv.", e);
-                }
-                throw e;
+    }
+
+    protected void validateKeystoreIntegrity() {
+        try {
+            if (!securityService.isInitialized()) {
+                securityService.init();
             }
-            log.info("Testing node security integrity");
-            Map<String, NodeSecurity> nodeSecurities = nodeService.findAllNodeSecurity(false);
-            List<NodeSecurity> badNodeSecurities = new ArrayList<NodeSecurity>();
-            for (NodeSecurity nodeSecurity : nodeSecurities.values()) {
-                if (StringUtils.isBlank(nodeSecurity.getNodePassword())) {
-                    badNodeSecurities.add(nodeSecurity);
-                }
+            securityService.validateKeystoreIntegrity();
+        } catch (Exception ex) {
+            if (ExceptionUtils.is(ex, UnrecoverableKeyException.class)) {
+                throw new SymmetricException("Failed to open keystore because keystore password is wrong.  "
+                        + "Check javax.net.ssl.keyStorePassword in conf/sym_service.conf and bin/setenv.", ex);
             }
-            if (badNodeSecurities.size() > 0) {
-                List<String> nodeIds = new ArrayList<String>();
-                for (NodeSecurity nodeSecurity : badNodeSecurities) {
-                    nodeIds.add(nodeSecurity.getNodeId());
-                }
-                if (parameterService.is(ParameterConstants.CLUSTER_LOCKING_ENABLED)) {
-                    throw new IllegalStateException("Unable to decrypt " + badNodeSecurities.size()
-                            + " node security rows.  Copy the security/keystore file from a working node in the cluster.  Nodes affected: " + nodeIds);
-                } else if (parameterService.isRegistrationServer()) {
-                    log.error("Found {} bad node securities.  Attempting to re-open registration to fix them.  Nodes affected: {}", badNodeSecurities.size(),
-                            nodeIds);
-                    String myNodeId = nodeService.findIdentityNodeId();
-                    for (NodeSecurity nodeSecurity : badNodeSecurities) {
-                        if (nodeSecurity.getNodeId().equals(myNodeId)) {
-                            log.info("Re-generating my node password");
-                            String password = extensionService.getExtensionPoint(INodeIdCreator.class).generatePassword(node);
-                            nodeSecurity.setNodePassword(password);
-                            nodeService.updateNodeSecurity(nodeSecurity);
-                        } else {
-                            registrationService.reOpenRegistration(nodeSecurity.getNodeId(), true);
-                        }
-                    }
-                } else {
-                    log.error("Found {} bad node securities.  Removing identity and attempting re-registration to fix them.  " +
-                            "You may need to approve the registration request.  Nodes affected: {}", badNodeSecurities.size(), nodeIds);
-                    nodeService.deleteIdentity();
-                    node = null;
-                }
+            throw ex;
+        }
+    }
+
+    protected Node checkNodeSecurityIntegrity(Node node) {
+        log.info("Testing node security integrity");
+        Map<String, NodeSecurity> nodeSecurities = nodeService.findAllNodeSecurity(false);
+        List<NodeSecurity> badNodeSecurities = new ArrayList<NodeSecurity>();
+        for (NodeSecurity nodeSecurity : nodeSecurities.values()) {
+            if (StringUtils.isBlank(nodeSecurity.getNodePassword())) {
+                badNodeSecurities.add(nodeSecurity);
             }
         }
+        if (badNodeSecurities.size() > 0) {
+            node = repairNodeSecurities(node, badNodeSecurities);
+        }
         return node;
+    }
+
+    protected Node repairNodeSecurities(Node node, List<NodeSecurity> badNodeSecurities) {
+        List<String> nodeIds = new ArrayList<String>();
+        for (NodeSecurity nodeSecurity : badNodeSecurities) {
+            nodeIds.add(nodeSecurity.getNodeId());
+        }
+        if (parameterService.is(ParameterConstants.CLUSTER_LOCKING_ENABLED)) {
+            throw new IllegalStateException("Unable to decrypt " + badNodeSecurities.size()
+                    + " node security rows.  Copy the security/keystore file from a working node in the cluster.  Nodes affected: " + nodeIds);
+        } else if (parameterService.isRegistrationServer()) {
+            log.error("Found {} bad node securities.  Attempting to re-open registration to fix them.  Nodes affected: {}",
+                    badNodeSecurities.size(), nodeIds);
+            String myNodeId = nodeService.findIdentityNodeId();
+            for (NodeSecurity nodeSecurity : badNodeSecurities) {
+                if (nodeSecurity.getNodeId().equals(myNodeId)) {
+                    log.info("Re-generating my node password");
+                    String password = extensionService.getExtensionPoint(INodeIdCreator.class).generatePassword(node);
+                    nodeSecurity.setNodePassword(password);
+                    nodeService.updateNodeSecurity(nodeSecurity);
+                } else {
+                    registrationService.reOpenRegistration(nodeSecurity.getNodeId(), true);
+                }
+            }
+            return node;
+        } else {
+            log.error("Found {} bad node securities.  Removing identity and attempting re-registration to fix them.  "
+                    + "You may need to approve the registration request.  Nodes affected: {}", badNodeSecurities.size(),
+                    nodeIds);
+            nodeService.deleteIdentity();
+            return null;
+        }
     }
 
     @Override
@@ -1022,11 +1147,29 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         };
     }
 
+    private void removeEngineFromAppHealthTracker() {
+        IApplicationHealthTracker appHealthTracker = ApplicationHealthTracker.getTracker();
+        if (appHealthTracker != null && parameterService != null) {
+            appHealthTracker.stopTrackingEngine(getEngineName());
+        }
+    }
+
+    private void setEngineReadinessInAppHealthTracker(boolean isReady) {
+        IApplicationHealthTracker appHealthTracker = ApplicationHealthTracker.getTracker();
+        if (appHealthTracker != null && parameterService != null) {
+            appHealthTracker.setEngineReadiness(getEngineName(), isReady);
+        }
+    }
+
     @Override
     public synchronized void stop() {
         log.info("Stopping SymmetricDS externalId={} version={} database={}",
                 new Object[] { parameterService == null ? "?" : parameterService.getExternalId(), Version.version(),
                         symmetricDialect == null ? "?" : symmetricDialect.getName() });
+        removeEngineFromAppHealthTracker();
+        if (metricsService != null) {
+            metricsService.shutdown();
+        }
         if (jobManager != null) {
             jobManager.stopJobs();
         }
@@ -1038,6 +1181,9 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         }
         if (updateService != null) {
             updateService.stop();
+        }
+        if (clusteredCacheManager != null) {
+            clusteredCacheManager.unregisterEngine(this, ClusteredEngineState.STOPPED);
         }
         if (statisticManager != null) {
             List<ProcessInfo> infos = statisticManager.getProcessInfos();
@@ -1082,8 +1228,10 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         removeMeFromMap(registeredEnginesByUrl);
         if (parameterService != null) {
             parameterService.setDatabaseHasBeenInitialized(false);
-            if (getEngineName() != null) {
-                registeredEnginesByName.remove(getEngineName());
+            String engineName = getEngineName();
+            if (engineName != null) {
+                registeredEnginesByName.remove(engineName);
+                this.startupParameterService.unregisterEngine(engineName);
             }
             if (getSyncUrl() != null) {
                 registeredEnginesByUrl.remove(getSyncUrl());
@@ -1092,9 +1240,6 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         stop();
         if (jobManager != null) {
             jobManager.destroy();
-        }
-        if (metricsService != null) {
-            metricsService.shutdown();
         }
     }
 
@@ -1228,10 +1373,26 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         return configurationValid;
     }
 
+    /** Record server heartbeat on start up (to facilitate cluster peer discovery), but sync Node heartbeat only if parameter is set */
+    private void updateNodeHeartbeat() {
+        boolean isBroadcastOfNodeHeartbeatRequired = parameterService.is(ParameterConstants.HEARTBEAT_SYNC_ON_STARTUP, false);
+        dataService.updateNodeHostForCurrentNode(!isBroadcastOfNodeHeartbeatRequired);
+    }
+
     @Override
     public void heartbeat(boolean force) {
         LogUtils.setTreadLogContext(LoggingConstants.CONTEXT_ENGINE, getEngineName());
         dataService.heartbeat(force);
+        refreshClusterPeersFromNodeHost();
+    }
+
+    @Override
+    public int refreshClusterPeersFromNodeHost() {
+        Node identity = nodeService.findIdentity();
+        if (identity == null) {
+            return 0;
+        }
+        return refreshClusterPeers(identity.getNodeId());
     }
 
     @Override
@@ -1278,6 +1439,16 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     }
 
     @Override
+    public boolean isRuntimeDbHealthy() {
+        return databaseHealthTracker == null || databaseHealthTracker.isRuntimeDbHealthy();
+    }
+
+    @Override
+    public DbHealthCheckResult getLastDbHealthCheckResult() {
+        return databaseHealthTracker == null ? null : databaseHealthTracker.getLastResult();
+    }
+
+    @Override
     public boolean isInitialized() {
         return isInitialized;
     }
@@ -1290,6 +1461,11 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     @Override
     public IParameterService getParameterService() {
         return parameterService;
+    }
+
+    @Override
+    public IStartupParameterService getStartupParameterService() {
+        return this.startupParameterService;
     }
 
     @Override
@@ -1592,11 +1768,42 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         return cacheManager;
     }
 
+    @Override
+    public IClusteredCacheManager getClusteredCacheManager() {
+        return clusteredCacheManager;
+    }
+
+    protected int refreshClusterPeers(String nodeId) {
+        if (clusteredCacheManager == null || !clusteredCacheManager.isClusterLockingEnabled() || nodeId == null) {
+            return 0;
+        }
+        long cutoff = System.currentTimeMillis() - ServerConstants.CLUSTER_PEER_OBSOLETE_DEFAULT_MS;
+        String myServerId = clusterService.getServerId();
+        int newPeerCount = 0;
+        for (NodeHost host : nodeService.findNodeHosts(nodeId)) {
+            if (host.getHeartbeatTime() != null && host.getHeartbeatTime().getTime() > cutoff
+                    && !myServerId.equals(host.getHostName())) {
+                if (clusteredCacheManager.addPeer(host.getHostName(), host.getHeartbeatTime(), host.getClusterPartitionId())) {
+                    newPeerCount++;
+                }
+                if (StringUtils.isNotBlank(host.getIpAddress())) {
+                    clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress());
+                }
+            }
+        }
+        log.debug("Refreshed cluster peers for nodeId={}. New peers discovered={}", nodeId, newPeerCount);
+        return newPeerCount;
+    }
+
+    protected String computeCurrentDbParamsHash() {
+        int hashDbParams = parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS);
+        return "0x" + Integer.toHexString(hashDbParams);
+    }
+
     protected boolean detectStartupDbParametersDifferentFromLastStart() {
         boolean dbParamsDifferent = false;
         try {
-            int hashDbParams = parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS);
-            String currentHashDbParamsAsString = "0x" + Integer.toHexString(hashDbParams);
+            String currentHashDbParamsAsString = computeCurrentDbParamsHash();
             String priorHashDbParams = contextService.getString(ContextConstants.STARTUP_DB_OBJECTS_SETUP_HASH);
             if (currentHashDbParamsAsString.equals(priorHashDbParams)) {
                 log.debug("No change in SymmetricDS startup database parameters. Hash {} == {}", currentHashDbParamsAsString,

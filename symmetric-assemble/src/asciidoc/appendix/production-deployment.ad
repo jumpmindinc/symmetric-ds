@@ -1,0 +1,253 @@
+=== CPU and Memory Sizing
+
+Concurrency parameters scale together and should be sized against available CPU cores and the database connection pool, not set independently:
+
+- `pull.thread.per.server.count`, `push.thread.per.server.count`, and `routing.thread.per.server.count` each spawn that many concurrent worker threads per server. Every additional thread is a candidate for a concurrent database connection and a share of CPU time, so size these to the CPU cores available to the JVM, not to the number of nodes being synchronized.
+- `http.concurrent.workers.max` bounds concurrent inbound push/pull HTTP requests per servlet. Its own documentation recommends keeping `db.pool.max.active` at least twice `http.concurrent.workers.max` plus roughly 10 connections of headroom, so request concurrency never starves the pool.
+- For high-throughput sync workloads, set `db.pool.min.idle` equal to `db.pool.max.active`, trading idle-connection overhead for eliminating connection-creation latency during bursts. HikariCP is the default pool (`db.pool.type=hikari`), so this guidance — which comes from HikariCP's own documentation — applies out of the box. Customers are adviced to test `db.pool.type=hikari` in a non-production environment. Apache DBCP2 remains available as a fully supported alternative via `db.pool.type=dbcp2` for deployments that were relying on its specific behavior. During an upgrade, the parameter `db.pool.type=dbcp2` will remain unchanged.
+- There is no universal JVM heap preset. Heap needs scale with channel count and batch size, and are already partly self-protecting via `routing.peek.ahead.memory.threshold.percent`, which caps how much of the heap the routing reader's peek-ahead queue may consume before it disperses non-active transactions to avoid an out-of-memory error. Rather than guessing a static `-Xmx`, enable the `cpu`, `memory`, `loadAverage`, `connectionPool`, `fileHandles`, and `jvmOutOfMemory` <<Monitors>>, size heap and cores from what they show under real load, and re-check after any change to thread-count or batch-size parameters.
+
+=== Sizing the Database Connection Pool
+
+Each endpoint's database connection pool must be large enough to cover every concurrent consumer of that pool, but not so large that it exceeds what the database server itself can accept — a limit that is easy to cross when several endpoints and multiple applications share one database server.
+
+ifdef::pro[]
+
+The Deploy Wizard's connection pool availability check (see <<Endpoint Overview>>) validates the connection pool size before deployment by opening the configured number of connections against each endpoint's database. The pool size it tests, and later deploys with, is driven by the below parameters:
+
+endif::pro[]
+
+ifndef::pro[]
+
+The pool size is driven by the below parameters:
+
+endif::pro[]
+
+- `db.pool.max.active` and `db.pool.min.idle` size the primary connection pool; for an endpoint with a separate runtime database (log-based, time-based, or write-only capture), `target.db.pool.max.active` and `target.db.pool.min.idle` size the application-side pool instead. See <<Parameter List>> for the full description of each, and <<Database Connection Pool>> for how each setting behaves under HikariCP and DBCP2.
+
+ifdef::pro[]
+
+- The number of connections actually drawn from that pool at once depends on the concurrency parameters described under <<CPU and Memory Sizing>> (`http.concurrent.workers.max`, `routing.thread.per.server.count`, `pull.thread.per.server.count`, `push.thread.per.server.count`), plus `initial.load.extract.thread.per.server.count`, which adds one connection per concurrent initial-load extraction thread, and `compare.thread.per.server.count`, which does the same for the Compare & Repair feature. Each of these is a candidate for a concurrent connection, so raising any of them without a corresponding increase to the pool size(s) above narrows the same headroom the connection pool availability check is meant to catch.
+
+endif::pro[]
+
+ifndef::pro[]
+
+- The number of connections actually drawn from that pool at once depends on the concurrency parameters described under <<CPU and Memory Sizing>> (`http.concurrent.workers.max`, `routing.thread.per.server.count`, `pull.thread.per.server.count`, `push.thread.per.server.count`), plus `initial.load.extract.thread.per.server.count`, which adds one connection per concurrent initial-load extraction thread. Each of these is a candidate for a concurrent connection, so raising any of them without a corresponding increase to the pool size(s) above narrows the available headroom.
+
+endif::pro[]
+
+- The `sync.triggers.thread.count.per.server` parameter controls how many connections SymmetricDS uses concurrently while synchronizing triggers, which doesn't happen as frequently as routing, push, or pull. Size it for how quickly trigger sync should complete rather than folding it into the pool's steady-state concurrency budget.
+
+=== Staging Area Placement and Sizing
+
+The <<Staging Area>> writes extraction and load payloads to disk once `stream.to.file.threshold.bytes` is exceeded, specifically to stop large syncs from holding a database connection or JVM heap open for the duration of a network transfer.
+
+In a clustered deployment (see <<Clustering>>), placing staging on a shared network drive rather than local disk is the better default: with `staging.dir` pointed at the share and `cluster.staging.enabled` turned on, a batch extracted in the background by one node can be served by any node, instead of every node re-extracting the same batch. This is the same mechanism that lets local staging be disabled during initial load (`initial.load.use.extract.job.enabled=false`) once shared staging is available.
+
+The trade-off: shared storage now sits directly in the sync data path, so its latency and throughput matter as much as the database's. A share provisioned on an archival or cold-storage tier trades one bottleneck (database connection pressure) for another (staging I/O wait). Provision a low-latency, high-IOPS tier — for example EFS with provisioned throughput on AWS, a premium-tier Azure Files share, or a high-scale Filestore instance on Google Cloud — sized for peak concurrent batch volume, not average. Watch the `disk` monitor against the staging volume the same way the database connection pool is watched, since a full staging volume fails syncs the same way a full database does.
+
+=== Clustering and Networking
+
+Every server or container in a cluster connects to the same runtime database and must agree on a small set of startup parameters.
+Cluster communication starts before any engine is created, so the parameters marked *Startup* below are read once, at startup, from `conf/symmetric-server.properties`, a JVM system property (`-D`) or an environment variable.
+They are ignored when placed in an engine properties file (`engines/*.properties`) or in the <<PARAMETER>> table.
+When the same parameter is set in more than one place, a JVM system property wins over an environment variable, which wins over `conf/symmetric-server.properties`.
+
+Any parameter can be supplied as an environment variable: add the `SYM_` prefix, convert to upper case and replace dots with underscores (`cluster.peer.heartbeat.ms` becomes `SYM_CLUSTER_PEER_HEARTBEAT_MS`).
+An environment variable applies to every engine hosted by that server.
+
+[cols="3,4,2,1,5",options="header"]
+|===
+|Parameter |Environment variable |Default |Startup |Notes
+
+|cluster.lock.enabled
+|SYM_CLUSTER_LOCK_ENABLED
+|false
+|Yes
+|Must be `true` on every member. Enables distributed job locking and the peer heartbeat.
+
+|cluster.server.id
+|SYM_CLUSTER_SERVER_ID
+|host name
+|Yes
+|Must be unique per member. The default works when each member has a stable, unique host name, such as a pod in a Kubernetes StatefulSet.
+
+|cluster.partition.id
+|SYM_CLUSTER_PARTITION_ID
+|generated
+|Yes
+|(Example: `12345678-1111-1111-1111-111111111111`) Must be identical on every member of one cluster and different between clusters that can reach each other on the network. When blank, each member generates a random value and stores it in `conf/cluster-partition.uuid`, which only matches across members when `conf` is a shared volume.
+
+|cluster.peer.discovery
+|SYM_CLUSTER_PEER_DISCOVERY
+|db
+|Yes
+|`db` (peers found through <<NODE_HOST>>, works on every network), `udp` (multicast, single Layer 2 segment only) or `static` (fixed list). `udp` and `static` require SymmetricDS Pro.
+
+|cluster.peer.discovery.static.servers
+|SYM_CLUSTER_PEER_DISCOVERY_STATIC_SERVERS
+|
+|Yes
+|(Optional, rarely needed) Comma-separated `host:port` list, used only with `static` discovery.
+
+|cluster.jcs.port
+|SYM_CLUSTER_JCS_PORT
+|1101
+|Yes
+|TCP port each member listens on for peer messages. Must be open between all members and closed to every other host, because peer traffic is unencrypted.
+
+|cluster.keystore.seed
+|SYM_CLUSTER_KEYSTORE_SEED
+|
+|Yes
+|Base64-encoded 256-bit AES key used when the keystore secret is first created. Must be identical on every member so any member can decrypt values stored in the database. Store it as a secret.
+
+|cluster.staging.enabled
+|SYM_CLUSTER_STAGING_ENABLED
+|false
+|No
+|Set to `true` when `staging.dir` is a volume shared by all members. Required when `initial.load.use.extract.job.enabled` is `true`.
+
+|staging.dir
+|SYM_STAGING_DIR
+|`tmp`
+|No
+|Path to the shared staging volume. Set it in the engine properties file or as an environment variable. `SYM_STAGING_DIR` also sets `java.io.tmpdir`.
+
+|cluster.peer.heartbeat.ms
+|SYM_CLUSTER_PEER_HEARTBEAT_MS
+|3000
+|No
+|Interval between heartbeats sent to peers.
+
+|cluster.peer.stale.ms
+|SYM_CLUSTER_PEER_STALE_MS
+|9000
+|No
+|A peer that sends no heartbeat for this long is treated as crashed, and its locks are released.
+
+|cluster.peer.obsolete.ms
+|SYM_CLUSTER_PEER_OBSOLETE_MS
+|28800000
+|No
+|Age at which the record of a departed peer is purged.
+
+|cluster.lock.timeout.ms
+|SYM_CLUSTER_LOCK_TIMEOUT_MS
+|7200000
+|No
+|Safety timeout that releases an abandoned lock.
+
+|sync.url
+|SYM_SYNC_URL
+|
+|No
+|The load balancer URL, identical on every member. Must end with `/sync/` followed by the engine name.
+|===
+
+See <<Firewall and Network Requirements>> for the TCP and HTTP(S) ports used between cluster members and from the load balancer.
+
+==== Peer Discovery by Environment
+
+Peer discovery uses <<NODE_HOST>> by default (`cluster.peer.discovery=db`): each member records itself in the runtime database and connects to the other members over TCP, which works on every network.
+UDP multicast (`cluster.peer.discovery=udp`) is an option only where every member shares one Layer 2 segment.
+Every environment below needs the same base parameters, set on every member in `conf/symmetric-server.properties` or as environment variables:
+
+* `cluster.lock.enabled=true` (`SYM_CLUSTER_LOCK_ENABLED=true`)
+* `cluster.partition.id` (`SYM_CLUSTER_PARTITION_ID`) set to one shared value, for example a UUID generated once for the cluster
+* `cluster.keystore.seed` (`SYM_CLUSTER_KEYSTORE_SEED`) set to one shared value
+
+Physical Servers or Virtual Machines:: Multicast works when every server is on the same VLAN or subnet (Layer 2 segment). Consult your network administrator before relying on UDP.
++
+Recommended parameters: the base parameters, plus `cluster.peer.discovery=udp` (`SYM_CLUSTER_PEER_DISCOVERY=udp`, SymmetricDS Pro) on a single Layer 2 segment, or `cluster.peer.discovery=db` (`SYM_CLUSTER_PEER_DISCOVERY=db`) on any other network.
+
+Docker Compose:: A user-defined network on a single Docker host delivers multicast to every attached SymmetricDS container. Multi-host Docker (Swarm overlay networks) does not deliver multicast.
++
+Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=udp` (SymmetricDS Pro) on a single host, or `SYM_CLUSTER_PEER_DISCOVERY=db` for Swarm and multi-host deployments.
+
+AWS (ECS, EKS, Fargate):: AWS VPCs do not support multicast or broadcast traffic, regardless of subnet or security group configuration.
++
+Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db`, a unique and stable `cluster.server.id` per task or pod (a StatefulSet host name, or `SYM_CLUSTER_SERVER_ID`), and TCP port 1101 open between members in the security group.
+
+Azure Kubernetes Service:: Azure VNets and the AKS CNI plugins (Azure CNI, kubenet) do not forward multicast between pods.
++
+Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db`, a unique and stable `cluster.server.id` per pod (a StatefulSet host name, or `SYM_CLUSTER_SERVER_ID`), and TCP port 1101 open between pods.
+
+Google Kubernetes Engine:: Google Cloud documents VPC multicast and broadcast as unsupported.
++
+Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db`, a unique and stable `cluster.server.id` per pod (a StatefulSet host name, or `SYM_CLUSTER_SERVER_ID`), and TCP port 1101 open between pods.
+
+Oracle Cloud Infrastructure (OCI/OKE):: OCI VCNs disallow the Class D address range (224.0.0.0-239.255.255.255) used for multicast.
++
+Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db`, a unique and stable `cluster.server.id` per pod (a StatefulSet host name, or `SYM_CLUSTER_SERVER_ID`), and TCP port 1101 open between pods.
+
+Akamai Cloud (Linode/LKE):: Standard LKE clusters cannot join a VPC (VPC support is limited to LKE-Enterprise), so pods have the same multicast gap as the managed Kubernetes offerings above. Linode VMs on legacy private networking share a real Layer 2 segment and support multicast like physical servers.
++
+Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db`, a unique and stable `cluster.server.id` per pod, and TCP port 1101 open between pods on LKE. For Linode VMs on legacy private networking, `cluster.peer.discovery=udp` (SymmetricDS Pro) or `db`.
+
+==== Container and Kubernetes Checklist
+
+* Mount the same four volumes on every container: `engines`, `conf`, `security` and `tmp` (staging).
+* Set `SYM_CLUSTER_LOCK_ENABLED=true`, `SYM_CLUSTER_PARTITION_ID`, `SYM_CLUSTER_PEER_DISCOVERY=db` and `SYM_CLUSTER_KEYSTORE_SEED` in the container or pod specification. The container image starts Java directly, so settings in `conf/sym_service.conf` have no effect.
+* Give each container a unique, stable host name (for example a StatefulSet), or set `SYM_CLUSTER_SERVER_ID` per container.
+* Set `cluster.staging.enabled=true` and point `staging.dir` at the shared `tmp` volume.
+* Open TCP `cluster.jcs.port` (1101 by default) between containers, and route the load balancer to the HTTP(S) port (31415 by default).
+* Set `sync.url` to the load balancer URL, ending with `/sync/` and the engine name.
+* Confirm the cluster formed: every member logs `Cluster peer heartbeat completed: Active peers=N (plus myself)`, where N is the number of members minus one.
+
+==== Troubleshooting
+
+[cols="1,1",options="header"]
+|===
+|Log message |Resolution
+
+|`cluster.lock.enabled is set to true in the engine properties, but this node actually started with value=false`
+|`cluster.lock.enabled` is set in an engine properties file. Move it to `conf/symmetric-server.properties` or `SYM_CLUSTER_LOCK_ENABLED`, and restart.
+
+|`Ignoring parameter cluster.lock.enabled found in the database because it is not database-overridable`
+|The value in `sym_parameter` is ignored, for example a row set before or during the 3.18 upgrade. Set the parameter in `conf/symmetric-server.properties` or its environment variable, and delete the row.
+
+|`Rejecting cluster peer due to partition ID mismatch`
+|Members generated different partition ids. Set the same `cluster.partition.id` on every member.
+
+|`Unsupported value for parameter cluster.peer.discovery`
+|Use `db`, `udp` or `static`. `udp` and `static` require SymmetricDS Pro.
+
+|`The engine is named X but the sync.url property does not end with the same engine name`
+|Change `sync.url`, and the matching load balancer path rule, to end with `/sync/X`.
+
+|`The initial load extract job cannot be used when cluster locking is enabled but staging is not clustered`
+|Set `cluster.staging.enabled=true` with shared staging, or set `initial.load.use.extract.job.enabled=false`.
+|===
+
+=== Security Hardening
+
+- Disable `auto.registration` once all expected nodes have been provisioned. Leaving registration open in production lets any client that can reach the sync URL register as a node.
+- `cluster.jcs.port` carries plain serialized Java objects with no transport-level encryption or authentication, per its own parameter description. The `sym.secret`-based AES encryption described in <<Clustering>> protects the message payload, but the raw socket itself is unauthenticated, so the port must stay on a private, firewalled subnet exactly as <<Firewall and Network Requirements>> describes — the same applies to the UDP discovery port.
+- Never reuse example/default credentials from a lab or sample environment in Production!
+- Grant the SymmetricDS database user only the privileges it needs against the schemas it synchronizes; avoid handing it broader account privileges than the sync workload requires.
+- Enforce HTTPS end-to-end. If TLS terminates at the load balancer rather than at each node, confirm the load-balancer-to-node hop is also encrypted, or is on a network segment trusted to the same degree as the one required for `cluster.jcs.port`.
+
+ifdef::pro[]
+- Where nodes are reachable from networks that are not fully trusted, consider requiring a bearer token from an identity provider on every sync request, in addition to the node's own security token. See <<Bearer Token Authentication>> and <<Token-Based Authentication in Enterprise Deployments>>.
+
+=== Token-Based Authentication in Enterprise Deployments
+
+Bearer token authentication (see <<Bearer Token Authentication>>) fits deployments where an identity provider already vouches for the devices that run the nodes, such as stores or other remote sites that sync with a hub, and the organization wants the hub to accept sync requests only from devices that hold a current token. The following scenarios cover how to plan for it.
+
+Which nodes send and which validate:: A node that makes outbound sync calls to a parent sends a token (`http.jwt.client.send.enabled`). A node that receives sync calls validates (`http.jwt.server.validation.enabled`). A node in the middle tier does both. Registration requests are validated too, so a node that has no token cannot register. Each node that sends needs software that keeps a current token in the file named by `http.jwt.client.token.location`, and the <<Refresh Cache Job>> enabled so that the new token is picked up.
+
+Rolling out to an existing network:: Do not enable validation on a hub before its nodes can send tokens, or they will be locked out. Roll out in this order. First, deliver tokens to the nodes and enable sending, which can be done for a node group at a time from the Configure -> Details -> Parameters screen. Second, enable validation on the hubs with `http.jwt.server.enforce.enabled=false`, so that failures are only logged. Third, review the hub logs until no node is reported as failing. Finally, set `http.jwt.server.enforce.enabled=true` and restart the hubs.
+
+Hubs behind a load balancer, gateway, or in the cloud:: Terminate TLS so that the token never crosses a network unencrypted. The `ping`, `info`, and health endpoints are not checked for a token, so do not expose them to untrusted networks, or protect them at the gateway. Make sure that the gateway passes the `Authorization` header on to SymmetricDS unchanged.
+
+Remote sites with an unreliable WAN:: Set `http.jwt.server.offline.leniency.minutes` to the longest outage that a site must survive without losing sync. While the identity provider is unreachable, the hub accepts a token that expired within that time. Make sure that every hub can reach the identity provider at least once before it goes into service, because the signing keys are fetched from the identity provider and then kept on disk. See <<Network Outages and Token Expiration>>.
+
+Token lifetime and clocks:: The identity provider decides how long a token lives. Make sure that the software that writes the token file renews it well before it expires, and keep the clocks of nodes synchronized, for example with NTP, because the check of the expiration is made against the clock of the receiving node.
+
+Recovering from an identity provider problem:: If a misconfiguration or an identity provider outage rejects valid requests, set `http.jwt.server.validation.enabled` to `false` in the database of the affected node. It is read on every request, so it takes effect without a restart. Restrict who can change parameters, because this switch turns the check off.
+
+REST API access:: REST calls to a node can use either a REST API key or, for `GET` calls only, a bearer token. Use REST API keys for automation that must change something. See <<Authenticating REST Calls with a Bearer Token>>.
+
+endif::pro[]

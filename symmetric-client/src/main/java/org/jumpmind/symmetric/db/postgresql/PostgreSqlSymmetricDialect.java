@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -21,6 +21,7 @@
 package org.jumpmind.symmetric.db.postgresql;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
@@ -55,6 +56,8 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
     static final String SQL_FUNCTION_INSTALLED = " select count(*) from information_schema.routines " +
             " where routine_name = '$(functionName)' and specific_schema = '$(defaultSchema)'";
     static final String SQL_SELECT_TRANSACTIONS = "select min(a.xact_start) from pg_stat_activity a join pg_catalog.pg_locks l on l.pid = a.pid  where l.mode = 'RowExclusiveLock'";
+    // Arbitrary fixed key for the database install advisory lock; stable across JVMs since String.hashCode() is specified, not implementation-defined.
+    static final long DATABASE_INSTALL_LOCK_KEY = "org.jumpmind.symmetric.database.install".hashCode();
     private Boolean supportsTransactionId = null;
     protected String sharedTriggersDisabledFunction;
     protected String sharedNodeDisabledFunction;
@@ -80,12 +83,33 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
             }
         }
         platform.getDatabaseInfo().setGeneratedColumnsSupported(databaseMajorVersion >= 12);
+        platform.getDatabaseInfo().setPersistedGeneratedColumnsSupported(databaseMajorVersion >= 12);
+        platform.getDatabaseInfo().setNonPersistedGeneratedColumnsSupported(databaseMajorVersion >= 18);
         platform.getDatabaseInfo().setTriggersCreateOrReplaceSupported(versionSupportsReplaceTriggers);
         sharedTriggersDisabledFunction = this.parameterService.getTablePrefix() + "_triggers_disabled";
         sharedNodeDisabledFunction = this.parameterService.getTablePrefix() + "_node_disabled";
         sharedReadLargeObjectFunction = this.parameterService.getTablePrefix() + "_largeobject";
         log.debug("Detected database version: major={}, minor={}, SupportsReplaceTriggers={}", databaseMajorVersion, databaseMinorVersion,
                 versionSupportsReplaceTriggers);
+    }
+
+    /**
+     * Uses a transaction-scoped Postgres advisory lock so concurrent engines starting against the same empty database serialize their schema install instead of
+     * racing to create the same tables. The lock is tied to this transaction (not the session), so it releases automatically on commit/rollback even though the
+     * DDL statements in {@code createOrAlterTablesIfNecessary()} run over the platform's normal pooled connections, not this one.
+     */
+    @Override
+    protected ISqlTransaction acquireDatabaseInstallLock() {
+        ISqlTransaction transaction = platform.getSqlTemplate().startSqlTransaction();
+        try {
+            log.info("Waiting to acquire database install lock before checking for SymmetricDS tables that need created or altered");
+            transaction.execute("select pg_advisory_xact_lock(" + DATABASE_INSTALL_LOCK_KEY + ")");
+            log.info("Acquired database install lock");
+            return transaction;
+        } catch (RuntimeException ex) {
+            transaction.close();
+            throw ex;
+        }
     }
 
     @Override
@@ -291,9 +315,9 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
         return "select set_config('" + SYNC_TRIGGERS_DISABLED_VARIABLE + "', '1', false)";
     }
 
-    private String getDisableSyncNodeSql(String nodeId) {
+    private String getDisableSyncNodeSql() {
         nodeDisabledCount++;
-        return "select set_config('" + SYNC_NODE_DISABLED_VARIABLE + "', '" + nodeId + "', false)";
+        return "select set_config('" + SYNC_NODE_DISABLED_VARIABLE + "', ?, false)";
     }
 
     private String getEnableSyncTriggersSql() {
@@ -309,10 +333,7 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
     @Override
     public void disableSyncTriggers(ISqlTransaction transaction, String nodeId) {
         transaction.prepareAndExecute(getDisableSyncTriggersSql());
-        if (nodeId == null) {
-            nodeId = "";
-        }
-        transaction.prepareAndExecute(getDisableSyncNodeSql(nodeId));
+        transaction.prepareAndExecute(getDisableSyncNodeSql(), Objects.toString(nodeId, ""));
     }
 
     @Override
@@ -323,9 +344,10 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
 
     @Override
     public void disableSyncTriggers(Connection connection, String nodeId) {
-        try (Statement stmt = connection.createStatement()) {
+        try (Statement stmt = connection.createStatement(); PreparedStatement nodeStmt = connection.prepareStatement(getDisableSyncNodeSql())) {
             stmt.execute(getDisableSyncTriggersSql());
-            stmt.execute(getDisableSyncNodeSql(Objects.toString(nodeId, "")));
+            nodeStmt.setString(1, Objects.toString(nodeId, ""));
+            nodeStmt.execute();
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }

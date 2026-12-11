@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -24,6 +24,7 @@ import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
 import java.nio.charset.Charset;
 import java.sql.DataTruncation;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -40,6 +41,7 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.map.CaseInsensitiveMap;
@@ -63,6 +65,7 @@ import org.jumpmind.db.sql.DmlStatement.DmlType;
 import org.jumpmind.db.sql.ISqlReadCursor;
 import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTransaction;
+import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.db.sql.InvalidSqlException;
 import org.jumpmind.db.sql.Row;
 import org.jumpmind.db.sql.SqlException;
@@ -80,6 +83,7 @@ import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.db.SequenceIdentifier;
 import org.jumpmind.symmetric.ext.IHeartbeatListener;
+import org.jumpmind.symmetric.ext.SyncEventNotifier;
 import org.jumpmind.symmetric.io.data.Batch;
 import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.CsvUtils;
@@ -183,15 +187,7 @@ public class DataService extends AbstractService implements IDataService {
                                             triggerHistory,
                                             trigger.getChannelId(),
                                             targetNode,
-                                            String.format(
-                                                    "delete from %s where target_node_id='%s' and source_node_id='%s' and trigger_id='%s' and router_id='%s'",
-                                                    TableConstants
-                                                            .getTableName(
-                                                                    tablePrefix,
-                                                                    TableConstants.SYM_TABLE_RELOAD_REQUEST),
-                                                    request.getTargetNodeId(), request
-                                                            .getSourceNodeId(), request
-                                                                    .getTriggerId(), request.getRouterId()),
+                                            buildDeleteTableReloadRequestSql(request),
                                             false, -1, null, null);
                                 }
                                 deleteTableReloadRequest(transaction, request);
@@ -1176,14 +1172,14 @@ public class DataService extends AbstractService implements IDataService {
                         }
                         extractRequests = insertLoadBatchesForReload(targetNode, loadId, createBy, triggerHistories,
                                 triggerRoutersByHistoryId, transactional, transaction, mapReloadRequests, processInfo, null, extractRequests, isFullLoad);
+                        int fileSyncBatches = insertFileSyncBatchForReload(targetNode, loadId, createBy, transactional,
+                                transaction, mapReloadRequests, isFullLoad, processInfo);
                         finalizeBatchCount += insertSqlEventsAfterReload(targetNode, nodeIdRecord, loadId, createBy,
                                 transactional, transaction, reverse,
                                 triggerHistories, triggerRoutersByHistoryId,
                                 mapReloadRequests, isFullLoad, symNodeSecurityReloadChannel);
                         insertDeferredIndexBatchesForReload(targetNode, loadId, createBy,
                                 triggerHistories, triggerRoutersByHistoryId, transaction, mapReloadRequests);
-                        int fileSyncBatches = insertFileSyncBatchForReload(targetNode, loadId, createBy, transactional,
-                                transaction, mapReloadRequests, isFullLoad, processInfo);
                         if (reloadRequests != null && reloadRequests.size() > 0) {
                             updateTableReloadStatusTableCount(platform.supportsMultiThreadedTransactions() ? null : transaction, loadId,
                                     sourceNode.getNodeId(), totalTableCount + fileSyncBatches);
@@ -1207,9 +1203,11 @@ public class DataService extends AbstractService implements IDataService {
                             }
                             log.info("Table reload request(s) for load id " + loadId + " have been processed.");
                         }
-                        update_outgoing_batch_and_extract_request_for_processing(transaction, sourceNode.getNodeId(), targetNode.getNodeId(), loadId);
+                        TableReloadStatus status = getTableReloadStatusByLoadIdAndSourceNodeId(loadId, sourceNode.getNodeId());
+                        update_outgoing_batch_and_extract_request_for_processing(transaction, status, targetNode.getNodeId(), loadId);
                         checkInterrupted();
                         transaction.commit();
+                        notifyLoadStarted(status, targetNode.getNodeId());
                     } catch (Error ex) {
                         if (transaction != null) {
                             transaction.rollback();
@@ -1251,6 +1249,12 @@ public class DataService extends AbstractService implements IDataService {
         return extractRequests;
     }
 
+    private void notifyLoadStarted(TableReloadStatus status, String targetNodeId) {
+        if (status != null) {
+            SyncEventNotifier.loadStarted(engine, null, status, targetNodeId);
+        }
+    }
+
     private long generateNewLoadId(ISqlTransaction transaction) {
         long loadId;
         if (platform.supportsMultiThreadedTransactions()) {
@@ -1262,8 +1266,7 @@ public class DataService extends AbstractService implements IDataService {
     }
 
     private void update_outgoing_batch_and_extract_request_for_processing(
-            ISqlTransaction transaction, String sourceNodeId, String targetNodeId, long loadId) {
-        TableReloadStatus status = getTableReloadStatusByLoadIdAndSourceNodeId(loadId, sourceNodeId);
+            ISqlTransaction transaction, TableReloadStatus status, String targetNodeId, long loadId) {
         if (status != null) {
             long startDataBatchId = status.getStartDataBatchId();
             long endDataBatchId = status.getEndDataBatchId();
@@ -2697,10 +2700,23 @@ public class DataService extends AbstractService implements IDataService {
         }
     }
 
+    protected String buildDeleteTableReloadRequestSql(TableReloadRequest request) {
+        return String.format("delete from %s where target_node_id=%s and source_node_id=%s and trigger_id=%s and router_id=%s",
+                TableConstants.getTableName(tablePrefix, TableConstants.SYM_TABLE_RELOAD_REQUEST),
+                SqlUtils.toStringLiteral(request.getTargetNodeId()),
+                SqlUtils.toStringLiteral(request.getSourceNodeId()),
+                SqlUtils.toStringLiteral(request.getTriggerId()),
+                SqlUtils.toStringLiteral(request.getRouterId()));
+    }
+
+    protected static String buildNodeIdWhereClause(String nodeId) {
+        return " t.node_id = " + SqlUtils.toStringLiteral(nodeId);
+    }
+
     private void insertNodeSecurityUpdate(ISqlTransaction transaction, String nodeIdRecord,
             String targetNodeId, boolean isLoad, long loadId, String createBy, String channelId) {
         Data data = createData(transaction, null, null, tablePrefix + "_node_security",
-                " t.node_id = '" + nodeIdRecord + "'");
+                buildNodeIdWhereClause(nodeIdRecord));
         if (data != null) {
             insertDataAndDataEventAndOutgoingBatch(transaction, data, targetNodeId,
                     isLoad, loadId, createBy, Status.LS, channelId, -1);
@@ -3612,6 +3628,15 @@ public class DataService extends AbstractService implements IDataService {
     }
 
     @Override
+    public void updateNodeHostForCurrentNode(boolean bypassTrigger) {
+        if (bypassTrigger) {
+            engine.getNodeService().updateNodeHostForCurrentNode(true);
+        } else {
+            heartbeat(false);
+        }
+    }
+
+    @Override
     public List<Number> listDataIds(long batchId, String nodeId) {
         return sqlTemplateDirty.query(getSql("selectEventDataIdsSql", getDataOrderBy()),
                 new NumberMapper(), batchId, nodeId);
@@ -4043,9 +4068,23 @@ public class DataService extends AbstractService implements IDataService {
      */
     @Override
     public int reCaptureData(long minDataId, long maxDataId) {
+        return reCaptureData(minDataId, maxDataId, this::findData);
+    }
+
+    @Override
+    public int reCaptureData(long minDataId, long maxDataId, Date createTimeCutoff) {
+        return reCaptureData(minDataId, maxDataId, (startDataId, endDataId) -> findDataOlderThan(startDataId, endDataId, createTimeCutoff));
+    }
+
+    protected List<Data> findDataOlderThan(long startDataId, long endDataId, Date createTimeCutoff) {
+        return sqlTemplateDirty.query(getSql("selectData", "whereDataIdBetweenOlderThan"), new DataMapper(), startDataId, endDataId,
+                new Timestamp(createTimeCutoff.getTime()));
+    }
+
+    protected int reCaptureData(long minDataId, long maxDataId, BiFunction<Long, Long, List<Data>> dataFinder) {
         long queryStartDataId = minDataId;
         long queryEndDataId = Long.min(minDataId + RECAPTURE_DATA_COMMIT_LIMIT - 1, maxDataId);
-        List<Data> dataList = findData(queryStartDataId, queryEndDataId);
+        List<Data> dataList = dataFinder.apply(queryStartDataId, queryEndDataId);
         if (dataList == null || dataList.size() < 1) {
             return 0;
         }
@@ -4059,7 +4098,7 @@ public class DataService extends AbstractService implements IDataService {
             if (queryStartDataId > maxDataId) {
                 break;
             }
-            dataList = findData(queryStartDataId, queryEndDataId);
+            dataList = dataFinder.apply(queryStartDataId, queryEndDataId);
         }
         return reCapturedCount;
     }

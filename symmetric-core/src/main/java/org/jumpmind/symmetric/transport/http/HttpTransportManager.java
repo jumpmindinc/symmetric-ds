@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -50,9 +50,11 @@ import org.jumpmind.symmetric.transport.AbstractTransportManager;
 import org.jumpmind.symmetric.transport.IHttpConnectionHandler;
 import org.jumpmind.symmetric.transport.IIncomingTransport;
 import org.jumpmind.symmetric.transport.IOutgoingWithResponseTransport;
+import org.jumpmind.symmetric.transport.ISecurityAuthenticationProvider;
 import org.jumpmind.symmetric.transport.ITransportManager;
 import org.jumpmind.symmetric.transport.TransportUtils;
 import org.jumpmind.symmetric.web.WebConstants;
+import org.jumpmind.util.AppUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,33 +65,49 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     private static final Logger log = LoggerFactory.getLogger(HttpTransportManager.class);
     public static final int DEFAULT_MAX_FORM_KEYS = 100000;
     protected ISymmetricEngine engine;
-    protected Map<String, String> sessionIdByUri = new HashMap<String, String>();
-    protected boolean useHeaderSecurityToken;
-    protected boolean useSessionAuth;
+    protected ISecurityAuthenticationProvider securityAuthenticationProvider;
     protected int backOffPostCount;
+    protected ReservationCookieManager reservationCookieManager;
 
+    /**
+     * @deprecated A manager created without an engine has no extension service or security authentication provider, so it cannot open connections. Use
+     *             {@link #HttpTransportManager(ISymmetricEngine)}. This constructor will be removed in 3.19.
+     */
+    @Deprecated(since = "3.18", forRemoval = true)
     public HttpTransportManager() {
     }
 
     public HttpTransportManager(ISymmetricEngine engine) {
-        super(engine.getExtensionService());
+        super(engine == null ? null : engine.getExtensionService());
         this.engine = engine;
-        useHeaderSecurityToken = engine.getParameterService().is(ParameterConstants.TRANSPORT_HTTP_USE_HEADER_SECURITY_TOKEN);
-        useSessionAuth = engine.getParameterService().is(ParameterConstants.TRANSPORT_HTTP_USE_SESSION_AUTH);
+        if (engine != null) {
+            this.securityAuthenticationProvider = createSecurityAuthenticationProvider(engine);
+            reservationCookieManager = new ReservationCookieManager(engine);
+        }
+    }
+
+    public ReservationCookieManager getReservationCookieManager() {
+        return reservationCookieManager;
+    }
+
+    protected ISecurityAuthenticationProvider createSecurityAuthenticationProvider(ISymmetricEngine engine) {
+        return AppUtils.newInstance(ISecurityAuthenticationProvider.class, DefaultSecurityAuthenticationProvider.class, new Object[] { engine },
+                new Class<?>[] { ISymmetricEngine.class });
     }
 
     public int sendCopyRequest(Node local) throws IOException {
         StringBuilder data = new StringBuilder();
         Map<String, BatchId> batchIds = engine.getIncomingBatchService().findMaxBatchIdsByChannel();
         for (String channelId : batchIds.keySet()) {
-            if (!Constants.CHANNEL_CONFIG.equals(channelId) && !Constants.CHANNEL_HEARTBEAT.equals(channelId) && !Constants.CHANNEL_SYSTEM.equals(channelId)) {
+            if (!Constants.CHANNEL_CONFIG.equals(channelId) && !Constants.CHANNEL_HEARTBEAT.equals(channelId)
+                    && !Constants.CHANNEL_SYSTEM.equals(channelId)) {
                 BatchId batchId = batchIds.get(channelId);
                 append(data, channelId + "-" + batchId.getNodeId(), batchId.getBatchId());
             }
         }
-        String securityToken = engine.getNodeService().findNodeSecurity(local.getNodeId())
-                .getNodePassword();
-        String url = addNodeInfo(engine.getParameterService().getRegistrationUrl() + "/" + WebConstants.URL_COPY, local.getNodeId(), securityToken, false);
+        String securityToken = engine.getNodeService().findNodeSecurity(local.getNodeId()).getNodePassword();
+        String url = addNodeInfo(engine.getParameterService().getRegistrationUrl() + "/" + WebConstants.URL_COPY,
+                local.getNodeId(), securityToken, false);
         url = add(url, WebConstants.EXTERNAL_ID, engine.getParameterService().getExternalId(), "&");
         url = add(url, WebConstants.NODE_GROUP_ID, engine.getParameterService().getNodeGroupId(), "&");
         log.info("Contact server to do node copy using a url of: " + url);
@@ -99,8 +117,9 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     @Override
     public int sendStatusRequest(Node local, Map<String, String> statuses) throws IOException {
         String securityToken = engine.getNodeService().findNodeSecurity(local.getNodeId()).getNodePassword();
-        String url = addNodeInfo(engine.getParameterService().getRegistrationUrl() + "/" + WebConstants.URL_PUSHSTATUS + "/", local.getNodeId(), securityToken,
-                false);
+        String url = addNodeInfo(
+                engine.getParameterService().getRegistrationUrl() + "/" + WebConstants.URL_PUSHSTATUS + "/",
+                local.getNodeId(), securityToken, false);
         url = add(url, WebConstants.EXTERNAL_ID, engine.getParameterService().getExternalId(), "&");
         url = add(url, WebConstants.NODE_GROUP_ID, engine.getParameterService().getNodeGroupId(), "&");
         for (String key : statuses.keySet()) {
@@ -110,13 +129,13 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
         return sendMessage(URI.create(url).toURL(), local.getNodeId(), securityToken, null, "");
     }
 
-    public int sendAcknowledgement(Node remote, List<IncomingBatch> list, Node local,
-            String securityToken, String registrationUrl) throws IOException {
+    public int sendAcknowledgement(Node remote, List<IncomingBatch> list, Node local, String securityToken,
+            String registrationUrl) throws IOException {
         return sendAcknowledgement(remote, list, local, securityToken, null, registrationUrl);
     }
 
-    public int sendAcknowledgement(Node remote, List<IncomingBatch> list, Node local,
-            String securityToken, Map<String, String> requestProperties, String registrationUrl) throws IOException {
+    public int sendAcknowledgement(Node remote, List<IncomingBatch> list, Node local, String securityToken,
+            Map<String, String> requestProperties, String registrationUrl) throws IOException {
         int statusCode = HttpConnection.HTTP_OK;
         if (list != null && list.size() > 0) {
             int maxFormKeys = engine.getParameterService().getInt(ParameterConstants.TRANSPORT_MAX_FORM_KEYS);
@@ -127,23 +146,29 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
                 maxFormKeys /= 2;
             }
             int maxByteSize = engine.getParameterService().getInt(ParameterConstants.TRANSPORT_MAX_BYTES_TO_SYNC);
-            for (String data : getAcknowledgementData(remote.requires13Compatiblity(), local.getNodeId(), list, maxFormKeys, maxByteSize)) {
+            for (String data : getAcknowledgementData(remote.requires13Compatiblity(), local.getNodeId(), list,
+                    maxFormKeys, maxByteSize)) {
                 log.debug("Sending ack: {}", data);
                 statusCode = sendMessage("ack", remote, local, data, securityToken, requestProperties, registrationUrl);
                 if (statusCode != HttpConnection.HTTP_OK) {
-                    if (statusCode != WebConstants.REGISTRATION_REQUIRED && statusCode != WebConstants.REGISTRATION_PENDING
+                    if (statusCode != WebConstants.REGISTRATION_REQUIRED
+                            && statusCode != WebConstants.REGISTRATION_PENDING
                             && statusCode != WebConstants.SYNC_DISABLED && statusCode != WebConstants.SC_FORBIDDEN
-                            && statusCode != WebConstants.SC_AUTH_EXPIRED) {
+                            && statusCode != WebConstants.SC_AUTH_EXPIRED && statusCode != WebConstants.SC_SERVICE_BUSY) {
                         if (maxFormKeys > 0 && maxFormKeys <= FORM_KEYS_PER_BATCH) {
-                            log.error("Ack received a {} response from node {}. The form key limit of {} cannot be reduced any further.",
+                            log.error(
+                                    "Ack received a {} response from node {}. The form key limit of {} cannot be reduced any further.",
                                     statusCode, remote.getNodeId(), maxFormKeys);
                         } else {
                             backOffPostCount++;
                             if (maxFormKeys > FORM_KEYS_PER_BATCH) {
-                                log.warn("Ack received a {} response from node {}. The form key limit will be reduced from {} to {} during the next attempt.",
-                                        statusCode, remote.getNodeId(), maxFormKeys, Math.max(maxFormKeys / 2, FORM_KEYS_PER_BATCH));
+                                log.warn(
+                                        "Ack received a {} response from node {}. The form key limit will be reduced from {} to {} during the next attempt.",
+                                        statusCode, remote.getNodeId(), maxFormKeys,
+                                        Math.max(maxFormKeys / 2, FORM_KEYS_PER_BATCH));
                             } else {
-                                log.warn("Ack received a {} response from node {}. A form key limit of {} will take effect during the next attempt.",
+                                log.warn(
+                                        "Ack received a {} response from node {}. A form key limit of {} will take effect during the next attempt.",
                                         statusCode, remote.getNodeId(), DEFAULT_MAX_FORM_KEYS / 2);
                             }
                         }
@@ -163,13 +188,14 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
         }
     }
 
-    protected int sendMessage(String action, Node remote, Node local, String data,
-            String securityToken, Map<String, String> requestProperties, String registrationUrl) throws IOException {
-        return sendMessage(URI.create(buildURL(action, remote, local, securityToken, registrationUrl)).toURL(), local.getNodeId(), securityToken,
-                requestProperties, data);
+    protected int sendMessage(String action, Node remote, Node local, String data, String securityToken,
+            Map<String, String> requestProperties, String registrationUrl) throws IOException {
+        return sendMessage(URI.create(buildURL(action, remote, local, securityToken, registrationUrl)).toURL(),
+                local.getNodeId(), securityToken, requestProperties, data);
     }
 
-    protected int sendMessage(URL url, String nodeId, String securityToken, Map<String, String> requestProperties, String data) throws IOException {
+    protected int sendMessage(URL url, String nodeId, String securityToken, Map<String, String> requestProperties,
+            String data) throws IOException {
         int rc = 0;
         try (HttpConnection conn = openConnection(url, nodeId, securityToken)) {
             if (requestProperties != null) {
@@ -202,25 +228,14 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     protected void checkForConnectionUpgrade(HttpConnection conn) {
     }
 
-    public HttpConnection openConnection(URL url, String nodeId, String securityToken)
-            throws IOException {
+    public HttpConnection openConnection(URL url, String nodeId, String securityToken) throws IOException {
         HttpConnection conn = new HttpConnection(url);
         IHttpConnectionHandler handler = extensionService.getExtensionPoint(IHttpConnectionHandler.class);
         if (handler != null) {
             handler.prepare(conn);
         }
         conn.setRequestProperty(WebConstants.HEADER_ACCEPT_CHARSET, StandardCharsets.UTF_8.name());
-        boolean hasSession = false;
-        if (useSessionAuth) {
-            String sessionId = sessionIdByUri.get(getUri(conn));
-            if (sessionId != null) {
-                conn.setRequestProperty(WebConstants.HEADER_SESSION_ID, sessionId);
-                hasSession = true;
-            }
-        }
-        if (securityToken != null && useHeaderSecurityToken && !hasSession) {
-            conn.setRequestProperty(WebConstants.HEADER_SECURITY_TOKEN, securityToken);
-        }
+        securityAuthenticationProvider.authenticate(conn, securityToken);
         return conn;
     }
 
@@ -232,24 +247,11 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     }
 
     public void updateSession(HttpConnection conn) {
-        if (useSessionAuth) {
-            String sessionId = conn.getHeaderField(WebConstants.HEADER_SET_SESSION_ID);
-            if (sessionId != null) {
-                sessionIdByUri.put(getUri(conn), sessionId);
-            }
-        }
+        securityAuthenticationProvider.updateSession(conn);
     }
 
     public void clearSession(HttpConnection conn) {
-        if (useSessionAuth) {
-            sessionIdByUri.remove(getUri(conn));
-        }
-    }
-
-    protected String getUri(HttpConnection conn) {
-        String uri = conn.getURL().toExternalForm();
-        uri = uri.substring(0, uri.lastIndexOf("/"));
-        return uri;
+        securityAuthenticationProvider.clearSession(conn);
     }
 
     public int getOutputStreamSize() {
@@ -271,7 +273,8 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     public boolean isUseCompression(Node targetNode) {
         // if the node is local, no need to use compression
         ISymmetricEngine targetEngine = AbstractSymmetricEngine.findEngineByUrl(targetNode.getSyncUrl());
-        return engine.getParameterService().is(ParameterConstants.TRANSPORT_HTTP_USE_COMPRESSION_CLIENT) && targetEngine == null;
+        return engine.getParameterService().is(ParameterConstants.TRANSPORT_HTTP_USE_COMPRESSION_CLIENT)
+                && targetEngine == null;
     }
 
     public int getCompressionLevel() {
@@ -290,8 +293,9 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
 
     public IIncomingTransport getFilePullTransport(Node remote, Node local, String securityToken,
             Map<String, String> requestProperties, String registrationUrl) throws IOException {
-        HttpConnection conn = createGetConnectionFor(URI.create(buildURL(WebConstants.URL_FILESYNC_PULL, remote, local, securityToken, registrationUrl))
-                .toURL(),
+        HttpConnection conn = createGetConnectionFor(
+                URI.create(buildURL(WebConstants.URL_FILESYNC_PULL, remote, local, securityToken, registrationUrl))
+                        .toURL(),
                 local.getNodeId(), securityToken);
         if (requestProperties != null) {
             for (String key : requestProperties.keySet()) {
@@ -303,7 +307,8 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
 
     public IIncomingTransport getPullTransport(Node remote, Node local, String securityToken,
             Map<String, String> requestProperties, String registrationUrl) throws IOException {
-        HttpConnection conn = createGetConnectionFor(URI.create(buildURL(WebConstants.URL_PULL, remote, local, securityToken, registrationUrl)).toURL(),
+        HttpConnection conn = createGetConnectionFor(
+                URI.create(buildURL(WebConstants.URL_PULL, remote, local, securityToken, registrationUrl)).toURL(),
                 local.getNodeId(), securityToken);
         if (requestProperties != null) {
             for (String key : requestProperties.keySet()) {
@@ -314,41 +319,44 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     }
 
     public IIncomingTransport getPingTransport(Node remote, Node local, String registrationUrl) throws IOException {
-        HttpConnection conn = createGetConnectionFor(URI.create(resolveURL(remote.getSyncUrl(), registrationUrl) + "/" + WebConstants.URL_PING).toURL());
+        HttpConnection conn = createGetConnectionFor(
+                URI.create(resolveURL(remote.getSyncUrl(), registrationUrl) + "/" + WebConstants.URL_PING).toURL());
         return new HttpIncomingTransport(this, conn, engine.getParameterService());
     }
 
-    public IOutgoingWithResponseTransport getPushTransport(Node remote, Node local,
-            String securityToken, Map<String, String> requestProperties,
-            String registrationUrl) throws IOException {
+    public IOutgoingWithResponseTransport getPushTransport(Node remote, Node local, String securityToken,
+            Map<String, String> requestProperties, String registrationUrl) throws IOException {
         URL url = URI.create(buildURL(WebConstants.URL_PUSH, remote, local, securityToken, registrationUrl)).toURL();
-        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(), isUseCompression(remote),
-                getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
+        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(),
+                isUseCompression(remote), getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
                 securityToken, isOutputStreamEnabled(), getOutputStreamSize(), false, requestProperties);
     }
 
-    public IOutgoingWithResponseTransport getPushTransport(Node remote, Node local,
-            String securityToken, String registrationUrl) throws IOException {
+    public IOutgoingWithResponseTransport getPushTransport(Node remote, Node local, String securityToken,
+            String registrationUrl) throws IOException {
         URL url = URI.create(buildURL(WebConstants.URL_PUSH, remote, local, securityToken, registrationUrl)).toURL();
-        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(), isUseCompression(remote),
-                getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
+        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(),
+                isUseCompression(remote), getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
                 securityToken, isOutputStreamEnabled(), getOutputStreamSize(), false);
     }
 
-    public IOutgoingWithResponseTransport getFilePushTransport(Node remote, Node local,
-            String securityToken, String registrationUrl) throws IOException {
-        URL url = URI.create(buildURL(WebConstants.URL_FILESYNC_PUSH, remote, local, securityToken, registrationUrl)).toURL();
-        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(), isUseCompression(remote),
-                getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
+    public IOutgoingWithResponseTransport getFilePushTransport(Node remote, Node local, String securityToken,
+            String registrationUrl) throws IOException {
+        URL url = URI.create(buildURL(WebConstants.URL_FILESYNC_PUSH, remote, local, securityToken, registrationUrl))
+                .toURL();
+        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(),
+                isUseCompression(remote), getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
                 securityToken, isOutputStreamEnabled(), getOutputStreamSize(), true);
     }
 
-    public IIncomingTransport getConfigTransport(Node remote, Node local, String securityToken,
-            String symmetricVersion, String configVersion, String registrationUrl) throws IOException {
-        StringBuilder builder = new StringBuilder(buildURL(WebConstants.URL_CONFIG, remote, local, securityToken, registrationUrl));
+    public IIncomingTransport getConfigTransport(Node remote, Node local, String securityToken, String symmetricVersion,
+            String configVersion, String registrationUrl) throws IOException {
+        StringBuilder builder = new StringBuilder(
+                buildURL(WebConstants.URL_CONFIG, remote, local, securityToken, registrationUrl));
         append(builder, WebConstants.SYMMETRIC_VERSION, symmetricVersion);
         append(builder, WebConstants.CONFIG_VERSION, configVersion);
-        HttpConnection conn = createGetConnectionFor(URI.create(builder.toString()).toURL(), local.getNodeId(), securityToken);
+        HttpConnection conn = createGetConnectionFor(URI.create(builder.toString()).toURL(), local.getNodeId(),
+                securityToken);
         return new HttpIncomingTransport(this, conn, engine.getParameterService());
     }
 
@@ -356,9 +364,11 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
         return getRegisterTransport(node, registrationUrl, null);
     }
 
-    public IIncomingTransport getRegisterTransport(Node node, String registrationUrl, Map<String, String> requestProperties) throws IOException {
-        return new HttpIncomingTransport(this, createGetConnectionFor(URI.create(buildRegistrationUrl(
-                registrationUrl, node)).toURL()), engine.getParameterService(), TransportUtils.convertNodeToProperties(node, requestProperties));
+    public IIncomingTransport getRegisterTransport(Node node, String registrationUrl,
+            Map<String, String> requestProperties) throws IOException {
+        return new HttpIncomingTransport(this,
+                createGetConnectionFor(URI.create(buildRegistrationUrl(registrationUrl, node)).toURL()),
+                engine.getParameterService(), TransportUtils.convertNodeToProperties(node, requestProperties));
     }
 
     public IOutgoingWithResponseTransport getRegisterPushTransport(Node remote, Node local) throws IOException {
@@ -369,15 +379,16 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
         append(builder, WebConstants.EXTERNAL_ID, local.getExternalId());
         append(builder, WebConstants.SYNC_URL, local.getSyncUrl());
         URL url = URI.create(builder.toString()).toURL();
-        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(), isUseCompression(remote),
-                getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
-                null, isOutputStreamEnabled(), getOutputStreamSize(), false);
+        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(),
+                isUseCompression(remote), getCompressionStrategy(), getCompressionLevel(), local.getNodeId(), null,
+                isOutputStreamEnabled(), getOutputStreamSize(), false);
     }
 
     @Override
     public IIncomingTransport getBandwidthPullTransport(Node remote, Node local, String securityToken,
             Map<String, String> requestProperties, String registrationUrl, long sampleSize) throws IOException {
-        StringBuilder urlBuilder = new StringBuilder(buildURL(WebConstants.URL_BANDWIDTH, remote, local, securityToken, registrationUrl));
+        StringBuilder urlBuilder = new StringBuilder(
+                buildURL(WebConstants.URL_BANDWIDTH, remote, local, securityToken, registrationUrl));
         boolean supportsPropertiesInHeader = !Version.isOlderThanVersion(remote.getSymmetricVersion(), "3.16.4");
         if (!supportsPropertiesInHeader) {
             if (requestProperties != null) {
@@ -389,7 +400,8 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
             append(urlBuilder, WebConstants.SAMPLE_SIZE, String.valueOf(sampleSize));
         }
         String localNodeId = local.getNodeId();
-        HttpConnection conn = createGetConnectionFor(URI.create(urlBuilder.toString()).toURL(), localNodeId, securityToken);
+        HttpConnection conn = createGetConnectionFor(URI.create(urlBuilder.toString()).toURL(), localNodeId,
+                securityToken);
         if (supportsPropertiesInHeader) {
             if (requestProperties != null) {
                 for (Map.Entry<String, String> entry : requestProperties.entrySet()) {
@@ -405,7 +417,8 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     @Override
     public IOutgoingWithResponseTransport getBandwidthPushTransport(Node remote, Node local, String securityToken,
             Map<String, String> requestProperties, String registrationUrl) throws IOException {
-        StringBuilder urlBuilder = new StringBuilder(buildURL(WebConstants.URL_BANDWIDTH, remote, local, securityToken, registrationUrl));
+        StringBuilder urlBuilder = new StringBuilder(
+                buildURL(WebConstants.URL_BANDWIDTH, remote, local, securityToken, registrationUrl));
         boolean supportsPropertiesInHeader = !Version.isOlderThanVersion(remote.getSymmetricVersion(), "3.16.4");
         if (supportsPropertiesInHeader) {
             if (requestProperties == null) {
@@ -421,15 +434,16 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
             append(urlBuilder, WebConstants.DIRECTION, WebConstants.URL_PUSH);
         }
         URL url = URI.create(urlBuilder.toString()).toURL();
-        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(), isUseCompression(remote),
-                getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
+        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(),
+                isUseCompression(remote), getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
                 securityToken, isOutputStreamEnabled(), getOutputStreamSize(), false, requestProperties);
     }
 
     @Override
-    public IIncomingTransport getComparePullTransport(Node remote, Node local, String securityToken, String registrationUrl,
-            Map<String, String> requestParameters) throws IOException {
-        StringBuilder builder = new StringBuilder(buildURL(WebConstants.URL_COMPARE_PULL, remote, local, securityToken, registrationUrl));
+    public IIncomingTransport getComparePullTransport(Node remote, Node local, String securityToken,
+            String registrationUrl, Map<String, String> requestParameters) throws IOException {
+        StringBuilder builder = new StringBuilder(
+                buildURL(WebConstants.URL_COMPARE_PULL, remote, local, securityToken, registrationUrl));
         for (Map.Entry<String, String> entry : requestParameters.entrySet()) {
             append(builder, entry.getKey(), entry.getValue());
         }
@@ -440,18 +454,19 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     }
 
     @Override
-    public IOutgoingWithResponseTransport getComparePushTransport(Node remote, Node local,
-            String securityToken, String registrationUrl, Map<String, String> requestParameters) throws IOException {
-        StringBuilder builder = new StringBuilder(buildURL(WebConstants.URL_COMPARE_PUSH, remote, local, securityToken, registrationUrl));
+    public IOutgoingWithResponseTransport getComparePushTransport(Node remote, Node local, String securityToken,
+            String registrationUrl, Map<String, String> requestParameters) throws IOException {
+        StringBuilder builder = new StringBuilder(
+                buildURL(WebConstants.URL_COMPARE_PUSH, remote, local, securityToken, registrationUrl));
         for (Map.Entry<String, String> entry : requestParameters.entrySet()) {
             append(builder, entry.getKey(), entry.getValue());
         }
         URL url = URI.create(builder.toString()).toURL();
         Map<String, String> param = new HashMap<String, String>();
         param.put(WebConstants.CHANNEL_QUEUE, requestParameters.get(WebConstants.CHANNEL_QUEUE));
-        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(), isUseCompression(remote),
-                getCompressionStrategy(), getCompressionLevel(), local.getNodeId(), securityToken, isOutputStreamEnabled(), getOutputStreamSize(),
-                false, param);
+        return new HttpOutgoingTransport(this, url, getHttpTimeOutInMs(), getHttpConnectTimeOutInMs(),
+                isUseCompression(remote), getCompressionStrategy(), getCompressionLevel(), local.getNodeId(),
+                securityToken, isOutputStreamEnabled(), getOutputStreamSize(), false, param);
     }
 
     public static String buildRegistrationUrl(String baseUrl, Node node) {
@@ -500,17 +515,18 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
     /**
      * Build a url for an action.
      */
-    protected String buildURL(String action, Node remote, Node local, String securityToken, String registrationUrl) throws IOException {
+    protected String buildURL(String action, Node remote, Node local, String securityToken, String registrationUrl)
+            throws IOException {
         boolean forceParamSecurityToken = Version.isOlderMinorVersion(remote.getSymmetricVersion(), "3.11");
-        String url = addNodeInfo((resolveURL(remote.getSyncUrl(), registrationUrl) + "/" + action), local.getNodeId(), securityToken,
-                forceParamSecurityToken);
+        String url = addNodeInfo((resolveURL(remote.getSyncUrl(), registrationUrl) + "/" + action), local.getNodeId(),
+                securityToken, forceParamSecurityToken);
         log.debug("Building transport url: {}", url);
         return url;
     }
 
     protected String addNodeInfo(String base, String nodeId, String securityToken, boolean forceParamSecurityToken) {
         StringBuilder sb = new StringBuilder(addNodeId(base, nodeId, "?"));
-        if (!useHeaderSecurityToken || forceParamSecurityToken) {
+        if (!securityAuthenticationProvider.isSecurityTokenInHeader() || forceParamSecurityToken) {
             sb.append("&").append(WebConstants.SECURITY_TOKEN).append("=").append(securityToken);
         }
         return sb.toString();

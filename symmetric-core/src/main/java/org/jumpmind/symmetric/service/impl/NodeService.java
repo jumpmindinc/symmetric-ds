@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -81,6 +82,7 @@ public class NodeService extends AbstractService implements INodeService {
     private static final String NODE_ID = "node_id";
     private static final String TIMEZONE_OFFSET = "timezone_offset";
     private static final String HEARTBEAT_TIME = "heartbeat_time";
+    private static final Pattern COLUMN_NAME_PATTERN = Pattern.compile("[a-z][a-z0-9_]*");
 
     public NodeService(ISymmetricEngine engine) {
         super(engine.getParameterService(), engine.getSymmetricDialect());
@@ -216,22 +218,43 @@ public class NodeService extends AbstractService implements INodeService {
 
     @Override
     public void updateNodeHost(NodeHost nodeHost) {
-        if (sqlTemplate.update(getSql("updateNodeHostSql"),
-                nodeHost.getIpAddress(), nodeHost.getInstanceId(), nodeHost.getOsUser(),
+        ISqlTransaction transaction = null;
+        try {
+            transaction = sqlTemplate.startSqlTransaction();
+            updateNodeHost(transaction, nodeHost);
+            transaction.commit();
+        } finally {
+            close(transaction);
+        }
+    }
+
+    @Override
+    public void updateNodeHost(ISqlTransaction transaction, NodeHost nodeHost) {
+        String hostName = StringUtils.left(nodeHost.getHostName(), 60);
+        int updateCount = transaction.prepareAndExecute(getSql("updateNodeHostSql"),
+                nodeHost.getIpAddress(), nodeHost.getInstanceId(), nodeHost.getClusterPartitionId(), nodeHost.getOsUser(),
                 nodeHost.getOsName(), nodeHost.getOsArch(), nodeHost.getOsVersion(),
                 nodeHost.getAvailableProcessors(), nodeHost.getFreeMemoryBytes(),
                 nodeHost.getTotalMemoryBytes(), nodeHost.getMaxMemoryBytes(), nodeHost.getJavaVersion(),
                 nodeHost.getJavaVendor(), nodeHost.getSecurityMode(), nodeHost.getJdbcVersion(), nodeHost.getSymmetricVersion(),
                 nodeHost.getTimezoneOffset(), nodeHost.getHeartbeatTime(), nodeHost.getLastRestartTime(),
-                nodeHost.getNodeId(), nodeHost.getHostName()) <= 0) {
-            sqlTemplate.update(getSql("insertNodeHostSql"),
-                    nodeHost.getIpAddress(), nodeHost.getInstanceId(), nodeHost.getOsUser(),
+                nodeHost.getNodeId(), hostName);
+        if (updateCount <= 0) {
+            log.debug("NodeHost update returned {} rows, inserting new record. nodeId={}, hostname={}, ip={}",
+                    updateCount, nodeHost.getNodeId(), hostName, nodeHost.getIpAddress());
+            transaction.prepareAndExecute(getSql("insertNodeHostSql"),
+                    nodeHost.getIpAddress(), nodeHost.getInstanceId(), nodeHost.getClusterPartitionId(), nodeHost.getOsUser(),
                     nodeHost.getOsName(), nodeHost.getOsArch(), nodeHost.getOsVersion(),
                     nodeHost.getAvailableProcessors(), nodeHost.getFreeMemoryBytes(),
                     nodeHost.getTotalMemoryBytes(), nodeHost.getMaxMemoryBytes(), nodeHost.getJavaVersion(),
                     nodeHost.getJavaVendor(), nodeHost.getSecurityMode(), nodeHost.getJdbcVersion(), nodeHost.getSymmetricVersion(),
                     nodeHost.getTimezoneOffset(), nodeHost.getHeartbeatTime(), nodeHost.getLastRestartTime(),
-                    new Date(), nodeHost.getNodeId(), nodeHost.getHostName());
+                    new Date(), nodeHost.getNodeId(), hostName);
+            log.info("Inserted new NodeHost record. nodeId={}, hostname={}, ip={}, heartbeat={}",
+                    nodeHost.getNodeId(), hostName, nodeHost.getIpAddress(), nodeHost.getHeartbeatTime());
+        } else {
+            log.debug("Updated existing NodeHost record. nodeId={}, hostname={}, ip={}, heartbeat={}",
+                    nodeHost.getNodeId(), hostName, nodeHost.getIpAddress(), nodeHost.getHeartbeatTime());
         }
     }
 
@@ -240,8 +263,47 @@ public class NodeService extends AbstractService implements INodeService {
         if (nodeHostForCurrentNode == null) {
             nodeHostForCurrentNode = new NodeHost(findIdentityNodeId(), engine.getClusterService().getInstanceId());
         }
-        nodeHostForCurrentNode.refresh(platform, engine.getClusterService().getInstanceId());
+        nodeHostForCurrentNode.refresh(platform, engine.getClusterService().getInstanceId(), engine.getClusterService().getServerId(),
+                engine.getClusteredCacheManager().getClusterPartitionId());
+        log.debug("Updating NodeHost for current node: nodeId={}, hostname={}, ip={}, partition={}",
+                nodeHostForCurrentNode.getNodeId(), nodeHostForCurrentNode.getHostName(),
+                nodeHostForCurrentNode.getIpAddress(), nodeHostForCurrentNode.getClusterPartitionId());
         updateNodeHost(nodeHostForCurrentNode);
+    }
+
+    @Override
+    public void updateNodeHostForCurrentNode(ISqlTransaction transaction) {
+        if (nodeHostForCurrentNode == null) {
+            nodeHostForCurrentNode = new NodeHost(findIdentityNodeId(), engine.getClusterService().getInstanceId());
+        }
+        nodeHostForCurrentNode.refresh(platform, engine.getClusterService().getInstanceId(), engine.getClusterService().getServerId(),
+                engine.getClusteredCacheManager().getClusterPartitionId());
+        updateNodeHost(transaction, nodeHostForCurrentNode);
+    }
+
+    @Override
+    public void updateNodeHostForCurrentNode(boolean bypassTrigger) {
+        if (!bypassTrigger) {
+            updateNodeHostForCurrentNode();
+            return;
+        }
+        String nodeId = findIdentityNodeId();
+        ISqlTransaction transaction = null;
+        try {
+            transaction = sqlTemplate.startSqlTransaction();
+            symmetricDialect.disableSyncTriggers(transaction, nodeId);
+            updateNodeHostForCurrentNode(transaction);
+            symmetricDialect.enableSyncTriggers(transaction);
+            transaction.commit();
+        } catch (Exception ex) {
+            log.warn("Failed to update node host heartbeat for current node, but will try again next time.", ex);
+            if (transaction != null) {
+                transaction.rollback();
+            }
+            throw ex;
+        } finally {
+            close(transaction);
+        }
     }
 
     @Override
@@ -592,13 +654,21 @@ public class NodeService extends AbstractService implements INodeService {
             }
             FilterOption option = criterion.getOption();
             String optionSql = option.toSql();
-            String prefix = criterion.getPropertyId().replaceAll("([a-z])([A-Z]+)", "$1_$2").toLowerCase() + " " + optionSql;
+            String prefix = toColumnName(criterion.getPropertyId()) + " " + optionSql;
             where.append(prefix).append(" :").append(id++);
         }
         if (!where.isEmpty()) {
             where.insert(0, " where ");
         }
         return where.toString();
+    }
+
+    protected static String toColumnName(String propertyId) {
+        String columnName = propertyId.replaceAll("([a-z])([A-Z]+)", "$1_$2").toLowerCase();
+        if (!COLUMN_NAME_PATTERN.matcher(columnName).matches()) {
+            throw new IllegalArgumentException("Invalid node column name: " + propertyId);
+        }
+        return columnName;
     }
 
     protected Map<String, Object> buildParams(List<FilterCriterion> filter) {
@@ -622,7 +692,7 @@ public class NodeService extends AbstractService implements INodeService {
         if (orderColumn == null) {
             orderBy += "node_id desc";
         } else {
-            orderBy += orderColumn.replaceAll("([a-z])([A-Z]+)", "$1_$2").toLowerCase();
+            orderBy += toColumnName(orderColumn);
             if (orderDirection.equals("DESCENDING")) {
                 orderBy += " desc";
             }
@@ -1291,6 +1361,7 @@ public class NodeService extends AbstractService implements INodeService {
             nodeHost.setNodeId(rs.getString(NODE_ID));
             nodeHost.setHostName(rs.getString("host_name"));
             nodeHost.setInstanceId(rs.getString("instance_id"));
+            nodeHost.setClusterPartitionId(rs.getString("cluster_partition_id"));
             nodeHost.setIpAddress(rs.getString("ip_address"));
             nodeHost.setOsUser(rs.getString("os_user"));
             nodeHost.setOsName(rs.getString("os_name"));

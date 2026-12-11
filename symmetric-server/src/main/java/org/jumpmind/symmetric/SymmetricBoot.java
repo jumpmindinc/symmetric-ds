@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -22,6 +22,7 @@ package org.jumpmind.symmetric;
 
 import java.net.CookieHandler;
 import java.net.CookieManager;
+import java.net.URL;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,13 +31,17 @@ import org.jumpmind.security.ISecurityService;
 import org.jumpmind.security.SecurityServiceFactory;
 import org.jumpmind.security.SecurityServiceFactory.SecurityServiceType;
 import org.jumpmind.symmetric.common.ServerConstants;
+import org.jumpmind.symmetric.service.IStartupParameterService;
 import org.jumpmind.symmetric.transport.TransportManagerFactory;
+import org.jumpmind.symmetric.util.StartupParameterExporter;
 import org.jumpmind.symmetric.util.SymmetricUtils;
 import org.jumpmind.symmetric.web.HealthServlet;
 import org.jumpmind.symmetric.web.HttpMethodFilter;
 import org.jumpmind.symmetric.web.SymmetricContextListener;
 import org.jumpmind.symmetric.web.SymmetricServlet;
 import org.jumpmind.symmetric.web.WebConstants;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.Banner;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -54,19 +59,17 @@ import jakarta.servlet.ServletException;
 
 @SpringBootApplication(scanBasePackages = { "org.jumpmind.symmetric", "com.jumpmind.symmetric" })
 public class SymmetricBoot extends SpringBootServletInitializer {
-    private final Environment env;
-
-    public SymmetricBoot(Environment env) {
-        this.env = env;
-    }
+    private static final Logger log = LoggerFactory.getLogger(SymmetricBoot.class);
+    static final String SERVER_PROPERTIES_RESOURCE = "/symmetric-server.properties";
 
     @Bean
-    ServletContextInitializer servletContextInitializer() {
+    ServletContextInitializer servletContextInitializer(Environment env) {
         return new ServletContextInitializer() {
             @Override
             public void onStartup(ServletContext servletContext) throws ServletException {
                 servletContext.setInitParameter(WebConstants.INIT_PARAM_AUTO_START, Boolean.toString(true));
-                String singlePropertiesFile = System.getProperty(ServerConstants.SERVER_SINGLE_PROPERTIES_FILE);
+                String singlePropertiesFile = ServiceRegistry.getInstance().getStartupParameterService().getGlobalString(
+                        ServerConstants.SERVER_SINGLE_PROPERTIES_FILE);
                 if (StringUtils.isBlank(singlePropertiesFile)) {
                     singlePropertiesFile = env.getProperty("server.servlet.context-parameters." + WebConstants.INIT_SINGLE_SERVER_PROPERTIES_FILE);
                 }
@@ -115,7 +118,7 @@ public class SymmetricBoot extends SpringBootServletInitializer {
 
     public static ConfigurableApplicationContext run(String[] args) {
         SymmetricUtils.logNotices();
-        TypedProperties sysProps = new TypedProperties(System.getProperties());
+        TypedProperties sysProps = ServiceRegistry.getInstance().getStartupParameterService().getGlobalTypedProperties();
         boolean httpsEnabled = sysProps.is(ServerConstants.HTTPS_ENABLE);
         boolean https2Enabled = sysProps.is(ServerConstants.HTTPS2_ENABLE);
         boolean allowSelfSignedCerts = sysProps.is(ServerConstants.HTTPS_ALLOW_SELF_SIGNED_CERTS, true);
@@ -136,12 +139,22 @@ public class SymmetricBoot extends SpringBootServletInitializer {
 
     @Override
     protected SpringApplicationBuilder configure(SpringApplicationBuilder builder) {
-        TypedProperties sysProps = new TypedProperties(System.getProperties());
-        if (sysProps.is(ServerConstants.SERVER_HTTP_COOKIES_ENABLED)) {
-            if (CookieHandler.getDefault() == null) {
-                CookieHandler.setDefault(new CookieManager());
-            }
+        IStartupParameterService startupParameterService = ServiceRegistry.getInstance().getStartupParameterService();
+        registerServerProperties(SymmetricBoot.class.getResource(SERVER_PROPERTIES_RESOURCE), startupParameterService);
+        if (startupParameterService.isGlobal(ServerConstants.SERVER_HTTP_COOKIES_ENABLED, false) && CookieHandler.getDefault() == null) {
+            CookieHandler.setDefault(new CookieManager());
         }
         return builder.sources(SymmetricBoot.class);
+    }
+
+    static void registerServerProperties(URL serverPropertiesUrl, IStartupParameterService startupParameterService) {
+        if (serverPropertiesUrl == null) {
+            log.debug("Resource path {} not found", SERVER_PROPERTIES_RESOURCE);
+            startupParameterService.registerServerProperties(new TypedProperties());
+        } else {
+            TypedProperties mergedProperties = startupParameterService.registerServerProperties(new TypedProperties(serverPropertiesUrl));
+            System.getProperties().putAll(mergedProperties);
+        }
+        new StartupParameterExporter(System.getProperties()).exportMissing(startupParameterService, ServerConstants.SYSTEM_PROPERTY_STARTUP_PARAMETERS);
     }
 }

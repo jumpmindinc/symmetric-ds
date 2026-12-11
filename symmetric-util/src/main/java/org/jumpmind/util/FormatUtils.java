@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -488,6 +488,23 @@ public final class FormatUtils {
         result = result.replaceAll("minutes", "mins");
         result = result.replaceAll("minute", "min");
         return result;
+    }
+
+    /**
+     * Formats a short duration (milliseconds up to a few minutes) without losing sub-second precision, unlike {@link #formatDurationReadable(long)} which
+     * rounds down to whole seconds. Intended for logging fast, repeated operations (e.g. a single heartbeat tick's step timings).
+     */
+    public static String formatDurationShort(long timeInMs) {
+        if (timeInMs > 60000) {
+            long minutes = timeInMs / 60000;
+            long seconds = (timeInMs - (minutes * 60000)) / 1000;
+            return minutes + "m " + seconds + "s";
+        } else if (timeInMs > 1000) {
+            long seconds = timeInMs / 1000;
+            return seconds + "s";
+        } else {
+            return timeInMs + "ms";
+        }
     }
 
     public static String formatDateTimeISO(Date date) {

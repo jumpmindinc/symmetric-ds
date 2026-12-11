@@ -35,6 +35,9 @@ dependencies {
     api "de.f0rce:ace:5.0.0"
     api "com.vaadin:vaadin-context-menu:3.1.0"
     
+    testImplementation "com.vaadin:browserless-test-junit6:1.1.2"
+    testImplementation "com.vaadin:vaadin-slider-flow:$vaadinVersion"
+    testImplementation "org.mockito:mockito-junit-jupiter:$mockitoVersion"
     testImplementation "com.h2database:h2:$h2Version"
     testImplementation "jakarta.websocket:jakarta.websocket-api:$websocketVersion"    
     testImplementation "org.eclipse.jetty.ee10:jetty-ee10-webapp:$jettyVersion"
@@ -42,6 +45,7 @@ dependencies {
 	
 	implementation "com.vaadin:vaadin-core:$vaadinVersion"
 	implementation "org.glassfish.jaxb:jaxb-runtime:$jaxbVersion"
+	implementation "org.springframework.data:spring-data-commons:$springDataVersion"
 }
 
 assemble.dependsOn jar

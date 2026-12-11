@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -96,7 +96,7 @@ abstract public class AbstractTriggerTemplate {
     protected String newColumnPrefix = "";
     protected String otherColumnTemplate;
     protected ISymmetricDialect symmetricDialect;
-    protected int hashedValue = 0;
+    protected volatile int hashedValue = 0;
 
     protected AbstractTriggerTemplate(ISymmetricDialect symmetricDialect) {
         this.symmetricDialect = symmetricDialect;
@@ -413,8 +413,22 @@ abstract public class AbstractTriggerTemplate {
         }
         ddl = FormatUtils.replace("triggerName", triggerName, ddl);
         ddl = FormatUtils.replace("prefixName", tablePrefix, ddl);
+        ddl = FormatUtils.replace("ddlTableName", getDdlTableName(tablePrefix), ddl);
+        ddl = FormatUtils.replace("ddlChannelName", getDdlChannelName(), ddl);
+        ddl = FormatUtils.replace("syncOnIncomingBatchCondition", symmetricDialect.getSyncTriggersExpression(), ddl);
         ddl = replaceDefaultSchemaAndCatalog(ddl, defaultCatalog, defaultSchema);
         return ddl;
+    }
+
+    protected String getDdlTableName(String tablePrefix) {
+        String tableName = symmetricDialect.getParameterService().getString(ParameterConstants.TRIGGER_CAPTURE_DDL_TABLE);
+        return isBlank(tableName) ? TableConstants.getTableName(tablePrefix, TableConstants.SYM_NODE)
+                : FormatUtils.replace("prefixName", tablePrefix, tableName);
+    }
+
+    protected String getDdlChannelName() {
+        String channelName = symmetricDialect.getParameterService().getString(ParameterConstants.TRIGGER_CAPTURE_DDL_CHANNEL);
+        return isBlank(channelName) ? Constants.CHANNEL_CONFIG : channelName;
     }
 
     public String createPostDdlTriggerDDL(String tablePrefix, String triggerName) {
@@ -478,13 +492,13 @@ abstract public class AbstractTriggerTemplate {
                 : "(" + symmetricDialect.preProcessTriggerSqlClause(trigger.getExternalSelect())
                         + ")"), ddl);
         ddl = FormatUtils.replace("syncOnInsertCondition",
-                symmetricDialect.preProcessTriggerSqlClause(trigger.getSyncOnInsertCondition()),
+                resolveCurrentRow(symmetricDialect.preProcessTriggerSqlClause(trigger.getSyncOnInsertCondition()), newTriggerValue, newColumnPrefix),
                 ddl);
         ddl = FormatUtils.replace("syncOnUpdateCondition",
                 symmetricDialect.preProcessTriggerSqlClause(trigger.getSyncOnUpdateCondition()),
                 ddl);
         ddl = FormatUtils.replace("syncOnDeleteCondition",
-                symmetricDialect.preProcessTriggerSqlClause(trigger.getSyncOnDeleteCondition()),
+                resolveCurrentRow(symmetricDialect.preProcessTriggerSqlClause(trigger.getSyncOnDeleteCondition()), oldTriggerValue, oldColumnPrefix),
                 ddl);
         ddl = FormatUtils.replace("custom_before_insert_text",
                 StringUtils.isBlank(trigger.getCustomBeforeInsertText()) ? "" : trigger.getCustomBeforeInsertText(), ddl);
@@ -620,6 +634,11 @@ abstract public class AbstractTriggerTemplate {
                 break;
         }
         return ddl;
+    }
+
+    private String resolveCurrentRow(String condition, String triggerValue, String columnPrefix) {
+        String resolved = FormatUtils.replace("curTriggerValue", triggerValue, condition);
+        return FormatUtils.replace("curColumnPrefix", columnPrefix, resolved);
     }
 
     private String convertExternalSelectToDelete(String externalSelect) {
@@ -1197,25 +1216,32 @@ abstract public class AbstractTriggerTemplate {
 
     public int toHashedValue() {
         if (hashedValue == 0 && sqlTemplates != null) {
-            for (String key : sqlTemplates.keySet()) {
-                hashedValue += sqlTemplates.get(key).hashCode();
-            }
-            Field[] fields = getClass().getSuperclass().getDeclaredFields();
-            for (Field field : fields) {
-                field.setAccessible(true);
-                if (field.getType().equals(String.class)) {
-                    try {
-                        String value = (String) field.get(this);
-                        if (value != null) {
-                            hashedValue += value.hashCode();
-                        }
-                    } catch (Exception e) {
-                        log.warn("Failed to get hash code for field " + field.getName());
+            hashedValue = calculateHashedValue();
+        }
+        return hashedValue;
+    }
+
+    // Accumulates into a local so concurrent sync-triggers workers cannot add into a half-computed shared value
+    private int calculateHashedValue() {
+        int calculatedHash = 0;
+        for (String key : sqlTemplates.keySet()) {
+            calculatedHash += sqlTemplates.get(key).hashCode();
+        }
+        Field[] fields = getClass().getSuperclass().getDeclaredFields();
+        for (Field field : fields) {
+            field.setAccessible(true);
+            if (field.getType().equals(String.class)) {
+                try {
+                    String value = (String) field.get(this);
+                    if (value != null) {
+                        calculatedHash += value.hashCode();
                     }
+                } catch (Exception e) {
+                    log.warn("Failed to get hash code for field " + field.getName());
                 }
             }
         }
-        return hashedValue;
+        return calculatedHash;
     }
 
     protected String getHasPrimaryKeysDefinedString(Table table) {

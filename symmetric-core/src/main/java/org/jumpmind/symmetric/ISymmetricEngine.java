@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -27,15 +27,18 @@ import java.util.Properties;
 
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTemplate;
-import org.jumpmind.security.ISecurityService;
-import org.jumpmind.symmetric.cache.ICacheManager;
-import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.extension.IProcessInfoListener;
 import org.jumpmind.extension.IProgressListener;
+import org.jumpmind.security.ISecurityService;
+import org.jumpmind.symmetric.cache.ICacheManager;
+import org.jumpmind.symmetric.cache.IClusteredCacheManager;
+import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.io.stage.IStagingManager;
 import org.jumpmind.symmetric.job.IJobManager;
+import org.jumpmind.symmetric.model.DbHealthCheckResult;
 import org.jumpmind.symmetric.model.NodeStatus;
 import org.jumpmind.symmetric.model.RemoteNodeStatuses;
+import org.jumpmind.symmetric.observability.interfaces.IEngineMetricsService;
 import org.jumpmind.symmetric.service.IAcknowledgeService;
 import org.jumpmind.symmetric.service.IBandwidthService;
 import org.jumpmind.symmetric.service.IClusterService;
@@ -50,13 +53,13 @@ import org.jumpmind.symmetric.service.IGroupletService;
 import org.jumpmind.symmetric.service.IIncomingBatchService;
 import org.jumpmind.symmetric.service.IInitialLoadService;
 import org.jumpmind.symmetric.service.ILoadFilterService;
-import org.jumpmind.symmetric.observability.interfaces.IEngineMetricsService;
 import org.jumpmind.symmetric.service.INodeCommunicationService;
 import org.jumpmind.symmetric.service.INodeService;
 import org.jumpmind.symmetric.service.IOfflinePullService;
 import org.jumpmind.symmetric.service.IOfflinePushService;
 import org.jumpmind.symmetric.service.IOutgoingBatchService;
 import org.jumpmind.symmetric.service.IParameterService;
+import org.jumpmind.symmetric.service.IStartupParameterService;
 import org.jumpmind.symmetric.service.IPullService;
 import org.jumpmind.symmetric.service.IPurgeService;
 import org.jumpmind.symmetric.service.IPushService;
@@ -185,6 +188,12 @@ public interface ISymmetricEngine {
     public void heartbeat(boolean force);
 
     /**
+     * Discovers cluster peers by reading SYM_NODE_HOST for this node's other known hosts (used by the "db" cluster.peer.discovery mode). Runs independent of
+     * any job schedule so peers are found even when the heartbeat/push/pull jobs are disabled.
+     */
+    public int refreshClusterPeersFromNodeHost();
+
+    /**
      * Open up registration for node to attach.
      * 
      * @see IRegistrationService#openRegistration(String, String)
@@ -206,6 +215,18 @@ public interface ISymmetricEngine {
      * @return true if the node is started
      */
     public boolean isStarted();
+
+    /**
+     * Check that a connection to the runtime database can be established. Acts as a circuit breaker during database outages.
+     *
+     * @return true if the runtime database is considered healthy
+     */
+    public boolean isRuntimeDbHealthy();
+
+    /**
+     * @return the outcome of the most recent runtime database connection test, or null if no test has run yet
+     */
+    public DbHealthCheckResult getLastDbHealthCheckResult();
 
     public boolean isInitialized();
 
@@ -232,6 +253,8 @@ public interface ISymmetricEngine {
     public IConfigurationService getConfigurationService();
 
     public IParameterService getParameterService();
+
+    public IStartupParameterService getStartupParameterService();
 
     public INodeService getNodeService();
 
@@ -338,4 +361,6 @@ public interface ISymmetricEngine {
     public String getEngineDescription(String mesage);
 
     public ICacheManager getCacheManager();
+
+    public IClusteredCacheManager getClusteredCacheManager();
 }

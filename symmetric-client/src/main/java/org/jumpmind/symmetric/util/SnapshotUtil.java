@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -58,7 +58,6 @@ import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import javax.sql.DataSource;
 
-import org.jumpmind.db.util.IPooledDataSource;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -74,6 +73,7 @@ import org.jumpmind.db.model.View;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.Row;
+import org.jumpmind.db.util.IPooledDataSource;
 import org.jumpmind.exception.IoException;
 import org.jumpmind.extension.IProgressListener;
 import org.jumpmind.symmetric.ISymmetricEngine;
@@ -154,7 +154,8 @@ public class SnapshotUtil {
         File tmpDir = new File(new File(engine.getStagingManager().getScratchDirectory(), SNAPSHOT_DIR), dirName);
         tmpDir.mkdirs();
         log.info("Creating snapshot file in " + tmpDir.getAbsolutePath());
-        int stepNumber = 0, totalSteps = 36;
+        int stepNumber = 0;
+        int totalSteps = 37;
         checkpoint(engine, listener, stepNumber++, totalSteps);
         try {
             log.info("Calling beforeSnapshot()");
@@ -353,6 +354,16 @@ public class SnapshotUtil {
             extract(export, 5000, "order by relative_dir, file_name", scratchFile(engine, tmpDir, "export", "file_snapshot.csv"),
                     TableConstants.getTableName(tablePrefix, TableConstants.SYM_FILE_SNAPSHOT));
         }
+        log.info("Writing runtime data - metrics");
+        checkpoint(engine, listener, stepNumber++, totalSteps);
+        extract(export, 10000, "order by last_update_time desc", new File(exportDir, "metric_key.csv"), TableConstants.getTableName(tablePrefix,
+                TableConstants.SYM_METRIC_KEY));
+        extract(export, 10000, "order by create_time desc", new File(exportDir, "metric_context.csv"), TableConstants.getTableName(tablePrefix,
+                TableConstants.SYM_METRIC_CONTEXT));
+        extract(export, 10000, "order by interval_start_time desc", new File(exportDir, "metric_stats_float64.csv"), TableConstants.getTableName(tablePrefix,
+                TableConstants.SYM_METRIC_STATS_FLOAT64));
+        extract(export, 10000, "order by interval_start_time desc", new File(exportDir, "metric_stats_int64.csv"), TableConstants.getTableName(tablePrefix,
+                TableConstants.SYM_METRIC_STATS_INT64));
         log.info("Writing runtime data - export config");
         checkpoint(engine, listener, stepNumber++, totalSteps);
         extract(export, scratchFile(engine, tmpDir, "export", "channel.csv"), TableConstants.getTableName(tablePrefix, TableConstants.SYM_CHANNEL));
@@ -409,6 +420,8 @@ public class SnapshotUtil {
                 TableConstants.SYM_CONSOLE_ROLE_PRIVILEGE));
         extract(export, scratchFile(engine, tmpDir, "export", "analytics_report.csv"), TableConstants.getTableName(tablePrefix,
                 TableConstants.SYM_ANALYTICS_REPORT));
+        extract(export, 10000, "order by event_time desc", scratchFile(engine, tmpDir, "export", "sync_event.csv"),
+                TableConstants.getTableName(tablePrefix, TableConstants.SYM_SYNC_EVENT));
         log.info("Writing runtime data - parameters");
         checkpoint(engine, listener, stepNumber++, totalSteps);
         writeRuntimeParameters(engine, tmpDir);
@@ -533,6 +546,8 @@ public class SnapshotUtil {
                 log.warn("Failed to copy {}", backupConfig.getName());
             }
         }
+        log.info("Writing logging configuration");
+        writeLoggingConfigFiles(tmpDir);
         log.info("Packaging ZIP file");
         checkpoint(engine, listener, stepNumber++, totalSteps);
         File jarFile = null;
@@ -952,7 +967,7 @@ public class SnapshotUtil {
                 csvWriter.setEscapeMode(CsvWriter.ESCAPE_MODE_DOUBLED);
                 String[] heading = { "Thread Name", "Source Node", "Target Node", "Type", "Queue", "Current Channel ID", "Status", "Current Data Count",
                         "Total Data Count", "Total Batch Count", "Current Batch ID", "Current Batch Count", "Current Table Name", "Batch Start Time", "Load ID",
-                        "Start Time", "End Time" };
+                        "Start Time", "End Time", "DB Query Count" };
                 csvWriter.writeRecord(heading);
                 csvActiveWriter.writeRecord(heading);
                 for (ProcessInfo i : infos) {
@@ -963,7 +978,7 @@ public class SnapshotUtil {
                             String.valueOf(i.getCurrentBatchCount()), i.getCurrentTableName(),
                             i.getCurrentBatchStartTime() == null ? null : df.format(i.getCurrentBatchStartTime()),
                             String.valueOf(i.getCurrentLoadId()), i.getStartTime() == null ? null : df.format(i.getStartTime()),
-                            i.getEndTime() == null ? null : df.format(i.getEndTime()) };
+                            i.getEndTime() == null ? null : df.format(i.getEndTime()), String.valueOf(i.getTotalQueryCount()) };
                     csvWriter.writeRecord(row);
                     if (i.getEndTime() == null) {
                         csvActiveWriter.writeRecord(row);
@@ -1279,6 +1294,22 @@ public class SnapshotUtil {
             writeProperties(engine, changedParameters, tmpDir, "parameters-changed.properties");
         } catch (Exception e) {
             log.warn("Failed to export parameters-changed information", e);
+        }
+    }
+
+    protected static void writeLoggingConfigFiles(File tmpDir) {
+        writeLoggingConfigFile(tmpDir, "conf/log4j2.xml.deprecated");
+        writeLoggingConfigFile(tmpDir, "conf/logback.xml");
+    }
+
+    protected static void writeLoggingConfigFile(File tmpDir, String logConfigFileString) {
+        File logbackFile = new File(logConfigFileString);
+        try {
+            if (logbackFile.exists()) {
+                FileUtils.copyFileToDirectory(logbackFile, tmpDir);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to copy " + logbackFile.getName() + " to the snapshot directory", e);
         }
     }
 

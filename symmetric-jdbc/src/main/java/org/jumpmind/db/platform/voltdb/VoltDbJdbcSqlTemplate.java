@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -53,20 +53,19 @@ public class VoltDbJdbcSqlTemplate extends JdbcSqlTemplate {
     }
 
     public int getIsolationLevel() {
-        return Connection.TRANSACTION_SERIALIZABLE; // All that VoltDB supports.
+        return Connection.TRANSACTION_SERIALIZABLE;
     }
 
     @Override
     public ISqlTransaction startSqlTransaction() {
-        return new JdbcSqlTransaction(this, true); // VoltDB only supports auto-commit.
+        return new JdbcSqlTransaction(this, true);
     }
 
     @Override
     protected void setTinyIntValue(PreparedStatement ps, int i, Object arg, int argType)
             throws SQLException {
-        if (arg instanceof Integer) {
-            Integer integer = (Integer) arg;
-            super.setTinyIntValue(ps, i, integer.byteValue(), argType); // VoltDB wants a byte.
+        if (arg instanceof Integer value) {
+            super.setTinyIntValue(ps, i, value.byteValue(), argType);
         } else {
             super.setTinyIntValue(ps, i, arg, argType);
         }
@@ -122,7 +121,7 @@ public class VoltDbJdbcSqlTemplate extends JdbcSqlTemplate {
             String replaceSql = sql.replaceFirst("\\(null,", "(" + key + ",");
             ps = conn.prepareStatement(replaceSql);
             ps.setQueryTimeout(settings.getQueryTimeout());
-            setValues(ps, args, types, lobHandler.getDefaultHandler());
+            setValues(ps, args, types, lobHandler);
             ps.executeUpdate();
         } finally {
             close(ps);

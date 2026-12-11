@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -45,11 +45,16 @@ final public class DatabaseNamesConstants {
     public final static String ORACLE122 = "oracle122";
     public final static String ORACLE23 = "oracle23";
     public final static String MYSQL = "mysql";
+    public static final String AURORA_MYSQL = "auroramysql";
+    public static final String CLOUDSQL_MYSQL = "cloudsqlmysql";
     public final static String DB2 = "db2";
     public final static String DB2ZOS = "db2zos";
     public final static String DB2AS400 = "db2as400";
     public final static String POSTGRESQL = "postgres";
     public final static String POSTGRESQL95 = "postgres95";
+    public static final String AURORA_POSTGRESQL = "aurorapostgres";
+    public static final String AZURE_POSTGRESQL = "azurepostgres";
+    public static final String CLOUDSQL_POSTGRESQL = "cloudsqlpostgres";
     public final static String ASE = "ase";
     public final static String SQLANYWHERE = "sqlanywhere";
     public final static String SQLANYWHERE12 = "sqlanywhere12";
@@ -82,4 +87,10 @@ final public class DatabaseNamesConstants {
     public final static String DATABRICKS = "databricks";
     public static final String AWSSQS = "awssqs";
     public static final String FILESYNC = "filesync";
+    public static final String FILESYNC_LOCAL = "local-filesystem";
+    public static final String FILESYNC_S3 = "filesync-s3";
+    public static final String FILESYNC_SFTP = "filesync-sftp";
+    public static final String FILESYNC_AZURE_BLOB = "filesync-azure-blob";
+    public static final String FILESYNC_GOOGLE_DRIVE = "filesync-google-drive";
+    public static final String FILESYNC_MINIO = "filesync-minio";
 }

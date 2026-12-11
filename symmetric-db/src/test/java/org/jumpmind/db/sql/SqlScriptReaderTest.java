@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -20,10 +20,12 @@
  */
 package org.jumpmind.db.sql;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.InputStreamReader;
+import java.io.StringReader;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -87,7 +89,7 @@ public class SqlScriptReaderTest {
         SqlScriptReader reader = new SqlScriptReader(new InputStreamReader(getClass().getResourceAsStream("/test-script-1.sql")));
         reader.setStripOutComments(false);
         String nextStatement = reader.readSqlStatement();
-        assertEquals(956, nextStatement.indexOf("select * from"));
+        assertEquals(972, nextStatement.indexOf("select * from"));
         assertEquals("select * from test", reader.readSqlStatement());
         assertEquals("insert into test (one, two, three) values('1','1','2')", reader.readSqlStatement());
         assertEquals(20, reader.readSqlStatement().indexOf("delete from test where one='1'"));
@@ -122,6 +124,67 @@ public class SqlScriptReaderTest {
         assertEquals("insert into test (col1, col2) ('test', '\n" +
                 "''test'';\n" +
                 "')", nextStatement);
+        assertNull(reader.readSqlStatement());
+        reader.close();
+    }
+
+    @Test
+    void testReadSqlStatement_withTriggersContainJavaFalse_splitsOnDelimiterInsideTriggerBody() throws Exception {
+        SqlScriptReader reader = new SqlScriptReader(new StringReader("CREATE TRIGGER trg1\nBEGIN\n  do_something();\nEND;\n"));
+        assertEquals("CREATE TRIGGER trg1\nBEGIN\n  do_something()", reader.readSqlStatement());
+        assertEquals("END", reader.readSqlStatement());
+        assertNull(reader.readSqlStatement());
+        reader.close();
+    }
+
+    @Test
+    void testReadSqlStatement_withTriggersContainJavaTrue_treatsTriggerBodyAsSingleStatement() throws Exception {
+        SqlScriptReader reader = new SqlScriptReader(new StringReader("CREATE TRIGGER trg1\nBEGIN\n  do_something();\nEND;\n"), true);
+        assertEquals("CREATE TRIGGER trg1\nBEGIN\n  do_something();\nEND", reader.readSqlStatement());
+        assertNull(reader.readSqlStatement());
+        reader.close();
+    }
+
+    @Test
+    void testReadSqlStatement_withCustomDelimiter_splitsOnCustomDelimiterInsteadOfSemicolon() throws Exception {
+        SqlScriptReader reader = new SqlScriptReader(new StringReader("select 1 GO\nselect 2 GO\n"));
+        reader.setDelimiter("GO");
+        assertEquals("select 1", reader.readSqlStatement());
+        assertEquals("select 2", reader.readSqlStatement());
+        assertNull(reader.readSqlStatement());
+        reader.close();
+    }
+
+    @Test
+    void testReadSqlStatement_withReplacementTokensNoPrefixSuffix_replacesRawTokenText() throws Exception {
+        SqlScriptReader reader = new SqlScriptReader(new StringReader("select * from FOO;"));
+        reader.setReplacementTokens(Map.of("FOO", "bar"));
+        assertEquals("select * from bar", reader.readSqlStatement());
+        reader.close();
+    }
+
+    @Test
+    void testReadSqlStatement_withReplacementTokensUsingPrefixSuffix_replacesDollarParenTokens() throws Exception {
+        SqlScriptReader reader = new SqlScriptReader(new StringReader("select * from $(FOO);"));
+        reader.setUsePrefixSuffixForReplacementTokens(true);
+        reader.setReplacementTokens(Map.of("FOO", "bar"));
+        assertEquals("select * from bar", reader.readSqlStatement());
+        reader.close();
+    }
+
+    @Test
+    void testReadSqlStatement_skipsBlankStatementBetweenDelimiters() throws Exception {
+        SqlScriptReader reader = new SqlScriptReader(new StringReader("-- just a comment\n;\nselect 1;\n"));
+        assertEquals("select 1;", reader.readSqlStatement());
+        assertNull(reader.readSqlStatement());
+        reader.close();
+    }
+
+    @Test
+    void testReadSqlStatement_atEndOfFileWithoutTrailingDelimiter_returnsFinalStatement() throws Exception {
+        SqlScriptReader reader = new SqlScriptReader(new StringReader("select 1;\nselect 2"));
+        assertEquals("select 1", reader.readSqlStatement());
+        assertEquals("select 2", reader.readSqlStatement());
         assertNull(reader.readSqlStatement());
         reader.close();
     }

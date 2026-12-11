@@ -3,12 +3,12 @@
  * license agreements.  See the NOTICE file distributed
  * with this work for additional information regarding
  * copyright ownership.  JumpMind Inc licenses this file
- * to you under the GNU General Public License, version 3.0 (GPLv3)
+ * to you under the GNU Affero General Public License, version 3.0 (AGPLv3)
  * (the "License"); you may not use this file except in compliance
  * with the License.
  *
- * You should have received a copy of the GNU General Public License,
- * version 3.0 (GPLv3) along with this library; if not, see
+ * You should have received a copy of the GNU Affero General Public License,
+ * version 3.0 (AGPLv3) along with this library; if not, see
  * <http://www.gnu.org/licenses/>.
  *
  * Unless required by applicable law or agreed to in writing,
@@ -54,8 +54,21 @@ public interface IConcurrentConnectionManager {
         /**
          * Reservation was not found on this server
          */
-        NOT_FOUND
+        NOT_FOUND,
+        /**
+         * Server is not ready to service the request, due to either database connection issues or other limitations
+         */
+        NOT_READY
     };
+
+    /**
+     * @param status
+     *            the outcome of the request
+     * @param reservation
+     *            the reservation that was granted by this request, or null if the request was not accepted
+     */
+    record ReservationResult(ReservationStatus status, Reservation reservation) {
+    }
 
     /**
      * @param nodeId
@@ -67,11 +80,26 @@ public interface IConcurrentConnectionManager {
     public ReservationStatus reserveConnection(String nodeId, String channelId, String poolId, ReservationType reservationRequest,
             boolean requiresExistingReservation);
 
+    /**
+     * @param nodeId
+     * @param reservationRequest
+     *            if true then hold onto reservation for the time it typically takes for a node to reconnect after the initial request. Otherwise, we know that
+     *            the node has actually connected for activity.
+     * @return the status of the request, and the reservation it granted when the connection has been reserved and the node is meant to proceed with its current
+     */
+    public ReservationResult reserveConnectionWithResult(String nodeId, String channelId, String poolId, ReservationType reservationRequest,
+            boolean requiresExistingReservation);
+
     public boolean releaseConnection(String nodeId, String poolId);
 
     public boolean releaseConnection(String nodeId, String channelId, String poolId);
 
     public int getReservationCount(String poolId);
+
+    /**
+     * Releases the reservation only if it is still the same soft reservation, so a stale caller never releases one that was renewed or claimed by a push.
+     */
+    public boolean releaseSoftReservation(String nodeId, String channelId, String poolId, Reservation reservation);
 
     public Map<String, Map<String, NodeConnectionStatistics>> getNodeConnectionStatisticsByPoolByNodeId();
 
