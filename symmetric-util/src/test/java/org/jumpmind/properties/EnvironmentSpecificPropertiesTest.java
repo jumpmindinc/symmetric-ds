@@ -74,6 +74,43 @@ class EnvironmentSpecificPropertiesTest {
     }
 
     @Test
+    void testActivate_prefixedKeyOverridesUnprefixedKey() throws Exception {
+        StringBuilder content = new StringBuilder();
+        for (int index = 0; index < 50; index++) {
+            content.append("key").append(index).append("=base\n");
+            content.append("dev.key").append(index).append("=dev\n");
+        }
+        URL fileUrl = writeProperties(content.toString());
+        EnvironmentSpecificProperties props = new EnvironmentSpecificProperties(fileUrl, null, "dev");
+        for (int index = 0; index < 50; index++) {
+            assertEquals("dev", props.getProperty("key" + index));
+        }
+    }
+
+    @Test
+    void testActivate_morePrefixesOverrideFewerPrefixes() throws Exception {
+        URL fileUrl = writeProperties("key=base\ndev.key=dev\ndev.test.key=devTest\n");
+        EnvironmentSpecificProperties props = new EnvironmentSpecificProperties(fileUrl, null, "dev", "test");
+        assertEquals("devTest", props.getProperty("key"));
+    }
+
+    @Test
+    void testActivate_prefixedKeyOverridesUnprefixedKeyFromLaterFile() throws Exception {
+        URL envFileUrl = writeProperties("dev.jobs.enabled=false\n");
+        URL baseFileUrl = writeProperties("jobs.enabled=true\n");
+        EnvironmentSpecificProperties props = new EnvironmentSpecificProperties(new URL[] { envFileUrl, baseFileUrl }, null, "dev");
+        assertEquals("false", props.getProperty("jobs.enabled"));
+    }
+
+    @Test
+    void testActivate_unprefixedKeyAppliesWhenEnvironmentIsInactive() throws Exception {
+        URL fileUrl = writeProperties("key=base\nprod.key=prod\n");
+        EnvironmentSpecificProperties props = new EnvironmentSpecificProperties(fileUrl, null, "dev");
+        assertEquals("base", props.getProperty("key"));
+        assertEquals("prod", props.getProperty("prod.key"));
+    }
+
+    @Test
     void testActivate_systemPropertyActivatesAdditionalEnvironment() throws Exception {
         System.setProperty(SYSTEM_PROPERTY_NAME, "staging");
         URL fileUrl = writeProperties("staging.key=stagingValue\n");
