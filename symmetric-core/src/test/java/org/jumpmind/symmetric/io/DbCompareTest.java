@@ -145,8 +145,9 @@ public class DbCompareTest {
         when(triggerRouterService.getTriggerRoutersForSourceAndTargetNodes("corp", "store")).thenReturn(Arrays.asList(triggerRouter));
         when(triggerRouterService.getActiveTriggerHistories(trigger))
                 .thenReturn(Arrays.asList(history(nonEmptyTableWithPKNoDifferences), history(emptyTableWithPK)));
-        when(sourceEngine.getTransformService()).thenReturn(mock(ITransformService.class));
-        when(targetEngine.getTransformService()).thenReturn(mock(ITransformService.class));
+        ITransformService transformService = mock(ITransformService.class);
+        when(sourceEngine.getTransformService()).thenReturn(transformService);
+        when(targetEngine.getTransformService()).thenReturn(transformService);
         config = new DbCompareConfig();
         config.setUseSymmetricConfig(true);
         test = new DbCompare(sourceEngine, targetEngine, config);
