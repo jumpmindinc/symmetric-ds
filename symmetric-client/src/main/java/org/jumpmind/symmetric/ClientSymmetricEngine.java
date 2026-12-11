@@ -571,7 +571,7 @@ public class ClientSymmetricEngine extends AbstractSymmetricEngine {
         List<String> ignoredParameters = findChangedPoolParameters(properties, ParameterConstants.getParameterMetaData());
         if (!ignoredParameters.isEmpty()) {
             log.warn("The datasource is supplied by the hosting application, so these connection pool parameters are ignored: {}. "
-                    + "Configure the connection pool in the hosting application instead.", String.join(", ", ignoredParameters));
+                    + "Configure the connection pool in the hosting application instead.", ignoredParameters);
         }
     }
 
@@ -586,7 +586,7 @@ public class ClientSymmetricEngine extends AbstractSymmetricEngine {
                 }
             }
         }
-        Collections.sort(changedParameters);
+        changedParameters.sort(Comparator.naturalOrder());
         return changedParameters;
     }
 
