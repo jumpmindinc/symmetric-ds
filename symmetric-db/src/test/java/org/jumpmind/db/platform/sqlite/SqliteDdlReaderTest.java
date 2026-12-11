@@ -248,6 +248,15 @@ class SqliteDdlReaderTest {
     }
 
     @Test
+    void testReadRelation_fallsBackToTableInfoWhenTableXinfoReturnsNull() {
+        mockColumnQuery(TABLE_XINFO_SQL, null);
+        mockColumnQuery(TABLE_INFO_SQL, Arrays.asList(new Column("id", true), new Column("name")));
+        Table table = (Table) reader.readRelation(null, null, "item");
+        assertEquals(2, table.getColumnCount());
+        assertEquals("id", table.getColumn(0).getName());
+    }
+
+    @Test
     void testReadRelation_returnsNullWhenTableIsMissing() {
         mockColumnQuery(TABLE_XINFO_SQL, Collections.emptyList());
         mockColumnQuery(TABLE_INFO_SQL, Collections.emptyList());
