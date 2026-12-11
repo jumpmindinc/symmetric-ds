@@ -23,6 +23,7 @@ package org.jumpmind.symmetric.staging.checksum;
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
@@ -31,7 +32,6 @@ import org.jumpmind.symmetric.staging.api.IStagedResource;
 public class ChecksumWriteStream extends FilterOutputStream {
     public static final String DEFAULT_ALGORITHM = "SHA-256";
     public static final String SIDECAR_SUFFIX = ".sha256";
-    private final MessageDigest md;
     private final IStagedResource resource;
     private final String suffix;
     private boolean closed;
@@ -41,11 +41,14 @@ public class ChecksumWriteStream extends FilterOutputStream {
     }
 
     public ChecksumWriteStream(OutputStream delegate, IStagedResource resource, String algorithm, String suffix) {
-        super(delegate);
+        super(new DigestOutputStream(delegate, newDigest(algorithm)));
         this.resource = resource;
         this.suffix = suffix;
+    }
+
+    private static MessageDigest newDigest(String algorithm) {
         try {
-            this.md = MessageDigest.getInstance(algorithm);
+            return MessageDigest.getInstance(algorithm);
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalArgumentException("Unsupported checksum algorithm: " + algorithm, ex);
         }
@@ -54,13 +57,11 @@ public class ChecksumWriteStream extends FilterOutputStream {
     @Override
     public void write(int b) throws IOException {
         out.write(b);
-        md.update((byte) b);
     }
 
     @Override
     public void write(byte[] b, int off, int len) throws IOException {
         out.write(b, off, len);
-        md.update(b, off, len);
     }
 
     @Override
@@ -72,7 +73,7 @@ public class ChecksumWriteStream extends FilterOutputStream {
         try {
             super.close();
         } finally {
-            resource.writeSidecar(suffix, md.digest());
+            resource.writeSidecar(suffix, ((DigestOutputStream) out).getMessageDigest().digest());
         }
     }
 }

@@ -86,9 +86,11 @@ public interface ISecurityService {
 
     public Cipher getCipher(int cipherMode) throws Exception;
 
+    java.security.SecureRandom STREAMING_IV_RANDOM = new java.security.SecureRandom();
+
     default byte[] generateStreamingIv() {
         byte[] iv = new byte[12];
-        new java.security.SecureRandom().nextBytes(iv);
+        STREAMING_IV_RANDOM.nextBytes(iv);
         return iv;
     }
 

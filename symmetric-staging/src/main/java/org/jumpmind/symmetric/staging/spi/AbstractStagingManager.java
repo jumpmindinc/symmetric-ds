@@ -27,6 +27,7 @@ import java.nio.file.Paths;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.jumpmind.symmetric.staging.api.IStagedResource;
 import org.jumpmind.symmetric.staging.api.IStagingLock;
@@ -43,7 +44,7 @@ public abstract class AbstractStagingManager implements IStagingManager {
     protected final Path scratchDir;
     protected final long lowFreeSpaceBytes;
     protected final Map<StagingKey, IStagedResource> inUse = new ConcurrentHashMap<>();
-    private volatile CachedAvailability cachedAvailability;
+    private final AtomicReference<CachedAvailability> cachedAvailability = new AtomicReference<>();
 
     protected AbstractStagingManager(StagingConfig config) {
         this.config = config;
@@ -54,7 +55,7 @@ public abstract class AbstractStagingManager implements IStagingManager {
 
     @Override
     public final boolean isLocalStorageAvailable() {
-        CachedAvailability snapshot = cachedAvailability;
+        CachedAvailability snapshot = cachedAvailability.get();
         long now = System.currentTimeMillis();
         if (snapshot != null && now - snapshot.timestampMs < AVAILABILITY_CACHE_TTL_MS) {
             return snapshot.available;
@@ -64,7 +65,7 @@ public abstract class AbstractStagingManager implements IStagingManager {
 
     @Override
     public final String getLocalStorageFailureReason() {
-        CachedAvailability snapshot = cachedAvailability;
+        CachedAvailability snapshot = cachedAvailability.get();
         if (snapshot == null) {
             snapshot = refreshAvailability(System.currentTimeMillis());
         }
@@ -72,7 +73,7 @@ public abstract class AbstractStagingManager implements IStagingManager {
     }
 
     protected final void invalidateAvailabilityCache() {
-        this.cachedAvailability = null;
+        this.cachedAvailability.set(null);
     }
 
     private CachedAvailability refreshAvailability(long now) {
@@ -95,7 +96,7 @@ public abstract class AbstractStagingManager implements IStagingManager {
     }
 
     private CachedAvailability store(CachedAvailability snapshot) {
-        this.cachedAvailability = snapshot;
+        this.cachedAvailability.set(snapshot);
         return snapshot;
     }
 

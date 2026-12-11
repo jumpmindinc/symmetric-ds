@@ -408,7 +408,7 @@ public class FileSystemStagedResource extends AbstractStagedResource {
     private OutputStream createPrimaryOutput(boolean append) throws IOException {
         if (!append && file.exists()) {
             log.warn("openOutputStream had to delete {} because it already existed", file.getAbsolutePath());
-            file.delete();
+            deleteStaleFile();
         }
         File parent = file.getParentFile();
         if (parent != null && !parent.exists()) {
@@ -417,10 +417,16 @@ public class FileSystemStagedResource extends AbstractStagedResource {
         return new java.io.BufferedOutputStream(new java.io.FileOutputStream(file, append));
     }
 
+    private void deleteStaleFile() {
+        if (!file.delete()) {
+            log.warn("Could not delete {}", file.getAbsolutePath());
+        }
+    }
+
     private void ensureCleanWriteState() {
         if (file != null && file.exists()) {
             log.warn("openWriter had to delete {} because it already existed", file.getAbsolutePath());
-            file.delete();
+            deleteStaleFile();
         }
         memorySnapshot = null;
     }
