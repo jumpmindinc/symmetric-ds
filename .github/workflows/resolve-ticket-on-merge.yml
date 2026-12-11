@@ -37,9 +37,9 @@ jobs:
       
       - name: Update JIRA ticket to resolved status
         if: steps.extract.outputs.jira_key != ''
+        env:
+          JIRA_KEY: ${{ steps.extract.outputs.jira_key }}
         run: |
-          JIRA_KEY="${{ steps.extract.outputs.jira_key }}"
-          
           echo "Updating ${JIRA_KEY} to Resolved status..."
           
           RESPONSE_STATUS=$(curl -s -w "%{response_code}\n" -X POST \

@@ -94,16 +94,18 @@ jobs:
       
       - name: Generate Summary
         if: always()
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          PRIVATE_TICKETS: ${{ steps.get-tickets.outputs.private_tickets }}
         run: |
           echo "## JIRA Ticket Update Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Release Version:** ${{ github.event.inputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Release Version:** $VERSION" >> $GITHUB_STEP_SUMMARY
 
-          PRIVATE_TICKETS="${{ steps.get-tickets.outputs.private_tickets }}"
           PRIVATE_TICKET_COUNT=$(echo "$PRIVATE_TICKETS" | wc -w)
 
           if [ "$PRIVATE_TICKET_COUNT" -eq 0 ]; then
-            echo "No private tickets found for version '${{ github.event.inputs.version }}'" >> $GITHUB_STEP_SUMMARY
+            echo "No private tickets found for version '$VERSION'" >> $GITHUB_STEP_SUMMARY
           else
             echo "**Total private tickets found:** $PRIVATE_TICKET_COUNT" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
