@@ -163,7 +163,7 @@ class OutgoingBatchReadyQueueDbTest {
             assertNotNull(readyQueueIndex);
             assertNull(statusIndex);
             assertEquals(Arrays.asList("status", "node_id", "channel_id", "thread_id"), Arrays.stream(readyQueueIndex.getColumns())
-                    .map(column -> column.getName().toLowerCase()).collect(Collectors.toList()));
+                    .map(column -> column.getName().toLowerCase()).toList());
         } else {
             assertNotNull(statusIndex);
             assertNull(readyQueueIndex);
