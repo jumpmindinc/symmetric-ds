@@ -1,24 +1,11 @@
 package org.jumpmind.symmetric.service.impl;
 
-<<<<<<< HEAD
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
-=======
 import static org.mockito.ArgumentMatchers.eq;
-
-import static org.mockito.ArgumentMatchers.any;
-
-import static org.mockito.ArgumentMatchers.anyBoolean;
-
 import static org.mockito.AdditionalMatchers.aryEq;
-
 import static org.mockito.Mockito.doThrow;
-
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
->>>>>>> e155962385 (SYM-7344: Reactivate the trigger history after a successful deadlock retry (#1386))
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -27,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -626,11 +614,8 @@ class TriggerRouterServiceTest {
     }
 
     @Test
-<<<<<<< HEAD
-    void testResetCachedTableModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
-=======
     void testRebuildTriggerIfNecessary_deadlockRetryReactivatesSharedHistory() {
-        TriggerRouterService service = spy(buildService());
+        TriggerRouterService service = buildService();
         Table table = new Table("orders");
         when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
         when(platform.getName()).thenReturn("h2");
@@ -653,7 +638,7 @@ class TriggerRouterServiceTest {
 
     @Test
     void testRebuildTriggerIfNecessary_deadlockRetryKeepsHistoryThatWasAlreadyInactive() {
-        TriggerRouterService service = spy(buildService());
+        TriggerRouterService service = buildService();
         Table table = new Table("orders");
         when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
         when(platform.getName()).thenReturn("h2");
@@ -672,12 +657,12 @@ class TriggerRouterServiceTest {
 
     @Test
     void testRebuildTriggerIfNecessary_invalidObjectRetryOnMssqlReactivatesSharedHistory() {
-        TriggerRouterService service = spy(buildService());
+        TriggerRouterService service = buildService();
         Table table = new Table("orders");
         Table rereadTable = new Table("orders");
         when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
         when(platform.getName()).thenReturn(DatabaseNamesConstants.MSSQL2016);
-        when(platform.readRelationFromDatabase(null, null, "orders")).thenReturn(rereadTable);
+        when(platform.readTableFromDatabase(null, null, "orders")).thenReturn(rereadTable);
         RuntimeException invalidObject = new RuntimeException(new SQLException("invalid object", "S0002", 207));
         TriggerHistory sharedHistory = new TriggerHistory();
         sharedHistory.setTriggerHistoryId(9);
@@ -695,7 +680,7 @@ class TriggerRouterServiceTest {
 
     @Test
     void testRebuildTriggerIfNecessary_deadlockWithoutSqlExceptionIsRetried() {
-        TriggerRouterService service = spy(buildService());
+        TriggerRouterService service = buildService();
         Table table = new Table("orders");
         when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
         when(platform.getName()).thenReturn("h2");
@@ -711,8 +696,7 @@ class TriggerRouterServiceTest {
     }
 
     @Test
-    void testResetCachedRelationModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
->>>>>>> e155962385 (SYM-7344: Reactivate the trigger history after a successful deadlock retry (#1386))
+    void testResetCachedTableModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
         TriggerRouterService service = buildService();
         IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
         when(symmetricDialect.getTargetPlatform()).thenReturn(targetPlatform);

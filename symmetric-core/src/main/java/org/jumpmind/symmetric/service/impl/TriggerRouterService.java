@@ -2601,14 +2601,9 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
     protected TriggerHistory rebuildTriggerIfNecessary(StringBuilder sqlBuffer,
             boolean forceRebuild, Trigger trigger, DataEventType dmlType,
             TriggerReBuildReason reason, TriggerHistory oldhist, TriggerHistory hist,
-<<<<<<< HEAD
             boolean triggerIsActive, Table table, List<TriggerHistory> activeTriggerHistories,
             TriggerTableSupportingInfo triggerTableSupportingInfo) {
-=======
-            boolean triggerIsActive, Relation relation, List<TriggerHistory> activeTriggerHistories,
-            TriggerRelationSupportingInfo triggerRelationSupportingInfo) {
         boolean isHistoryActiveBeforeRebuild = hist != null && hist.getInactiveTime() == null;
->>>>>>> e155962385 (SYM-7344: Reactivate the trigger history after a successful deadlock retry (#1386))
         try {
             return rebuildTriggerIfNecessaryWithException(sqlBuffer, forceRebuild, trigger, dmlType, reason, oldhist, hist, triggerIsActive, table,
                     activeTriggerHistories, triggerTableSupportingInfo);
@@ -2616,34 +2611,21 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             SQLException se = ExceptionUtils.unwrapSqlException(e);
             IDatabasePlatform platform = symmetricDialect.getTargetPlatform(table.getName());
             if (se != null && se.getMessage() != null && platform.getName().startsWith(DatabaseNamesConstants.MSSQL) && se.getErrorCode() == 207) {
-<<<<<<< HEAD
                 log.error("Retrying trigger for {} after exception {} [{}]: {}", table.getName(), e.getClass().getName(), se.getErrorCode(), e.getMessage());
                 table = platform.readTableFromDatabase(table.getCatalog(), table.getSchema(), table.getName());
                 if (table != null) {
-                    return rebuildTriggerIfNecessaryWithException(sqlBuffer, forceRebuild, trigger, dmlType, reason, oldhist, hist, triggerIsActive, table,
-                            activeTriggerHistories, triggerTableSupportingInfo);
-                }
-            } else if (platform.getSqlTemplate().isDeadlock(e)) {
-                log.error("Retrying trigger for {} after deadlock {} [{}]: {}", table.getName(), e.getClass().getName(), se.getErrorCode(), e.getMessage());
-                return rebuildTriggerIfNecessaryWithException(sqlBuffer, forceRebuild, trigger, dmlType, reason, oldhist, hist, triggerIsActive, table,
-                        activeTriggerHistories, triggerTableSupportingInfo);
-=======
-                log.error("Retrying trigger for {} after exception {} [{}]: {}", relation.getName(), e.getClass().getName(), se.getErrorCode(), e.getMessage());
-                relation = platform.readRelationFromDatabase(relation.getCatalog(), relation.getSchema(), relation.getName());
-                if (relation != null) {
                     TriggerHistory retriedHistory = rebuildTriggerIfNecessaryWithException(sqlBuffer, forceRebuild, trigger, dmlType, reason, oldhist, hist,
-                            triggerIsActive, relation, activeTriggerHistories, triggerRelationSupportingInfo);
+                            triggerIsActive, table, activeTriggerHistories, triggerTableSupportingInfo);
                     reactivateTriggerHistoryAfterRetry(retriedHistory, isHistoryActiveBeforeRebuild);
                     return retriedHistory;
                 }
             } else if (platform.getSqlTemplate().isDeadlock(e)) {
-                log.error("Retrying trigger for {} after deadlock {} [{}]: {}", relation.getName(), e.getClass().getName(),
+                log.error("Retrying trigger for {} after deadlock {} [{}]: {}", table.getName(), e.getClass().getName(),
                         se != null ? se.getErrorCode() : null, e.getMessage());
                 TriggerHistory retriedHistory = rebuildTriggerIfNecessaryWithException(sqlBuffer, forceRebuild, trigger, dmlType, reason, oldhist, hist,
-                        triggerIsActive, relation, activeTriggerHistories, triggerRelationSupportingInfo);
+                        triggerIsActive, table, activeTriggerHistories, triggerTableSupportingInfo);
                 reactivateTriggerHistoryAfterRetry(retriedHistory, isHistoryActiveBeforeRebuild);
                 return retriedHistory;
->>>>>>> e155962385 (SYM-7344: Reactivate the trigger history after a successful deadlock retry (#1386))
             }
             throw e;
         }
