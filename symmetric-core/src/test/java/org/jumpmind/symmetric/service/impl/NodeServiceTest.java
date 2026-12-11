@@ -23,22 +23,33 @@ package org.jumpmind.symmetric.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
+import org.jumpmind.symmetric.model.ProcessInfo;
+import org.jumpmind.symmetric.model.ProcessInfoKey;
+import org.jumpmind.symmetric.model.ProcessType;
 import org.jumpmind.symmetric.service.FilterCriterion;
 import org.jumpmind.symmetric.service.FilterCriterion.FilterOption;
 import org.jumpmind.symmetric.service.IExtensionService;
 import org.jumpmind.symmetric.service.IParameterService;
+import org.jumpmind.symmetric.statistic.IStatisticManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class NodeServiceTest {
+    private static final String DELETED_NODE_ID = "deleted";
+    private static final String OTHER_NODE_ID = "other";
+    private final List<ProcessInfo> processInfos = new ArrayList<>();
     private NodeService nodeService;
 
     @BeforeEach
@@ -53,7 +64,51 @@ class NodeServiceTest {
         when(parameterService.getTablePrefix()).thenReturn("sym");
         when(symmetricDialect.getPlatform()).thenReturn(platform);
         when(platform.getDatabaseInfo()).thenReturn(new DatabaseInfo());
+        IStatisticManager statisticManager = mock(IStatisticManager.class);
+        when(engine.getStatisticManager()).thenReturn(statisticManager);
+        when(statisticManager.getProcessInfos()).thenReturn(processInfos);
         nodeService = new NodeService(engine);
+    }
+
+    @AfterEach
+    void tearDown() {
+        Thread.interrupted();
+    }
+
+    @Test
+    void testInterruptThreadsSkipsCallingThread() {
+        processInfos.add(new ProcessInfo(new ProcessInfoKey("import", DELETED_NODE_ID, ProcessType.MANUAL_LOAD)));
+        nodeService.interruptThreads(DELETED_NODE_ID);
+        assertEquals(false, Thread.currentThread().isInterrupted());
+    }
+
+    @Test
+    void testInterruptThreadsInterruptsOtherThreadOfTargetNode() {
+        Thread worker = addProcessOnOtherThread(new ProcessInfoKey("source", DELETED_NODE_ID, ProcessType.PUSH_JOB_EXTRACT));
+        nodeService.interruptThreads(DELETED_NODE_ID);
+        verify(worker).interrupt();
+    }
+
+    @Test
+    void testInterruptThreadsInterruptsOtherThreadOfSourceNode() {
+        Thread worker = addProcessOnOtherThread(new ProcessInfoKey(DELETED_NODE_ID, "target", ProcessType.PULL_HANDLER_EXTRACT));
+        nodeService.interruptThreads(DELETED_NODE_ID);
+        verify(worker).interrupt();
+    }
+
+    @Test
+    void testInterruptThreadsLeavesOtherNodesAlone() {
+        Thread worker = addProcessOnOtherThread(new ProcessInfoKey("source", OTHER_NODE_ID, ProcessType.PUSH_JOB_EXTRACT));
+        nodeService.interruptThreads(DELETED_NODE_ID);
+        verify(worker, never()).interrupt();
+    }
+
+    private Thread addProcessOnOtherThread(ProcessInfoKey key) {
+        Thread worker = mock(Thread.class);
+        ProcessInfo info = new ProcessInfo(key);
+        info.setThread(worker);
+        processInfos.add(info);
+        return worker;
     }
 
     @Test
