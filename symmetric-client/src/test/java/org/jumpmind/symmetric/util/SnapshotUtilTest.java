@@ -17,7 +17,6 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Properties;
-import java.util.stream.Collectors;
 
 import org.jumpmind.db.model.Transaction;
 import org.jumpmind.symmetric.ISymmetricEngine;
@@ -140,7 +139,7 @@ public class SnapshotUtilTest {
     }
 
     private List<String> readTransactionIds(String fileName) throws IOException {
-        return readCsvRecords(fileName).stream().skip(1).map(values -> values[0]).collect(Collectors.toList());
+        return readCsvRecords(fileName).stream().skip(1).map(values -> values[0]).toList();
     }
 
     private List<String[]> readCsvRecords(String fileName) throws IOException {
