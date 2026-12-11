@@ -209,7 +209,8 @@ public class OutgoingBatchServiceSqlMap extends AbstractSqlMap {
         /*
          * Loose index scan over idx_ob_ready_queue (status, node_id, channel_id, thread_id): for each status, every step jumps to the next distinct tuple
          * instead of reading every unsent batch. Each branch is one index probe for a candidate greater than the current tuple in index order (ascending, nulls
-         * last), and the smallest candidate is the next tuple. Status is cast to the column type so that it stays an index key.
+         * last for thread_id), and the smallest candidate is the next tuple. channel_id is required, so only thread_id needs a null probe. Status is cast to
+         * the column type so that it stays an index key.
          */
         putSql("selectReadyChannelsLooseScan",
                 "with recursive ready_queue (status, node_id, channel_id, thread_id) as ( "
@@ -222,20 +223,11 @@ public class OutgoingBatchServiceSqlMap extends AbstractSqlMap {
                         + "(select b.node_id, b.channel_id, b.thread_id from $(outgoing_batch) b where b.status = q.status and b.node_id = q.node_id "
                         + "and b.channel_id = q.channel_id and b.thread_id > q.thread_id order by b.thread_id limit 1) "
                         + "union all "
-                        + "(select b.node_id, b.channel_id, b.thread_id from $(outgoing_batch) b where q.channel_id is null and b.status = q.status "
-                        + "and b.node_id = q.node_id and b.channel_id is null and b.thread_id > q.thread_id order by b.thread_id limit 1) "
-                        + "union all "
                         + "(select b.node_id, b.channel_id, b.thread_id from $(outgoing_batch) b where q.thread_id is not null and b.status = q.status "
                         + "and b.node_id = q.node_id and b.channel_id = q.channel_id and b.thread_id is null limit 1) "
                         + "union all "
-                        + "(select b.node_id, b.channel_id, b.thread_id from $(outgoing_batch) b where q.thread_id is not null and q.channel_id is null "
-                        + "and b.status = q.status and b.node_id = q.node_id and b.channel_id is null and b.thread_id is null limit 1) "
-                        + "union all "
                         + "(select b.node_id, b.channel_id, b.thread_id from $(outgoing_batch) b where b.status = q.status and b.node_id = q.node_id "
                         + "and b.channel_id > q.channel_id order by b.channel_id, b.thread_id limit 1) "
-                        + "union all "
-                        + "(select b.node_id, b.channel_id, b.thread_id from $(outgoing_batch) b where q.channel_id is not null and b.status = q.status "
-                        + "and b.node_id = q.node_id and b.channel_id is null order by b.thread_id limit 1) "
                         + "union all "
                         + "(select b.node_id, b.channel_id, b.thread_id from $(outgoing_batch) b where b.status = q.status and b.node_id > q.node_id "
                         + "order by b.node_id, b.channel_id, b.thread_id limit 1) "
