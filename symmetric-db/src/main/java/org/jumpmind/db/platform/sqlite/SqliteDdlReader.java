@@ -130,6 +130,7 @@ public class SqliteDdlReader implements IDdlReader {
         return quote + name + quote;
     }
 
+<<<<<<< HEAD
     public Table readTable(String catalog, String schema, String tableName) {
         Table table = null;
         List<Column> columns = platform.getSqlTemplate().query("pragma table_xinfo(" + quote(tableName) + ")", COLUMN_MAPPER);
@@ -171,10 +172,80 @@ public class SqliteDdlReader implements IDdlReader {
                 }
                 fk.addReference(new Reference(new Column(row.getString("from")), new Column(row.getString("to"))));
             }
+=======
+    @Override
+    public Relation readRelation(String catalog, String schema, String relationName) {
+        List<Column> columns = readColumns(relationName);
+        checkColumns(columns, relationName);
+        if (columns == null || columns.isEmpty()) {
+            return null;
+>>>>>>> bb3ce56708 (SYM-5933: Read SQLite columns with table_info when table_xinfo returns no rows (#1383))
         }
         return table;
     }
 
+<<<<<<< HEAD
+=======
+    private List<Column> readColumns(String relationName) {
+        List<Column> columns = platform.getSqlTemplate().query("pragma table_xinfo(" + quote(relationName) + ")", COLUMN_MAPPER);
+        if (columns == null || columns.isEmpty()) {
+            /*
+             * table_xinfo requires SQLite 3.26. Older versions, such as the SQLite bundled with Android 9 and earlier, ignore unknown pragmas and return no
+             * rows. table_info has no hidden column, so its columns are read as not generated.
+             */
+            columns = platform.getSqlTemplate().query("pragma table_info(" + quote(relationName) + ")", COLUMN_MAPPER);
+        }
+        return columns;
+    }
+
+    private void readIndexesIntoTable(Table table, String relationName) {
+        List<IIndex> indexes = platform.getSqlTemplate().query("pragma index_list(" + quote(relationName) + ")", INDEX_MAPPER);
+        for (IIndex index : indexes) {
+            List<IndexColumn> indexColumns = platform.getSqlTemplate().query("pragma index_info(" + quote(index.getName()) + ")",
+                    INDEX_COLUMN_MAPPER);
+            populateIndexColumns(index, indexColumns, table);
+            applyIndexToTable(index, indexColumns, table);
+        }
+    }
+
+    private void populateIndexColumns(IIndex index, List<IndexColumn> indexColumns, Table table) {
+        for (IndexColumn indexColumn : indexColumns) {
+            /* Ignore auto index columns */
+            if (!indexColumn.getName().startsWith("sqlite_autoindex_")) {
+                index.addColumn(indexColumn);
+                indexColumn.setColumn(table.getColumnWithName(indexColumn.getName()));
+            }
+        }
+    }
+
+    private void applyIndexToTable(IIndex index, List<IndexColumn> indexColumns, Table table) {
+        String nameLower = index.getName().toLowerCase();
+        if (index.isUnique() && nameLower.contains("autoindex") && !index.hasAllPrimaryKeys()) {
+            for (IndexColumn indexColumn : indexColumns) {
+                table.getColumnWithName(indexColumn.getName()).setUnique(true);
+            }
+        } else if (!((index.hasAllPrimaryKeys() || index.isUnique()) && nameLower.contains("autoindex"))) {
+            table.addIndex(index);
+        }
+    }
+
+    private void readForeignKeysIntoTable(Table table, String relationName) {
+        Map<Integer, ForeignKey> keys = new HashMap<Integer, ForeignKey>();
+        List<Row> rows = platform.getSqlTemplate().query("pragma foreign_key_list(" + quote(relationName) + ")", new RowMapper());
+        for (Row row : rows) {
+            Integer id = row.getInt("id");
+            ForeignKey fk = keys.get(id);
+            if (fk == null) {
+                fk = new ForeignKey();
+                fk.setForeignTable(new Table(row.getString("table")));
+                keys.put(id, fk);
+                table.addForeignKey(fk);
+            }
+            fk.addReference(new Reference(new Column(row.getString("from")), new Column(row.getString("to"))));
+        }
+    }
+
+>>>>>>> bb3ce56708 (SYM-5933: Read SQLite columns with table_info when table_xinfo returns no rows (#1383))
     public List<String> getCatalogNames() {
         return new ArrayList<String>(0);
     }
