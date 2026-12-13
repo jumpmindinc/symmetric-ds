@@ -75,6 +75,9 @@ import org.jumpmind.db.platform.DatabaseNamesConstants;
  * The SQL Builder for PostgresSql.
  */
 public class PostgreSqlDdlBuilder extends AbstractDdlBuilder {
+    private static final Pattern TIME_ZONE_TYPE_WITH_TRAILING_SIZE = Pattern.compile("(?i)^(TIMESTAMP|TIME)( WITH(?:OUT)? TIME ZONE)(\\(\\d+\\))$");
+    private static final int DEFAULT_TIME_PRECISION = 6;
+
     public PostgreSqlDdlBuilder() {
         super(DatabaseNamesConstants.POSTGRESQL);
         // this is the default length though it might be changed when building
@@ -642,7 +645,7 @@ public class PostgreSqlDdlBuilder extends AbstractDdlBuilder {
 
     @Override
     public String getSqlType(Column column) {
-        String type = super.getSqlType(column);
+        String type = moveSizeBeforeTimeZoneClause(super.getSqlType(column));
         if (type.startsWith("CHAR") && column.getPlatformColumns() != null) {
             if (isMapCharToJson()) {
                 for (Map.Entry<String, PlatformColumn> platformColumn : column.getPlatformColumns().entrySet()) {
@@ -662,6 +665,36 @@ public class PostgreSqlDdlBuilder extends AbstractDdlBuilder {
             }
         }
         return type;
+    }
+
+    static String moveSizeBeforeTimeZoneClause(String sqlType) {
+        Matcher matcher = TIME_ZONE_TYPE_WITH_TRAILING_SIZE.matcher(sqlType);
+        return matcher.matches() ? matcher.group(1) + matcher.group(3) + matcher.group(2) : sqlType;
+    }
+
+    @Override
+    public boolean areColumnSizesTheSame(Column sourceColumn, Column targetColumn) {
+        if (isTimeTypeWithPrecision(targetColumn)) {
+            return getTimePrecision(sourceColumn) == getTimePrecision(targetColumn);
+        }
+        return super.areColumnSizesTheSame(sourceColumn, targetColumn);
+    }
+
+    private static boolean isTimeTypeWithPrecision(Column column) {
+        int typeCode = column.getMappedTypeCode();
+        return typeCode == Types.TIMESTAMP || typeCode == Types.TIME || typeCode == ColumnTypes.TIMESTAMPTZ || typeCode == ColumnTypes.TIMESTAMPLTZ
+                || typeCode == ColumnTypes.TIMETZ;
+    }
+
+    protected int getTimePrecision(Column column) {
+        PlatformColumn platformColumn = column.findPlatformColumn(databaseName);
+        if (platformColumn != null && !platformColumn.isUserDefinedType() && platformColumn.getSize() >= 0) {
+            return platformColumn.getSize();
+        }
+        if (column.getSize() != null) {
+            return column.getSizeAsInt();
+        }
+        return DEFAULT_TIME_PRECISION;
     }
 
     @Override
