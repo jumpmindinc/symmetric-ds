@@ -23,6 +23,8 @@ package org.jumpmind.symmetric.io.stage;
 import java.io.File;
 import java.util.Set;
 
+import org.jumpmind.symmetric.staging.api.IStagingLock;
+
 public interface IStagingManager {
     public IStagedResource find(Object... path);
 
@@ -30,11 +32,15 @@ public interface IStagingManager {
 
     public IStagedResource create(Object... path);
 
+    public IStagedResource createScratchResource(Object... path);
+
     public long clean(long timeToLiveInMs);
 
     public Set<String> getResourceReferences();
 
-    public StagingFileLock acquireFileLock(String serverInfo, Object... path);
+    public IStagingLock acquireFileLock(String serverInfo, Object... path);
 
     public File getStagingDirectory();
+
+    public File getScratchDirectory();
 }
