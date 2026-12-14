@@ -20,13 +20,15 @@
  */
 package org.jumpmind.symmetric.io.data;
 
+import org.jumpmind.util.LogValueMasker;
+
 /**
  * Masks sensitive data values. Works on plain values so that it can be used by column transforms, log output and support snapshots. Instances are immutable and
  * thread safe. The masking itself is done by the strategy for the mode in the options.
  * <p>
  * Null values stay null and empty strings stay empty in every mode. The masker never logs, and its exception messages never contain a value.
  */
-public class SensitiveDataMasker {
+public class SensitiveDataMasker implements LogValueMasker {
     private final MaskOptions options;
     private final MaskStrategy strategy;
 
@@ -42,6 +44,7 @@ public class SensitiveDataMasker {
         return options;
     }
 
+    @Override
     public String mask(String value) {
         if (value == null || value.isEmpty()) {
             return value;
@@ -64,6 +67,7 @@ public class SensitiveDataMasker {
      * Masks every column of a SymmetricDS CSV row such as sym_data.row_data. The column count, nulls and empty strings are preserved and the result is valid
      * CSV. A non-empty row that cannot be split into columns is masked as a single value, so it is never returned as is.
      */
+    @Override
     public String maskCsvRow(String csvRow) {
         return maskCsvRow(csvRow, (int[]) null);
     }

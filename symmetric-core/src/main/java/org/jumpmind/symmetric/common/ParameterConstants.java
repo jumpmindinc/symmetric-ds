@@ -394,6 +394,7 @@ final public class ParameterConstants {
     public static final String LOG_SLOW_SQL_THRESHOLD_MILLIS = "log.slow.sql.threshold.millis";
     public static final String CONSOLE_LOG_SLOW_SQL_THRESHOLD_MILLIS = "console.log.slow.sql.threshold.millis";
     public static final String LOG_SQL_PARAMETERS_INLINE = "log.sql.parameters.inline";
+    public static final String LOG_MASK_MODE = "log.mask.mode";
     public static final String SYNC_TRIGGERS_THREAD_COUNT_PER_SERVER = "sync.triggers.thread.count.per.server";
     public static final String SYNC_TRIGGERS_TIMEOUT_IN_SECONDS = "sync.triggers.timeout.in.seconds";
     public static final String SYNC_TRIGGERS_REG_SVR_INSTALL_WITHOUT_CONFIG = "sync.triggers.reg.svr.install.without.config";

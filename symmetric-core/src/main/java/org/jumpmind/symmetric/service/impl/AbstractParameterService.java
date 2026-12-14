@@ -34,6 +34,7 @@ import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.properties.DefaultParameterParser.ParameterMetaData;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.io.data.LogMaskingConfigurer;
 import org.jumpmind.symmetric.service.IExtensionService;
 import org.jumpmind.symmetric.util.SymmetricUtils;
 import org.jumpmind.symmetric.util.TypedPropertiesFactory;
@@ -159,6 +160,7 @@ abstract public class AbstractParameterService {
             try {
                 parameters = rereadApplicationParameters();
                 TypedPropertiesFactory.replaceSystemAndEnvironmentVariables(parameters);
+                LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE));
                 lastTimeParameterWereCached = System.currentTimeMillis();
                 cacheTimeoutInMs = getInt(ParameterConstants.PARAMETER_REFRESH_PERIOD_IN_MS);
             } catch (SqlException ex) {
