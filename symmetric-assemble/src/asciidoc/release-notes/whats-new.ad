@@ -20,7 +20,7 @@ The software is compiled for Java 21, so the same installation runs on either ve
 See also: <<System Requirements>>.
 --
 
-=== SAP HANA Moved to SymmetricDS Pro
+=== SAP HANA: Now a Pro Platform Feature
 --
 Starting with SymmetricDS 3.19, support for the *SAP HANA* database platform has moved to SymmetricDS Pro. Organizations using this enterprise database will benefit from Pro-exclusive capabilities including the web console and priority support. Existing open source deployments using SAP HANA should plan to upgrade to Pro to continue receiving updates and support for this platform.
 --
