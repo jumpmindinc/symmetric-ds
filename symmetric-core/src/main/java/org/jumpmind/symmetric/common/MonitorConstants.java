@@ -70,6 +70,7 @@ public class MonitorConstants {
     public static final String MULTI_HOMED_MAX_BATCH_TO_SEND = "multiHomedMaxBatchToSend";
     public static final String EMPTY_TARGET_NODE_GROUP = "emptyTargetNodeGroup";
     public static final String DISABLED_NODE_BATCHES = "disabledNodeBatches";
+    public static final String HIKARI_DB_CONNECTION_LIMIT = "hikariDbConnectionLimit";
 
     public static Map<String, String> getMonitorTypesByVersion() {
         Map<String, String> map = new HashMap<String, String>();
@@ -96,6 +97,7 @@ public class MonitorConstants {
         }
         map.put(EMPTY_TARGET_NODE_GROUP, "3.18.1");
         map.put(DISABLED_NODE_BATCHES, "3.18.2");
+        map.put(HIKARI_DB_CONNECTION_LIMIT, "3.19.0");
         return map;
     }
 }
