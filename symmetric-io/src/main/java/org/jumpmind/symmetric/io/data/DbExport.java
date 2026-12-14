@@ -45,6 +45,7 @@ import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.DdlBuilderFactory;
+import org.jumpmind.db.platform.DdlException;
 import org.jumpmind.db.platform.DmlStatementFactory;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.IDdlBuilder;
@@ -478,6 +479,15 @@ public class DbExport {
         return mappedCompatible.toString().toLowerCase();
     }
 
+    private IDdlBuilder createDdlBuilder(String databaseName) {
+        IDdlBuilder ddlBuilder = DdlBuilderFactory.getInstance().create(databaseName);
+        if (ddlBuilder == null) {
+            throw new DdlException(String.format("No DDL builder is available for database '%s'. "
+                    + "Databases that are not part of SymmetricDS open source require SymmetricDS Pro.", databaseName));
+        }
+        return ddlBuilder;
+    }
+
     class WriterWrapper {
         final private SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         private CsvWriter csvWriter;
@@ -562,7 +572,7 @@ public class DbExport {
                 }
                 if (!noCreateInfo) {
                     if (format == Format.SQL) {
-                        IDdlBuilder target = DdlBuilderFactory.getInstance().create(databaseName);
+                        IDdlBuilder target = createDdlBuilder(databaseName);
                         target.setDelimitedIdentifierModeOn(useQuotedIdentifiers);
                         write(cleanupSQL(target.createTables(getDatabase(table), addDropTable)));
                     } else if (format == Format.XML) {
@@ -576,7 +586,7 @@ public class DbExport {
                     }
                 } else if (addDropTable) {
                     if (format == Format.SQL) {
-                        IDdlBuilder target = DdlBuilderFactory.getInstance().create(databaseName);
+                        IDdlBuilder target = createDdlBuilder(databaseName);
                         write(target.dropTables(getDatabase(table)));
                     }
                 }

@@ -23,7 +23,6 @@ package org.jumpmind.db.platform;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import org.jumpmind.db.platform.hana.HanaDdlBuilder;
 import org.jumpmind.db.platform.ingres.IngresDdlBuilder;
 import org.jumpmind.db.platform.mariadb.MariaDBDdlBuilder;
 import org.jumpmind.db.platform.mysql.MySqlDdlBuilder;
@@ -32,16 +31,6 @@ import org.junit.jupiter.api.Test;
 
 class DdlBuilderFactoryTest {
     private final DdlBuilderFactory factory = new DdlBuilderFactory();
-
-    @Test
-    void testCreateReturnsHanaDdlBuilderForHdb() {
-        assertEquals(HanaDdlBuilder.class, factory.create(DatabaseNamesConstants.HANA).getClass());
-    }
-
-    @Test
-    void testCreateMatchesHanaNameIgnoringCase() {
-        assertEquals(HanaDdlBuilder.class, factory.create("HDB").getClass());
-    }
 
     @Test
     void testCreateReturnsMySqlDdlBuilderForMySql() {

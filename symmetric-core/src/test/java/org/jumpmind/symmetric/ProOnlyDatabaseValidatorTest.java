@@ -214,6 +214,29 @@ class ProOnlyDatabaseValidatorTest {
         assertDoesNotThrow(() -> new ProOnlyDatabaseValidator(platform).validate());
     }
 
+    @Test
+    void testHanaFallenBackToGenericPlatform() {
+        IDatabasePlatform platform = mock(IDatabasePlatform.class);
+        DatabaseVersion dbVersion = new DatabaseVersion();
+        dbVersion.setName(DatabaseNamesConstants.HANA);
+        when(platform.getDatabaseVersion()).thenReturn(dbVersion);
+        when(platform.getName()).thenReturn(DatabaseNamesConstants.HANA + "2");
+        ProOnlyDatabaseValidator validator = new ProOnlyDatabaseValidator(platform);
+        SymmetricException ex = assertThrows(SymmetricException.class, validator::validate);
+        assertTrue(ex.getMessage().contains("SAP HANA"));
+    }
+
+    @Test
+    void testDedicatedHanaPlatform() {
+        AbstractDatabasePlatform platform = mock(AbstractDatabasePlatform.class);
+        when(platform.isDedicatedPlatform()).thenReturn(true);
+        when(platform.getName()).thenReturn(DatabaseNamesConstants.HANA);
+        DatabaseVersion dbVersion = new DatabaseVersion();
+        dbVersion.setName(DatabaseNamesConstants.HANA);
+        when(platform.getDatabaseVersion()).thenReturn(dbVersion);
+        assertDoesNotThrow(() -> new ProOnlyDatabaseValidator(platform).validate());
+    }
+
     private IDatabasePlatform createGenericPlatformMock(String dbName) {
         IDatabasePlatform platform = mock(IDatabasePlatform.class);
         DatabaseVersion dbVersion = new DatabaseVersion();
