@@ -22,9 +22,9 @@ package org.jumpmind.util;
 
 /**
  * Masks values for log output. Implemented in a module that is higher in the dependency graph than this one, and registered with
- * {@link LogMasking#install(String, LogValueMasker)}.
+ * {@link LogMasking#install(String, ILogValueMasker)}.
  */
-public interface LogValueMasker {
+public interface ILogValueMasker {
     /** Masks a single value. Null and empty values may be returned as is. */
     String mask(String value);
 

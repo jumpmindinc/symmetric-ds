@@ -20,7 +20,7 @@
  */
 package org.jumpmind.symmetric.io.data;
 
-import org.jumpmind.util.LogValueMasker;
+import org.jumpmind.util.ILogValueMasker;
 
 /**
  * Masks sensitive data values. Works on plain values so that it can be used by column transforms, log output and support snapshots. Instances are immutable and
@@ -28,7 +28,7 @@ import org.jumpmind.util.LogValueMasker;
  * <p>
  * Null values stay null and empty strings stay empty in every mode. The masker never logs, and its exception messages never contain a value.
  */
-public class SensitiveDataMasker implements LogValueMasker {
+public class SensitiveDataMasker implements ILogValueMasker {
     private final MaskOptions options;
     private final MaskStrategy strategy;
 

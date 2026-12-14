@@ -33,7 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class LogMaskingTest {
-    private static final LogValueMasker STARS = new LogValueMasker() {
+    private static final ILogValueMasker STARS = new ILogValueMasker() {
         public String mask(String value) {
             return value == null || value.isEmpty() ? value : "***";
         }
@@ -42,7 +42,7 @@ class LogMaskingTest {
             return "CSV";
         }
     };
-    private static final LogValueMasker FAILS = new LogValueMasker() {
+    private static final ILogValueMasker FAILS = new ILogValueMasker() {
         public String mask(String value) {
             throw new IllegalStateException("boom " + value);
         }
@@ -129,6 +129,42 @@ class LogMaskingTest {
     }
 
     @Test
+    void safeMessageHidesTheDriverTextOfAWrappedSqlException() {
+        SQLException driver = new SQLException("duplicate key value (42)", "23505", 7);
+        RuntimeException wrapped = new RuntimeException(driver);
+        assertTrue(LogMasking.safeMessage(wrapped).contains("42"));
+        LogMasking.install("a", STARS);
+        String safe = LogMasking.safeMessage(wrapped);
+        assertEquals("RuntimeException caused by SQLException [SQLState=23505 ErrorCode=7]", safe);
+        assertFalse(safe.contains("42"));
+    }
+
+    @Test
+    void safeMessageFindsASqlExceptionSeveralLevelsDown() {
+        SQLException driver = new SQLException("bad value (42)", "22001", 3);
+        Exception outer = new IllegalStateException("outer", new RuntimeException("middle: bad value (42)", driver));
+        LogMasking.install("a", STARS);
+        String safe = LogMasking.safeMessage(outer);
+        assertEquals("IllegalStateException caused by SQLException [SQLState=22001 ErrorCode=3]", safe);
+        assertFalse(safe.contains("42"));
+    }
+
+    @Test
+    void safeMessageKeepsTheMessageWhenNoSqlExceptionIsInTheChain() {
+        LogMasking.install("a", STARS);
+        assertEquals("outer", LogMasking.safeMessage(new IllegalStateException("outer", new RuntimeException("inner"))));
+    }
+
+    @Test
+    void safeMessageSurvivesACauseCycle() {
+        Exception a = new Exception("a");
+        Exception b = new Exception("b", a);
+        a.initCause(b);
+        LogMasking.install("a", STARS);
+        assertEquals("a", LogMasking.safeMessage(a));
+    }
+
+    @Test
     void logDataPrintsPlainValuesWhenOff() {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", 1);
@@ -172,7 +208,7 @@ class LogMaskingTest {
     @Test
     void logDataIsOnlyMaskedWhenItIsPrinted() {
         int[] calls = { 0 };
-        LogMasking.install("a", new LogValueMasker() {
+        LogMasking.install("a", new ILogValueMasker() {
             public String mask(String value) {
                 calls[0]++;
                 return "***";

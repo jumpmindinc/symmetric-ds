@@ -32,13 +32,13 @@ import java.util.Map;
 public final class LogMasking {
     /** What is written in place of a value when a masker fails. */
     public static final String FAILED = "********";
-    private static final Map<String, LogValueMasker> owners = new LinkedHashMap<>();
-    private static volatile LogValueMasker active;
+    private static final Map<String, ILogValueMasker> owners = new LinkedHashMap<>();
+    private static volatile ILogValueMasker active;
 
     private LogMasking() {
     }
 
-    public static synchronized void install(String owner, LogValueMasker masker) {
+    public static synchronized void install(String owner, ILogValueMasker masker) {
         if (masker == null) {
             throw new IllegalArgumentException("A masker is required");
         }
@@ -51,8 +51,8 @@ public final class LogMasking {
     /** Removes the owner's masker. Masking turns off when no owner is left. */
     public static synchronized void disable(String owner) {
         owners.remove(String.valueOf(owner));
-        LogValueMasker last = null;
-        for (LogValueMasker masker : owners.values()) {
+        ILogValueMasker last = null;
+        for (ILogValueMasker masker : owners.values()) {
             last = masker;
         }
         active = last;
@@ -63,13 +63,13 @@ public final class LogMasking {
     }
 
     /** @return the masker in use, or null when masking is off */
-    static LogValueMasker current() {
+    static ILogValueMasker current() {
         return active;
     }
 
     /** Masks the value, or returns it as is when masking is off. */
     public static String mask(String value) {
-        LogValueMasker masker = active;
+        ILogValueMasker masker = active;
         if (masker == null) {
             return value;
         }
@@ -81,7 +81,7 @@ public final class LogMasking {
     }
 
     public static String maskCsvRow(String csvRow) {
-        LogValueMasker masker = active;
+        ILogValueMasker masker = active;
         if (masker == null) {
             return csvRow;
         }
@@ -93,16 +93,20 @@ public final class LogMasking {
     }
 
     /**
-     * The message to log or store for an exception. When masking is on, only the class name, SQL state and vendor code are kept for a
-     * {@link java.sql.SQLException}, because driver messages often contain values. Other exceptions keep their message, since their text is built by code that
-     * wraps values in {@link LogData} itself.
+     * The message to log or store for an exception. When masking is on and an {@link java.sql.SQLException} is the exception or anywhere in its cause chain,
+     * only the class names, SQL state and vendor code are returned, because driver messages often contain values and a wrapper copies its cause's text into its
+     * own message. Any other exception keeps its message, since its text is built by code that wraps values in {@link LogData} itself.
      */
     public static String safeMessage(Throwable error) {
         if (error == null) {
             return null;
         }
-        if (active != null && error instanceof java.sql.SQLException sql) {
-            return sql.getClass().getSimpleName() + " [SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() + "]";
+        if (active != null) {
+            java.sql.SQLException sql = ExceptionUtils.unwrapSqlException(error);
+            if (sql != null) {
+                String summary = sql.getClass().getSimpleName() + " [SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() + "]";
+                return sql == error ? summary : error.getClass().getSimpleName() + " caused by " + summary;
+            }
         }
         return error.getMessage();
     }

@@ -67,7 +67,7 @@ public final class LogData {
 
     @Override
     public String toString() {
-        LogValueMasker masker = LogMasking.current();
+        ILogValueMasker masker = LogMasking.current();
         try {
             return masker == null ? plain() : masked(masker);
         } catch (RuntimeException e) {
@@ -82,7 +82,7 @@ public final class LogData {
         };
     }
 
-    private String masked(LogValueMasker masker) {
+    private String masked(ILogValueMasker masker) {
         if (payload == null) {
             return "null";
         }
@@ -119,7 +119,7 @@ public final class LogData {
         }
     }
 
-    private static String maskOne(LogValueMasker masker, Object value) {
+    private static String maskOne(ILogValueMasker masker, Object value) {
         return value == null ? "null" : masker.mask(String.valueOf(value));
     }
 }
