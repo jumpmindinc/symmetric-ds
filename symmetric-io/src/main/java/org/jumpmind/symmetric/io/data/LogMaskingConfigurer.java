@@ -28,8 +28,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Turns the value of the log masking parameter into a masker for {@link LogMasking}. Called whenever parameters are read, so it does nothing when the value
- * has not changed.
+ * Turns the value of the log masking parameter into a masker for {@link LogMasking}. Called whenever parameters are read, so it does nothing when the value has
+ * not changed.
  */
 public final class LogMaskingConfigurer {
     private static final Logger log = LoggerFactory.getLogger(LogMaskingConfigurer.class);

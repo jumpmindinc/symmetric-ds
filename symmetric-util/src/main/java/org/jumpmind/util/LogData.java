@@ -23,8 +23,8 @@ package org.jumpmind.util;
 import java.util.Map;
 
 /**
- * Wraps a value that must not reach the log when masking is on. The text is produced when {@link #toString()} is called, so a change to
- * {@link LogMasking} applies to the next log line.
+ * Wraps a value that must not reach the log when masking is on. The text is produced when {@link #toString()} is called, so a change to {@link LogMasking}
+ * applies to the next log line.
  * 
  * <pre>
  * log.warn("Failed row {} in {}", LogData.csv(rowData), tableName);

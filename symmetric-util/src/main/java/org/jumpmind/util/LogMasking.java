@@ -26,14 +26,12 @@ import java.util.Map;
 /**
  * Process-wide switch for masking values in log output. Masking is off until a masker is installed.
  * <p>
- * Several engines can run in one JVM, so each installs under its own owner name. Masking stays on while any owner has a masker installed, so one engine
- * turning it off cannot expose values for another engine that still wants them. If owners installed different maskers, the most recently installed one is
- * used.
+ * Several engines can run in one JVM, so each installs under its own owner name. Masking stays on while any owner has a masker installed, so one engine turning
+ * it off cannot expose values for another engine that still wants them. If owners installed different maskers, the most recently installed one is used.
  */
 public final class LogMasking {
     /** What is written in place of a value when a masker fails. */
     public static final String FAILED = "********";
-
     private static final Map<String, LogValueMasker> owners = new LinkedHashMap<>();
     private static volatile LogValueMasker active;
 
@@ -96,8 +94,8 @@ public final class LogMasking {
 
     /**
      * The message to log or store for an exception. When masking is on, only the class name, SQL state and vendor code are kept for a
-     * {@link java.sql.SQLException}, because driver messages often contain values. Other exceptions keep their message, since their text is built by
-     * code that wraps values in {@link LogData} itself.
+     * {@link java.sql.SQLException}, because driver messages often contain values. Other exceptions keep their message, since their text is built by code that
+     * wraps values in {@link LogData} itself.
      */
     public static String safeMessage(Throwable error) {
         if (error == null) {
