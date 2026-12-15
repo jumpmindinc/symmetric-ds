@@ -21,6 +21,7 @@
 package org.jumpmind.symmetric.io.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -30,6 +31,7 @@ import java.sql.Types;
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.DatabaseNamesConstants;
+import org.jumpmind.db.platform.DdlException;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.symmetric.io.data.DbExport.Compatible;
 import org.jumpmind.symmetric.io.data.DbExport.Format;
@@ -51,22 +53,13 @@ class DbExportTest {
     }
 
     @Test
-    void testSqlExportFromHanaPlatformWritesHanaDdl() throws Exception {
-        IDatabasePlatform platform = mock(IDatabasePlatform.class);
-        when(platform.getName()).thenReturn(DatabaseNamesConstants.HANA);
-        String output = exportTableDefinition(new DbExport(platform)).toLowerCase();
-        assertTrue(output.contains("create table"), output);
-        assertTrue(output.contains("nvarchar(50)"), output);
-    }
-
-    @Test
-    void testSqlExportWithHdbCompatibleWritesHanaDdl() throws Exception {
+    void testSqlExportWithCompatibleDatabaseThatRequiresProThrowsDdlException() {
         IDatabasePlatform platform = mock(IDatabasePlatform.class);
         when(platform.getName()).thenReturn(DatabaseNamesConstants.H2);
         DbExport export = new DbExport(platform);
         export.setCompatible(Compatible.HDB);
-        String output = exportTableDefinition(export).toLowerCase();
-        assertTrue(output.contains("nvarchar(50)"), output);
+        DdlException exception = assertThrows(DdlException.class, () -> exportTableDefinition(export));
+        assertTrue(exception.getMessage().contains("SymmetricDS Pro"), exception.getMessage());
     }
 
     @Test
