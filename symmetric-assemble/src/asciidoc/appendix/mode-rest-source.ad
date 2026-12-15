@@ -21,7 +21,7 @@ which is REST as a *target*, see <<REST-Target,REST (target)>> in the Database N
 |Direction |Reads from the service.  The node only sends data. |Writes to the endpoint.  The node only receives data, as a <<Write-Only,write-only>> node.
 |Services |Salesforce and ServiceNow. |Any endpoint that accepts JSON or XML messages.
 |Changes are found by |Polling the API for rows whose modified stamp is newer than the saved position. |Not applicable.  The target is sent changes that another node captured.
-|Format |JSON, read from the API. |JSON or XML, chosen with the `rest.writer.format` parameter.
+|Format |JSON or XML, read from the API and chosen with the `rest.source.response.format` parameter. |JSON or XML, chosen with the `rest.writer.format` parameter.
 |===
 
 Of the other replication modes, <<Time-based,time-based>> is the closest.  Both read changes by selecting from the source on a schedule, so both
@@ -265,6 +265,12 @@ a trigger are read.  Each object costs an API call to describe it every time the
 |The same for tables.  An instance has thousands of tables and each description takes several requests, so keep wildcards narrow.
 |false
 
+|`rest.source.response.format`
+|Both
+|The format that the service is asked to answer in, `JSON` or `XML`.  The format applies to every request that is sent to the service, except the token request,
+which is always JSON.  See <<REST-Source-Xml,Responses in XML>>.
+|JSON
+
 |`rest.source.connect.timeout.ms`
 |Both
 |The time in milliseconds to wait for a connection to the source to be made.
@@ -376,7 +382,7 @@ the load began, so the changes that were made during the load are captured.  See
 
 ==== How Data Is Converted
 
-The response of the service is JSON.  The miner takes the records out of it, turns each into one flat row in the order of the columns of the object, converts
+The response of the service is JSON, or XML when `rest.source.response.format` is `XML`.  See <<REST-Source-Xml,Responses in XML>>.  The miner takes the records out of it, turns each into one flat row in the order of the columns of the object, converts
 the values, and sends the row as data.  A field of a record that is not a column of the object is dropped, and a column that the record has no field for is
 null.
 
@@ -409,6 +415,28 @@ offset such as `+0000`, `+00:00`, or `-05:00`.  A value with no zone is taken as
 A value that can't be converted, such as `abc` in an integer column, fails the poll of that object with a message that names the column, the type, and the
 reason, but never the value.  The message also names the object and the key of the record.  The position stays where it was, so the same row fails again
 until the value or the column is fixed.
+
+[id="REST-Source-Xml",reftext="Responses in XML"]
+===== Responses in XML
+
+Set the `rest.source.response.format` startup parameter to `XML` in the engine properties file of the node to ask the service for XML instead of JSON.  The node
+asks for `application/xml` on every request that it sends to the service, except the token request, which is always JSON because OAuth has no XML form.
+
+The miner turns the XML into the same tree that it would read from JSON, so the rows that arrive in the target are the same as with JSON.  The rules are:
+
+* The records are the elements that the record path names below the root element.  For Salesforce they are the `records` elements, and for ServiceNow the `result` elements.
+* Namespace prefixes are dropped, so `wb:name` is read as `name`.
+* An element with only text is that text, exactly as written, and an empty element is an empty string.  An element with `xsi:nil="true"` is a null.
+* An element with child elements is an object, and a child element that appears two or more times in the same parent is an array.  An array is kept as JSON text in one column.
+* An attribute is a field named with a leading `@`, such as `@type`.  Namespace declarations and `xsi` attributes are left out.  A field that is not a column of the object is dropped, so the
+`type` and `url` attributes that Salesforce puts on a record are ignored.
+* An element that has text and also has attributes or child elements keeps the text in a field named `#text`.
+
+A response that is not well-formed XML fails the poll with a message that gives the line and column of the problem, and never the content.  A response that has a DOCTYPE
+declaration is refused, because the miner doesn't read external entities or DTDs.
+
+The format that is asked for is the format that is read for the records.  Responses that are read to find the schema, the row count, the next page, or an error message
+are read as whichever of the two arrives.
 
 ==== How the Schema Is Read
 
@@ -517,7 +545,8 @@ it back to when the load began.
 ==== Limitations
 
 * Only Salesforce and ServiceNow are supported.  A generic REST endpoint is not supported as a source.
-* The responses are read as JSON only.  Both services can answer in XML, but the REST miner doesn't read it.
+* The responses are read as JSON, or as XML when `rest.source.response.format` is `XML`.  A child element that repeats in a record is an array only when it appears twice or more, so the same field can be a
+value in one record and an array in the next.  See <<REST-Source-Xml,Responses in XML>>.
 * Only inserts and updates are captured, and a REST source does not say which a change was, see <<The Watermark>>.  A trigger that syncs only on delete captures nothing.
 * The node can only read from the service.  A REST source can't be a target, and nothing is written back to the service.
 * Changes are found by polling, so they reach the target after the time between polls, a minute by default, plus the routing and sending time.
