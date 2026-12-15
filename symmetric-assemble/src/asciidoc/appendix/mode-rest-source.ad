@@ -422,9 +422,10 @@ until the value or the column is fixed.
 Set the `rest.source.response.format` startup parameter to `XML` in the engine properties file of the node to ask the service for XML instead of JSON.  The node
 asks for `application/xml` on every request that it sends to the service, except the token request, which is always JSON because OAuth has no XML form.
 
-The miner turns the XML into the same tree that it would read from JSON, so the rows that arrive in the target are the same as with JSON.  The rules are:
+The miner turns the XML into a tree like the one it would read from JSON, so for plain fields the rows that arrive in the target are the same as with JSON.  Repeated elements are the
+exception, see <<REST-Source-Limitations,Limitations>>.  The rules are:
 
-* The records are the elements that the record path names below the root element.  For Salesforce they are the `records` elements, and for ServiceNow the `result` elements.
+* The records are the child elements of the root element that hold one record each: the `records` elements for Salesforce, and the `result` elements for ServiceNow.
 * Namespace prefixes are dropped, so `wb:name` is read as `name`.
 * An element with only text is that text, exactly as written, and an empty element is an empty string.  An element with `xsi:nil="true"` is a null.
 * An element with child elements is an object, and a child element that appears two or more times in the same parent is an array.  An array is kept as JSON text in one column.
@@ -542,11 +543,12 @@ reading from that time, so a row that changed during the load is sent again by t
 The initial load and the first poll can be done in either order.  The poll starts at the current time when it first runs, and a load that finishes later moves
 it back to when the load began.
 
+[id="REST-Source-Limitations",reftext="Limitations"]
 ==== Limitations
 
 * Only Salesforce and ServiceNow are supported.  A generic REST endpoint is not supported as a source.
 * The responses are read as JSON, or as XML when `rest.source.response.format` is `XML`.  A child element that repeats in a record is an array only when it appears twice or more, so the same field can be a
-value in one record and an array in the next.  See <<REST-Source-Xml,Responses in XML>>.
+value in one record and an array in the next, and a list of one item that JSON sends as an array arrives as the plain value.  See <<REST-Source-Xml,Responses in XML>>.
 * Only inserts and updates are captured, and a REST source does not say which a change was, see <<The Watermark>>.  A trigger that syncs only on delete captures nothing.
 * The node can only read from the service.  A REST source can't be a target, and nothing is written back to the service.
 * Changes are found by polling, so they reach the target after the time between polls, a minute by default, plus the routing and sending time.
