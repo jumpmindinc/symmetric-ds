@@ -216,10 +216,7 @@ class ProOnlyDatabaseValidatorTest {
 
     @Test
     void testHanaFallenBackToGenericPlatform() {
-        IDatabasePlatform platform = mock(IDatabasePlatform.class);
-        DatabaseVersion dbVersion = new DatabaseVersion();
-        dbVersion.setName(DatabaseNamesConstants.HANA);
-        when(platform.getDatabaseVersion()).thenReturn(dbVersion);
+        IDatabasePlatform platform = createGenericPlatformMock(DatabaseNamesConstants.HANA);
         when(platform.getName()).thenReturn(DatabaseNamesConstants.HANA + "2");
         ProOnlyDatabaseValidator validator = new ProOnlyDatabaseValidator(platform);
         SymmetricException ex = assertThrows(SymmetricException.class, validator::validate);
@@ -228,12 +225,8 @@ class ProOnlyDatabaseValidatorTest {
 
     @Test
     void testDedicatedHanaPlatform() {
-        AbstractDatabasePlatform platform = mock(AbstractDatabasePlatform.class);
-        when(platform.isDedicatedPlatform()).thenReturn(true);
+        AbstractDatabasePlatform platform = createDedicatedPlatformMock(DatabaseNamesConstants.HANA);
         when(platform.getName()).thenReturn(DatabaseNamesConstants.HANA);
-        DatabaseVersion dbVersion = new DatabaseVersion();
-        dbVersion.setName(DatabaseNamesConstants.HANA);
-        when(platform.getDatabaseVersion()).thenReturn(dbVersion);
         assertDoesNotThrow(() -> new ProOnlyDatabaseValidator(platform).validate());
     }
 

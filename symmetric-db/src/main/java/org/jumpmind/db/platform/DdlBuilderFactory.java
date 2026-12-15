@@ -116,4 +116,9 @@ public class DdlBuilderFactory implements IDdlBuilderFactory {
             return null;
         }
     }
+
+    @Override
+    public String getMissingBuilderHint() {
+        return " Databases that are not part of SymmetricDS open source require SymmetricDS Pro.";
+    }
 }

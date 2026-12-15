@@ -133,7 +133,7 @@ public class StructureDataWriter implements IDataWriter {
                 sql = data.getParsedData(CsvData.ROW_DATA)[0];
                 break;
             case CREATE:
-                IDdlBuilder builder = DdlBuilderFactory.getInstance().create(targetDatabaseName);
+                IDdlBuilder builder = DdlBuilderFactory.getInstance().createRequired(targetDatabaseName);
                 sql = builder.createTable(currentTable);
                 break;
             default:
