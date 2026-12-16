@@ -41,6 +41,10 @@ allprojects {
         
     ext {
         majorMinorVersion = version.substring(0, version.indexOf(".", version.indexOf(".")+ 1))
+        // A release line with a suffix, such as 3.16.23-jdk21 from release/3.16-jdk21, publishes its Docker tag, documentation and
+        // downloads under 3.16-jdk21, so they stay apart from the ones of the line without the suffix.
+        def releaseLineSuffix = version =~ /-[a-z][a-z0-9]*(?=-|$)/
+        releaseLine = majorMinorVersion + (releaseLineSuffix.find() ? releaseLineSuffix.group() : '')
     }
     
     sonar {
