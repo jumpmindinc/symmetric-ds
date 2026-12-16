@@ -45,6 +45,11 @@ public class SensitiveDataMasker implements ILogValueMasker {
     }
 
     @Override
+    public int strictness() {
+        return options.getMode().getStrictness();
+    }
+
+    @Override
     public String mask(String value) {
         if (value == null || value.isEmpty()) {
             return value;

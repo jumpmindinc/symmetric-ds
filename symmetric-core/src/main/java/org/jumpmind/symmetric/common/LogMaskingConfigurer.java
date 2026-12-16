@@ -18,11 +18,12 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.jumpmind.symmetric.io.data;
+package org.jumpmind.symmetric.common;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
 
+import org.jumpmind.symmetric.io.data.MaskOptions;
+import org.jumpmind.symmetric.io.data.SensitiveDataMasker;
 import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +34,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class LogMaskingConfigurer {
     private static final Logger log = LoggerFactory.getLogger(LogMaskingConfigurer.class);
-    private static final Map<String, String> configured = new ConcurrentHashMap<>();
 
     private LogMaskingConfigurer() {
     }
@@ -45,14 +45,13 @@ public final class LogMaskingConfigurer {
      *            a {@link MaskOptions} expression, or blank to turn masking off. An invalid expression masks every value completely and logs a warning.
      */
     public static synchronized void configure(String owner, String mode) {
-        String key = String.valueOf(owner);
         String wanted = mode == null ? "" : mode.trim();
-        if (wanted.equals(configured.get(key)) || (wanted.isEmpty() && !configured.containsKey(key))) {
+        String current = LogMasking.modeOf(owner);
+        if (wanted.equals(current == null ? "" : current)) {
             return;
         }
         if (wanted.isEmpty()) {
-            LogMasking.disable(key);
-            configured.remove(key);
+            LogMasking.disable(owner);
             log.info("Masking of values in log output is off");
             return;
         }
@@ -63,8 +62,12 @@ public final class LogMaskingConfigurer {
             log.warn("Invalid log masking mode, masking every value completely. {}", e.getMessage());
             options = MaskOptions.full();
         }
-        LogMasking.install(key, new SensitiveDataMasker(options));
-        configured.put(key, wanted);
+        LogMasking.install(owner, wanted, new SensitiveDataMasker(options));
+        List<String> others = LogMasking.ownersWithOtherMode(owner, wanted);
+        if (!others.isEmpty()) {
+            log.warn("The log masking mode of {} differs from the mode of {}. Masking is one setting for the whole JVM, so the strictest mode is used for all.",
+                    owner, others);
+        }
         log.info("Masking of values in log output is on, mode is {}", options.getMode().getToken());
     }
 }

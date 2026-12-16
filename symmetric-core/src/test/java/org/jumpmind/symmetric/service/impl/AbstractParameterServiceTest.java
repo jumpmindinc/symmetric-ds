@@ -33,7 +33,7 @@ import java.util.Map;
 import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.common.ParameterConstants;
-import org.jumpmind.symmetric.io.data.LogMaskingConfigurer;
+import org.jumpmind.symmetric.common.LogMaskingConfigurer;
 import org.jumpmind.util.LogData;
 import org.jumpmind.util.LogMasking;
 import org.junit.jupiter.api.AfterEach;

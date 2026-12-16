@@ -18,7 +18,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.jumpmind.symmetric.io.data;
+package org.jumpmind.symmetric.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,7 +64,7 @@ class LogMaskingConfigurerTest {
     void changingTheModeReplacesTheMasker() {
         LogMaskingConfigurer.configure("engine-a", "full");
         LogMaskingConfigurer.configure("engine-a", "null");
-        assertEquals(null, LogMasking.mask("secret"));
+        assertEquals("null", LogData.value("secret").toString());
     }
 
     @Test
@@ -80,6 +80,41 @@ class LogMaskingConfigurerTest {
         LogMaskingConfigurer.configure("engine-a", "bogus,1");
         assertTrue(LogMasking.isEnabled());
         assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void theStrictestModeAppliesToAllEnginesWhateverTheOrder() {
+        LogMaskingConfigurer.configure("engine-a", "first,2");
+        LogMaskingConfigurer.configure("engine-b", "full");
+        assertEquals("********", LogData.value("secret").toString());
+        LogMaskingConfigurer.configure("engine-a", "");
+        LogMaskingConfigurer.configure("engine-b", "");
+        LogMaskingConfigurer.configure("engine-b", "full");
+        LogMaskingConfigurer.configure("engine-a", "first,2");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void theLooserModeAppliesAgainWhenTheStricterEngineIsRemoved() {
+        LogMaskingConfigurer.configure("engine-a", "first,2");
+        LogMaskingConfigurer.configure("engine-b", "full");
+        LogMaskingConfigurer.configure("engine-b", null);
+        assertEquals("se****", LogData.value("secret").toString());
+    }
+
+    @Test
+    void hashIsStricterThanPartialAndLessStrictThanFull() {
+        LogMaskingConfigurer.configure("engine-a", "last,2");
+        LogMaskingConfigurer.configure("engine-b", "hash,k");
+        assertFalse(LogData.value("secret").toString().endsWith("et"));
+        LogMaskingConfigurer.configure("engine-a", "full");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void invalidModeIsRememberedSoItIsNotHandledAgain() {
+        LogMaskingConfigurer.configure("engine-a", "bogus,1");
+        assertEquals("bogus,1", LogMasking.modeOf("engine-a"));
     }
 
     @Test

@@ -22,9 +22,14 @@ package org.jumpmind.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -56,6 +61,7 @@ class LogMaskingTest {
     void reset() {
         LogMasking.disable("a");
         LogMasking.disable("b");
+        LogMasking.disable("c");
         LogMasking.disable(null);
     }
 
@@ -223,5 +229,156 @@ class LogMaskingTest {
         assertEquals(0, calls[0]);
         data.toString();
         assertEquals(1, calls[0]);
+    }
+
+    @Test
+    void modeIsRememberedPerOwner() {
+        assertEquals(null, LogMasking.modeOf("a"));
+        LogMasking.install("a", "full", STARS);
+        assertEquals("full", LogMasking.modeOf("a"));
+        LogMasking.disable("a");
+        assertEquals(null, LogMasking.modeOf("a"));
+    }
+
+    @Test
+    void logDataNeverReturnsNullEvenWhenTheMaskerDoes() {
+        LogMasking.install("a", new ILogValueMasker() {
+            public String mask(String value) {
+                return null;
+            }
+
+            public String maskCsvRow(String csvRow) {
+                return null;
+            }
+        });
+        assertEquals("null", LogData.value("x").toString());
+        assertEquals("null", LogData.text("x").toString());
+        assertEquals("null", LogData.csv("x,y").toString());
+        assertEquals("[null, null]", LogData.values(new Object[] { "x", "y" }).toString());
+    }
+
+    @Test
+    void safeThrowableIsTheSameObjectWhenOff() {
+        Exception e = new RuntimeException("secret 42");
+        assertSame(e, LogMasking.safeThrowable(e));
+        assertNull(LogMasking.safeThrowable(null));
+    }
+
+    @Test
+    void safeThrowableHidesDriverTextAnywhereInThePrintedChain() {
+        SQLException driver = new SQLException("duplicate key value (42)", "23505", 7);
+        Exception outer = new IllegalStateException("outer copies: duplicate key value (42)", new RuntimeException("mid", driver));
+        LogMasking.install("a", STARS);
+        Throwable safe = LogMasking.safeThrowable(outer);
+        StringWriter out = new StringWriter();
+        safe.printStackTrace(new PrintWriter(out));
+        String printed = out.toString();
+        assertFalse(printed.contains("42"), printed);
+        assertTrue(printed.contains("java.lang.IllegalStateException"), printed);
+        assertTrue(printed.contains("java.sql.SQLException: SQLState=23505 ErrorCode=7"), printed);
+        assertTrue(printed.contains("safeThrowableHidesDriverTextAnywhereInThePrintedChain"), "keeps the original stack trace");
+    }
+
+    @Test
+    void safeThrowableKeepsMessagesThatHoldNoDriverText() {
+        LogMasking.install("a", STARS);
+        Throwable safe = LogMasking.safeThrowable(new IllegalStateException("outer", new RuntimeException("inner")));
+        assertTrue(safe.getMessage().endsWith(": outer"));
+        assertTrue(safe.getCause().getMessage().endsWith(": inner"));
+    }
+
+    @Test
+    void safeThrowableSurvivesACauseCycle() {
+        Exception a = new Exception("a");
+        Exception b = new Exception("b", a);
+        a.initCause(b);
+        LogMasking.install("a", STARS);
+        assertNotNull(LogMasking.safeThrowable(a).getCause());
+    }
+
+    private static ILogValueMasker strictness(int level, String output) {
+        return new ILogValueMasker() {
+            public String mask(String value) {
+                return output;
+            }
+
+            public String maskCsvRow(String csvRow) {
+                return output;
+            }
+
+            public int strictness() {
+                return level;
+            }
+        };
+    }
+
+    @Test
+    void strictestMaskerWinsWhateverTheInstallOrder() {
+        LogMasking.install("a", strictness(3, "strict"));
+        LogMasking.install("b", strictness(1, "loose"));
+        assertEquals("strict", LogData.value("x").toString());
+        LogMasking.disable("a");
+        LogMasking.disable("b");
+        LogMasking.install("b", strictness(1, "loose"));
+        LogMasking.install("a", strictness(3, "strict"));
+        assertEquals("strict", LogData.value("x").toString());
+    }
+
+    @Test
+    void theLooserMaskerAppliesOnceTheStrictOwnerIsRemoved() {
+        LogMasking.install("a", strictness(3, "strict"));
+        LogMasking.install("b", strictness(1, "loose"));
+        LogMasking.disable("a");
+        assertEquals("loose", LogData.value("x").toString());
+    }
+
+    @Test
+    void equallyStrictMaskersUseTheMostRecentlyInstalled() {
+        LogMasking.install("a", strictness(2, "first"));
+        LogMasking.install("b", strictness(2, "second"));
+        assertEquals("second", LogData.value("x").toString());
+    }
+
+    @Test
+    void ownersWithOtherModeListsOnlyTheDifferingOnes() {
+        LogMasking.install("a", "full", STARS);
+        LogMasking.install("b", "full", STARS);
+        LogMasking.install("c", "last,2", STARS);
+        assertEquals(java.util.List.of("c"), LogMasking.ownersWithOtherMode("a", "full"));
+        assertTrue(LogMasking.ownersWithOtherMode("a", "last,2").containsAll(java.util.List.of("b")));
+    }
+
+    @Test
+    void safeMessageHidesTheInputOfParseAndNumberExceptions() throws Exception {
+        Exception number = null;
+        try {
+            Integer.parseInt("secret42");
+        } catch (NumberFormatException e) {
+            number = e;
+        }
+        Exception date = new java.text.ParseException("Unparseable date: \"secret42\"", 0);
+        Exception time = null;
+        try {
+            java.time.LocalDate.parse("secret42");
+        } catch (java.time.format.DateTimeParseException e) {
+            time = e;
+        }
+        assertTrue(LogMasking.safeMessage(number).contains("secret42"));
+        LogMasking.install("a", STARS);
+        assertEquals("NumberFormatException", LogMasking.safeMessage(number));
+        assertEquals("ParseException", LogMasking.safeMessage(date));
+        assertEquals("DateTimeParseException", LogMasking.safeMessage(time));
+        assertEquals("RuntimeException caused by ParseException", LogMasking.safeMessage(new RuntimeException(date)));
+    }
+
+    @Test
+    void safeThrowableHidesTheInputOfAWrappedParseException() {
+        Exception wrapped = new RuntimeException(new java.text.ParseException("Unparseable date: \"secret42\"", 0));
+        LogMasking.install("a", STARS);
+        StringWriter out = new StringWriter();
+        LogMasking.safeThrowable(wrapped).printStackTrace(new PrintWriter(out));
+        String printed = out.toString();
+        assertFalse(printed.contains("secret42"), printed);
+        assertTrue(printed.contains("java.text.ParseException"), printed);
     }
 }

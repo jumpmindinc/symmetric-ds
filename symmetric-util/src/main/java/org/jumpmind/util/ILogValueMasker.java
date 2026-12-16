@@ -30,4 +30,12 @@ public interface ILogValueMasker {
 
     /** Masks every column of a SymmetricDS CSV row, keeping the column count. */
     String maskCsvRow(String csvRow);
+
+    /**
+     * How little this masker reveals, higher is stricter. When engines in one JVM install different maskers, {@link LogMasking} uses the strictest, and the
+     * most recently installed of equals.
+     */
+    default int strictness() {
+        return 0;
+    }
 }

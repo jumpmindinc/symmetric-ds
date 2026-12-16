@@ -63,6 +63,7 @@ import org.jumpmind.symmetric.cache.ClusteredEngineState;
 import org.jumpmind.symmetric.cache.ClusterServerStatusMessage;
 import org.jumpmind.symmetric.cache.ICacheManager;
 import org.jumpmind.symmetric.cache.IClusteredCacheManager;
+import org.jumpmind.symmetric.common.LogMaskingConfigurer;
 import org.jumpmind.symmetric.model.DbHealthCheckResult;
 import org.jumpmind.symmetric.model.NodeHost;
 import org.jumpmind.symmetric.model.StartupParameter.Source;
@@ -1232,6 +1233,7 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
             if (engineName != null) {
                 registeredEnginesByName.remove(engineName);
                 this.startupParameterService.unregisterEngine(engineName);
+                LogMaskingConfigurer.configure(engineName, null);
             }
             if (getSyncUrl() != null) {
                 registeredEnginesByUrl.remove(getSyncUrl());

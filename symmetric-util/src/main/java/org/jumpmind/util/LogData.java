@@ -20,7 +20,9 @@
  */
 package org.jumpmind.util;
 
+import java.util.Arrays;
 import java.util.Map;
+import java.util.StringJoiner;
 
 /**
  * Wraps a value that must not reach the log when masking is on. The text is produced when {@link #toString()} is called, so a change to {@link LogMasking}
@@ -32,7 +34,57 @@ import java.util.Map;
  */
 public final class LogData {
     private enum Kind {
-        VALUE, VALUES, CSV, ROW, TEXT
+        VALUE {
+            @Override
+            String masked(ILogValueMasker masker, Object payload) {
+                return maskOne(masker, payload);
+            }
+        },
+        VALUES {
+            @Override
+            String plain(Object payload) {
+                return Arrays.toString((Object[]) payload);
+            }
+
+            @Override
+            String masked(ILogValueMasker masker, Object payload) {
+                StringJoiner joined = new StringJoiner(", ", "[", "]");
+                for (Object value : (Object[]) payload) {
+                    joined.add(maskOne(masker, value));
+                }
+                return joined.toString();
+            }
+        },
+        CSV {
+            @Override
+            String masked(ILogValueMasker masker, Object payload) {
+                return masker.maskCsvRow((String) payload);
+            }
+        },
+        ROW {
+            @Override
+            String masked(ILogValueMasker masker, Object payload) {
+                StringJoiner joined = new StringJoiner(", ", "{", "}");
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) payload).entrySet()) {
+                    joined.add(entry.getKey() + "=" + maskOne(masker, entry.getValue()));
+                }
+                return joined.toString();
+            }
+        },
+        TEXT {
+            @Override
+            String masked(ILogValueMasker masker, Object payload) {
+                return masker.mask((String) payload);
+            }
+        };
+
+        /** The text when masking is off. Never called with a null payload. */
+        String plain(Object payload) {
+            return String.valueOf(payload);
+        }
+
+        /** The text when masking is on. Never called with a null payload. */
+        abstract String masked(ILogValueMasker masker, Object payload);
     }
 
     private final Kind kind;
@@ -65,61 +117,26 @@ public final class LogData {
         return new LogData(Kind.TEXT, text);
     }
 
+    /** Never returns null, because logging and string concatenation would print it as "null" anyway. */
     @Override
     public String toString() {
+        if (payload == null) {
+            return "null";
+        }
         ILogValueMasker masker = LogMasking.current();
         try {
-            return masker == null ? plain() : masked(masker);
+            String text = masker == null ? kind.plain(payload) : kind.masked(masker, payload);
+            return text == null ? "null" : text;
         } catch (RuntimeException e) {
             return masker == null ? String.valueOf(payload) : LogMasking.FAILED;
         }
     }
 
-    private String plain() {
-        return switch (kind) {
-            case VALUES -> payload == null ? "null" : java.util.Arrays.toString((Object[]) payload);
-            default -> String.valueOf(payload);
-        };
-    }
-
-    private String masked(ILogValueMasker masker) {
-        if (payload == null) {
+    private static String maskOne(ILogValueMasker masker, Object value) {
+        if (value == null) {
             return "null";
         }
-        switch (kind) {
-            case CSV:
-                return masker.maskCsvRow((String) payload);
-            case TEXT:
-                return masker.mask((String) payload);
-            case VALUES: {
-                StringBuilder sb = new StringBuilder("[");
-                Object[] values = (Object[]) payload;
-                for (int i = 0; i < values.length; i++) {
-                    if (i > 0) {
-                        sb.append(", ");
-                    }
-                    sb.append(maskOne(masker, values[i]));
-                }
-                return sb.append(']').toString();
-            }
-            case ROW: {
-                StringBuilder sb = new StringBuilder("{");
-                boolean first = true;
-                for (Map.Entry<?, ?> entry : ((Map<?, ?>) payload).entrySet()) {
-                    if (!first) {
-                        sb.append(", ");
-                    }
-                    first = false;
-                    sb.append(entry.getKey()).append('=').append(maskOne(masker, entry.getValue()));
-                }
-                return sb.append('}').toString();
-            }
-            default:
-                return maskOne(masker, payload);
-        }
-    }
-
-    private static String maskOne(ILogValueMasker masker, Object value) {
-        return value == null ? "null" : masker.mask(String.valueOf(value));
+        String text = masker.mask(String.valueOf(value));
+        return text == null ? "null" : text;
     }
 }

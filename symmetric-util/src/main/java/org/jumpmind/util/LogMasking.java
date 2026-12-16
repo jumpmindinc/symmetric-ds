@@ -20,42 +20,85 @@
  */
 package org.jumpmind.util;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Process-wide switch for masking values in log output. Masking is off until a masker is installed.
  * <p>
  * Several engines can run in one JVM, so each installs under its own owner name. Masking stays on while any owner has a masker installed, so one engine turning
- * it off cannot expose values for another engine that still wants them. If owners installed different maskers, the most recently installed one is used.
+ * it off cannot expose values for another engine that still wants them. If owners installed different maskers, the strictest is used for all of them, and the
+ * most recently installed of equals.
  */
 public final class LogMasking {
     /** What is written in place of a value when a masker fails. */
     public static final String FAILED = "********";
-    private static final Map<String, ILogValueMasker> owners = new LinkedHashMap<>();
+    private static final Map<String, Entry> owners = new LinkedHashMap<>();
     private static volatile ILogValueMasker active;
+
+    private record Entry(String mode, ILogValueMasker masker) {
+    }
 
     private LogMasking() {
     }
 
+    /** Same as {@link #install(String, String, ILogValueMasker)} with no mode text. */
     public static synchronized void install(String owner, ILogValueMasker masker) {
+        install(owner, null, masker);
+    }
+
+    /**
+     * @param mode
+     *            the setting the masker was built from, so a caller can ask with {@link #modeOf(String)} whether the setting has changed
+     */
+    public static synchronized void install(String owner, String mode, ILogValueMasker masker) {
         if (masker == null) {
             throw new IllegalArgumentException("A masker is required");
         }
         String key = String.valueOf(owner);
         owners.remove(key);
-        owners.put(key, masker);
-        active = masker;
+        owners.put(key, new Entry(mode, masker));
+        recompute();
+    }
+
+    /** @return the other owners whose installed mode text is different from this one */
+    public static synchronized List<String> ownersWithOtherMode(String owner, String mode) {
+        String key = String.valueOf(owner);
+        List<String> others = new ArrayList<>();
+        for (Map.Entry<String, Entry> e : owners.entrySet()) {
+            if (!e.getKey().equals(key) && e.getValue().mode() != null && !e.getValue().mode().equals(mode)) {
+                others.add(e.getKey());
+            }
+        }
+        return others;
+    }
+
+    /** @return the mode text the owner's masker was installed with, or null when the owner has no masker or none was given */
+    public static synchronized String modeOf(String owner) {
+        Entry entry = owners.get(String.valueOf(owner));
+        return entry == null ? null : entry.mode();
     }
 
     /** Removes the owner's masker. Masking turns off when no owner is left. */
     public static synchronized void disable(String owner) {
         owners.remove(String.valueOf(owner));
-        ILogValueMasker last = null;
-        for (ILogValueMasker masker : owners.values()) {
-            last = masker;
+        recompute();
+    }
+
+    /** The strictest masker wins, and the most recently installed of equals. Owners are kept in install order. */
+    private static void recompute() {
+        ILogValueMasker best = null;
+        for (Entry entry : owners.values()) {
+            if (best == null || entry.masker().strictness() >= best.strictness()) {
+                best = entry.masker();
+            }
         }
-        active = last;
+        active = best;
     }
 
     public static boolean isEnabled() {
@@ -67,8 +110,8 @@ public final class LogMasking {
         return active;
     }
 
-    /** Masks the value, or returns it as is when masking is off. */
-    public static String mask(String value) {
+    /** Masks the value, or returns it as is when masking is off. Code outside this package uses {@link LogData}. */
+    static String mask(String value) {
         ILogValueMasker masker = active;
         if (masker == null) {
             return value;
@@ -80,7 +123,7 @@ public final class LogMasking {
         }
     }
 
-    public static String maskCsvRow(String csvRow) {
+    static String maskCsvRow(String csvRow) {
         ILogValueMasker masker = active;
         if (masker == null) {
             return csvRow;
@@ -93,21 +136,83 @@ public final class LogMasking {
     }
 
     /**
-     * The message to log or store for an exception. When masking is on and an {@link java.sql.SQLException} is the exception or anywhere in its cause chain,
-     * only the class names, SQL state and vendor code are returned, because driver messages often contain values and a wrapper copies its cause's text into its
-     * own message. Any other exception keeps its message, since its text is built by code that wraps values in {@link LogData} itself.
+     * The message to log or store for an exception. When masking is on and the exception, or anything in its cause chain, is of a type that copies values into
+     * its message (a {@link java.sql.SQLException}, {@link java.text.ParseException}, {@link NumberFormatException} or
+     * {@link java.time.format.DateTimeParseException}), only the class names are returned, plus the SQL state and vendor code for a SQL exception. A wrapper
+     * copies its cause's text into its own message, so it is reduced too. Any other exception keeps its message, since its text is built by code that wraps
+     * values in {@link LogData} itself.
      */
     public static String safeMessage(Throwable error) {
         if (error == null) {
             return null;
         }
         if (active != null) {
-            java.sql.SQLException sql = ExceptionUtils.unwrapSqlException(error);
-            if (sql != null) {
-                String summary = sql.getClass().getSimpleName() + " [SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() + "]";
-                return sql == error ? summary : error.getClass().getSimpleName() + " caused by " + summary;
+            Throwable carrier = valueCarrier(error);
+            if (carrier != null) {
+                String summary = describe(carrier);
+                return carrier == error ? summary : error.getClass().getSimpleName() + " caused by " + summary;
             }
         }
         return error.getMessage();
+    }
+
+    /** @return the first throwable in the chain, starting with the error itself, whose type copies values into its message, or null */
+    private static Throwable valueCarrier(Throwable error) {
+        for (Throwable t : org.apache.commons.lang3.exception.ExceptionUtils.getThrowableList(error)) {
+            if (t instanceof java.sql.SQLException || t instanceof java.text.ParseException || t instanceof NumberFormatException
+                    || t instanceof java.time.format.DateTimeParseException) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /** The class name, plus SQL state and vendor code for a SQL exception. Never the message. */
+    private static String describe(Throwable t) {
+        if (t instanceof java.sql.SQLException sql) {
+            return t.getClass().getSimpleName() + " [SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() + "]";
+        }
+        return t.getClass().getSimpleName();
+    }
+
+    /**
+     * The throwable to pass to a logger, as in {@code log.warn("Failed", LogMasking.safeThrowable(e))}. A logger prints the whole cause chain with every
+     * message, so with masking on this returns a copy whose messages are made safe and whose stack traces are the originals. The copy keeps each original class
+     * name in its message. A {@link java.sql.SQLException} is reduced to its SQL state and vendor code, the other value-carrying types of
+     * {@link #safeMessage(Throwable)} to their class name, and a wrapper of any of them keeps only its class name. Other messages are kept, as in
+     * {@link #safeMessage(Throwable)}. Suppressed exceptions are dropped. With masking off the throwable is returned as is.
+     */
+    public static Throwable safeThrowable(Throwable error) {
+        if (error == null || active == null) {
+            return error;
+        }
+        return sanitize(error, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static Throwable sanitize(Throwable error, Set<Throwable> seen) {
+        if (error == null || !seen.add(error)) {
+            return null;
+        }
+        String text;
+        Throwable carrier = valueCarrier(error);
+        if (carrier == error) {
+            text = error instanceof java.sql.SQLException sql ? "SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() : null;
+        } else if (carrier != null) {
+            text = null;
+        } else {
+            text = error.getMessage();
+        }
+        Sanitized copy = new Sanitized(error.getClass().getName() + (text == null ? "" : ": " + text), sanitize(error.getCause(), seen));
+        copy.setStackTrace(error.getStackTrace());
+        return copy;
+    }
+
+    /** Printed by a logger as its own class name followed by the message, which holds the original class name. */
+    private static final class Sanitized extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        Sanitized(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 }
