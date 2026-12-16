@@ -22,4 +22,16 @@ package org.jumpmind.db.platform;
 
 public interface IDdlBuilderFactory {
     public IDdlBuilder create(String databaseName);
+
+    default IDdlBuilder createRequired(String databaseName) {
+        IDdlBuilder ddlBuilder = create(databaseName);
+        if (ddlBuilder == null) {
+            throw new DdlException(String.format("No DDL builder is available for database '%s'.%s", databaseName, getMissingBuilderHint()));
+        }
+        return ddlBuilder;
+    }
+
+    default String getMissingBuilderHint() {
+        return "";
+    }
 }

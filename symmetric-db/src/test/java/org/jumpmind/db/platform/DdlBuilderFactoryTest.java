@@ -22,8 +22,8 @@ package org.jumpmind.db.platform;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import org.jumpmind.db.platform.hana.HanaDdlBuilder;
 import org.jumpmind.db.platform.ingres.IngresDdlBuilder;
 import org.jumpmind.db.platform.mariadb.MariaDBDdlBuilder;
 import org.jumpmind.db.platform.mysql.MySqlDdlBuilder;
@@ -32,16 +32,6 @@ import org.junit.jupiter.api.Test;
 
 class DdlBuilderFactoryTest {
     private final DdlBuilderFactory factory = new DdlBuilderFactory();
-
-    @Test
-    void testCreateReturnsHanaDdlBuilderForHdb() {
-        assertEquals(HanaDdlBuilder.class, factory.create(DatabaseNamesConstants.HANA).getClass());
-    }
-
-    @Test
-    void testCreateMatchesHanaNameIgnoringCase() {
-        assertEquals(HanaDdlBuilder.class, factory.create("HDB").getClass());
-    }
 
     @Test
     void testCreateReturnsMySqlDdlBuilderForMySql() {
@@ -66,5 +56,24 @@ class DdlBuilderFactoryTest {
     @Test
     void testCreateReturnsNullForUnmappedDatabase() {
         assertNull(factory.create("unmapped"));
+    }
+
+    @Test
+    void testCreateRequiredReturnsBuilderForMappedDatabase() {
+        assertEquals(MySqlDdlBuilder.class, factory.createRequired(DatabaseNamesConstants.MYSQL).getClass());
+    }
+
+    @Test
+    void testCreateRequiredThrowsWithProHintForUnmappedDatabase() {
+        DdlException exception = assertThrows(DdlException.class, () -> factory.createRequired("unmapped"));
+        assertEquals("No DDL builder is available for database 'unmapped'. "
+                + "Databases that are not part of SymmetricDS open source require SymmetricDS Pro.", exception.getMessage());
+    }
+
+    @Test
+    void testCreateRequiredThrowsWithoutProHintWhenFactoryHasNoHint() {
+        IDdlBuilderFactory factoryWithoutHint = databaseName -> null;
+        DdlException exception = assertThrows(DdlException.class, () -> factoryWithoutHint.createRequired("unmapped"));
+        assertEquals("No DDL builder is available for database 'unmapped'.", exception.getMessage());
     }
 }

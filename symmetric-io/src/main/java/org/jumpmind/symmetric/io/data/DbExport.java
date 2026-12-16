@@ -562,7 +562,7 @@ public class DbExport {
                 }
                 if (!noCreateInfo) {
                     if (format == Format.SQL) {
-                        IDdlBuilder target = DdlBuilderFactory.getInstance().create(databaseName);
+                        IDdlBuilder target = DdlBuilderFactory.getInstance().createRequired(databaseName);
                         target.setDelimitedIdentifierModeOn(useQuotedIdentifiers);
                         write(cleanupSQL(target.createTables(getDatabase(table), addDropTable)));
                     } else if (format == Format.XML) {
@@ -576,7 +576,7 @@ public class DbExport {
                     }
                 } else if (addDropTable) {
                     if (format == Format.SQL) {
-                        IDdlBuilder target = DdlBuilderFactory.getInstance().create(databaseName);
+                        IDdlBuilder target = DdlBuilderFactory.getInstance().createRequired(databaseName);
                         write(target.dropTables(getDatabase(table)));
                     }
                 }
