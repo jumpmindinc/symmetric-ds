@@ -1227,21 +1227,28 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         log.info("received shutdown request");
         removeMeFromMap(registeredEnginesByName);
         removeMeFromMap(registeredEnginesByUrl);
+        String maskingOwner = null;
         if (parameterService != null) {
             parameterService.setDatabaseHasBeenInitialized(false);
             String engineName = getEngineName();
             if (engineName != null) {
+                maskingOwner = engineName;
                 registeredEnginesByName.remove(engineName);
                 this.startupParameterService.unregisterEngine(engineName);
-                LogMaskingConfigurer.configure(engineName, null);
             }
             if (getSyncUrl() != null) {
                 registeredEnginesByUrl.remove(getSyncUrl());
             }
         }
-        stop();
-        if (jobManager != null) {
-            jobManager.destroy();
+        try {
+            stop();
+            if (jobManager != null) {
+                jobManager.destroy();
+            }
+        } finally {
+            if (maskingOwner != null) {
+                LogMaskingConfigurer.configure(maskingOwner, null);
+            }
         }
     }
 

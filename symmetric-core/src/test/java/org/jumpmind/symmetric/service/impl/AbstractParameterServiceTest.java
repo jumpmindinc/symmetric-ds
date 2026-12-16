@@ -73,6 +73,7 @@ class AbstractParameterServiceTest {
 
     @Test
     void testLogMaskModeChangeAppliesWhenParametersAreReread() {
+        parameterService.setDatabaseHasBeenInitialized(true);
         applicationParameters.setProperty(ParameterConstants.PARAMETER_REFRESH_PERIOD_IN_MS, "60000");
         applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
         parameterService.getString("anything");
@@ -80,6 +81,20 @@ class AbstractParameterServiceTest {
         applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "");
         parameterService.rereadParameters();
         assertFalse(LogMasking.isEnabled());
+    }
+
+    @Test
+    void testLogMaskingStaysOnWhenTheDatabaseParametersAreNoLongerRead() {
+        parameterService.setDatabaseHasBeenInitialized(true);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        // what happens while an engine shuts down: the cache is cleared and the saved mode can no longer be read
+        parameterService.setDatabaseHasBeenInitialized(false);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        assertEquals("********", LogData.value("secret").toString());
     }
 
     @Test

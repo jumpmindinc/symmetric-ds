@@ -160,7 +160,7 @@ abstract public class AbstractParameterService {
             try {
                 parameters = rereadApplicationParameters();
                 TypedPropertiesFactory.replaceSystemAndEnvironmentVariables(parameters);
-                LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE));
+                LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), databaseHasBeenInitialized);
                 lastTimeParameterWereCached = System.currentTimeMillis();
                 cacheTimeoutInMs = getInt(ParameterConstants.PARAMETER_REFRESH_PERIOD_IN_MS);
             } catch (SqlException ex) {

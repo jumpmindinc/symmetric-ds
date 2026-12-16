@@ -68,6 +68,25 @@ class LogMaskingConfigurerTest {
     }
 
     @Test
+    void blankDoesNotTurnMaskingOffWhenTheDatabaseParametersWereNotRead() {
+        LogMaskingConfigurer.configure("engine-a", "full");
+        LogMaskingConfigurer.configure("engine-a", "", false);
+        assertTrue(LogMasking.isEnabled());
+        LogMaskingConfigurer.configure("engine-a", null, false);
+        assertTrue(LogMasking.isEnabled());
+        LogMaskingConfigurer.configure("engine-a", null);
+        assertFalse(LogMasking.isEnabled());
+    }
+
+    @Test
+    void aModeStillAppliesWhenTheDatabaseParametersWereNotRead() {
+        LogMaskingConfigurer.configure("engine-a", "full", false);
+        assertTrue(LogMasking.isEnabled());
+        LogMaskingConfigurer.configure("engine-a", "last,2", false);
+        assertEquals("****et", LogData.value("secret").toString());
+    }
+
+    @Test
     void blankAfterAModeTurnsMaskingOff() {
         LogMaskingConfigurer.configure("engine-a", "full");
         LogMaskingConfigurer.configure("engine-a", "");

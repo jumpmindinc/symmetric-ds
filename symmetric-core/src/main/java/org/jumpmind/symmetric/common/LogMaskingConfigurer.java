@@ -44,10 +44,22 @@ public final class LogMaskingConfigurer {
      * @param mode
      *            a {@link MaskOptions} expression, or blank to turn masking off. An invalid expression masks every value completely and logs a warning.
      */
-    public static synchronized void configure(String owner, String mode) {
+    public static void configure(String owner, String mode) {
+        configure(owner, mode, true);
+    }
+
+    /**
+     * @param databaseParametersRead
+     *            false when the parameters could not include the database ones, for example while an engine shuts down. The saved mode is then unknown, so a
+     *            blank value does not turn masking off. Masking stays on until the owner is removed with {@link #configure(String, String)} and a null mode.
+     */
+    public static synchronized void configure(String owner, String mode, boolean databaseParametersRead) {
         String wanted = mode == null ? "" : mode.trim();
         String current = LogMasking.modeOf(owner);
         if (wanted.equals(current == null ? "" : current)) {
+            return;
+        }
+        if (wanted.isEmpty() && !databaseParametersRead) {
             return;
         }
         if (wanted.isEmpty()) {
