@@ -5,7 +5,7 @@ on:
         inputs:
             version:
                 type: string
-                description: Full version (major.minor.patch) number to release, e.g. 1.2.3.
+                description: Full version (major.minor.patch) number to release, e.g. 1.2.3. On a suffixed branch such as release/3.16-jdk21, add the suffix, e.g. 3.16.23-jdk21.
                 required: true
             latest:
                 type: boolean
@@ -29,8 +29,8 @@ jobs:
                 VERSION: ${{ github.event.inputs.version }}
               run: |
                 echo "Validating release version: $VERSION"
-                if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                    echo "ERROR: Invalid version input. Must be of the format major.minor.patch, e.g. 3.16.6."
+                if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z][a-z0-9]*)?$ ]]; then
+                    echo "ERROR: Invalid version input. Must be of the format major.minor.patch, e.g. 3.16.6, or major.minor.patch-suffix on a suffixed branch, e.g. 3.16.6-jdk21."
                     exit 1
                 fi
 
@@ -49,11 +49,18 @@ jobs:
                 VERSION: ${{ inputs.version }}
               run: |
                 BRANCH_SERIES="${GITHUB_REF_NAME#release/}"
+                # A line suffix on the branch (release/3.16-jdk21) must also be on the version (3.16.23-jdk21), and the reverse
+                BASE_SERIES="${BRANCH_SERIES%%-*}"
+                BRANCH_SUFFIX="${BRANCH_SERIES#"$BASE_SERIES"}"
                 VERSION_SERIES="$(cut -d. -f1,2 <<< "$VERSION")"
-                echo "Branch series $BRANCH_SERIES, version series $VERSION_SERIES"
-                if [[ "$VERSION_SERIES" != "$BRANCH_SERIES" ]]; then
+                VERSION_SUFFIX=""
+                if [[ "$VERSION" == *-* ]]; then
+                    VERSION_SUFFIX="-${VERSION#*-}"
+                fi
+                echo "Branch series $BASE_SERIES$BRANCH_SUFFIX, version series $VERSION_SERIES$VERSION_SUFFIX"
+                if [[ ( "$VERSION_SERIES" != "$BASE_SERIES" || "$VERSION_SUFFIX" != "$BRANCH_SUFFIX" ) ]]; then
                     echo "ERROR: Version $VERSION cannot be released from branch $GITHUB_REF_NAME."
-                    echo "Branch $GITHUB_REF_NAME only releases $BRANCH_SERIES.* versions."
+                    echo "Branch $GITHUB_REF_NAME only releases $BASE_SERIES.*$BRANCH_SUFFIX versions."
                     exit 1
                 fi
                 
