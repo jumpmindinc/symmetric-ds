@@ -433,7 +433,7 @@ exception, see <<REST-Source-Limitations,Limitations>>.  The rules are:
 `type` and `url` attributes that Salesforce puts on a record are ignored.
 * An element that has text and also has attributes or child elements keeps the text in a field named `#text`.
 
-A response that is not well-formed XML fails the poll with a message that gives the line and column of the problem, and never the content.  A response that has a DOCTYPE
+A response that is not well-formed XML fails the poll, and the log of the node gives the line and column of the problem, and never the content.  A response that has a DOCTYPE
 declaration is refused, because the miner doesn't read external entities or DTDs.
 
 The format that is asked for is the format that is read for the records.  Responses that are read to find the schema, the row count, the next page, or an error message
@@ -634,6 +634,10 @@ messages to the log of the node when a poll fails.
 |`The URL of the source must be the ServiceNow instance, such as https://example.service-now.com`
 |The URL of a ServiceNow source isn't a web address.
 |Fix the URL.
+
+|`The page response is not JSON or XML, so the nextRecordsUrl property could not be read` and `The query response is not JSON or XML, so it can't be told whether more rows follow`
+|Salesforce answered with something that can't be read, such as an HTML error page or malformed XML.  The first message is the one of a poll and the second the one of an initial load.
+|Read the "Caused by" line below the message.  It says whether the response was not valid JSON or not valid XML and, for XML, the line and column where it broke.  If the service answers in a format other than the one that is set, check `rest.source.response.format`.
 
 |`Failed to mine the table <name> of the REST source`
 |A poll of one object failed.  The next line says why, such as a value that cannot be converted, or a schema that changed.
