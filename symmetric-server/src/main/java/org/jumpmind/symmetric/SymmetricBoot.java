@@ -52,7 +52,12 @@ import io.micrometer.common.util.StringUtils;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 
-@SpringBootApplication(scanBasePackages = { "org.jumpmind.symmetric", "com.jumpmind.symmetric" })
+// Vaadin 24's Spring Security integration links against classes removed in Spring Security 7 and is not used
+// by SymmetricDS, so keep it from loading when an embedding application puts spring-security-config on the classpath
+@SpringBootApplication(
+        scanBasePackages = { "org.jumpmind.symmetric", "com.jumpmind.symmetric" },
+        excludeName = {
+                "com.vaadin.flow.spring.SpringSecurityAutoConfiguration" })
 public class SymmetricBoot extends SpringBootServletInitializer {
     @Autowired
     private Environment env;
