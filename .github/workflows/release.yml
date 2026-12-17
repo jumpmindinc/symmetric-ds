@@ -9,7 +9,7 @@ on:
                 required: true
             latest:
                 type: boolean
-                description: Whether this release is going to be the latest (major.minor.patch) version.
+                description: Whether this release is going to be the latest (major.minor.patch) version. Ignored on a suffixed branch such as release/3.16-jdk21, which is never the latest.
                 required: true
                 
 run-name: "Release: ${{ inputs.version }}"
@@ -27,7 +27,30 @@ jobs:
               shell: bash
               env:
                 VERSION: ${{ github.event.inputs.version }}
+                LATEST: ${{ github.event.inputs.latest }}
               run: |
+<<<<<<< HEAD
+=======
+                # A suffixed branch releases suffixed versions: 3.16.23 on release/3.16-jdk21 becomes 3.16.23-jdk21
+                BRANCH_SERIES="${GITHUB_REF_NAME#release/}"
+                if [[ "$GITHUB_REF_NAME" == release/*-* && "$VERSION" != *-* ]]; then
+                    VERSION="$VERSION-${BRANCH_SERIES#*-}"
+                fi
+                echo "Release version: $VERSION"
+                echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                # A suffixed line is never the latest release: latest is the Docker tag and default download of the line without a suffix
+                if [[ "$VERSION" == *-* && "$LATEST" == "true" ]]; then
+                    echo "::warning::Ignoring latest for $VERSION, because a release with a line suffix is never the latest release"
+                    LATEST=false
+                fi
+                echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+
+            - name: Validate release version input
+              shell: bash
+              env:
+                VERSION: ${{ steps.resolve_version.outputs.version }}
+              run: |
+>>>>>>> de37412fe2 (SYM-8431: Never release a suffixed line as latest (#1479))
                 echo "Validating release version: $VERSION"
                 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
                     echo "ERROR: Invalid version input. Must be of the format major.minor.patch, e.g. 3.16.6."
@@ -90,8 +113,13 @@ jobs:
 
               working-directory: symmetric-assemble
               env:
+<<<<<<< HEAD
                   LATEST: ${{ github.event.inputs.latest }}
                   VERSION: ${{ github.event.inputs.version }}
+=======
+                  LATEST: ${{ steps.resolve_version.outputs.latest }}
+                  VERSION: ${{ steps.resolve_version.outputs.version }}
+>>>>>>> de37412fe2 (SYM-8431: Never release a suffixed line as latest (#1479))
 
             - name: Does Tag Exist?
               id: check_tag_exists
