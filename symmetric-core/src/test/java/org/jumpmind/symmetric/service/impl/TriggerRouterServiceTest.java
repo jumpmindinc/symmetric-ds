@@ -749,9 +749,10 @@ class TriggerRouterServiceTest {
         Table relation = buildKeyedTable("customer");
         ITriggerValidator validator = givenValidator(null);
         when(validator.findProblem(trigger, DataEventType.DELETE, relation)).thenReturn("Deletes can't be captured");
+        StringBuilder sqlBuffer = new StringBuilder();
         List<TriggerHistory> activeHistories = new ArrayList<>();
-        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> service.rebuildTriggerIfNecessaryWithException(new StringBuilder(),
-                false, trigger, DataEventType.DELETE, TriggerReBuildReason.NEW_TRIGGERS, null, null, true, relation, activeHistories, null));
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> service.rebuildTriggerIfNecessaryWithException(sqlBuffer, false,
+                trigger, DataEventType.DELETE, TriggerReBuildReason.NEW_TRIGGERS, null, null, true, relation, activeHistories, null));
         TriggerHistory history = activeHistories.get(0);
         assertEquals("Deletes can't be captured", thrown.getMessage());
         assertEquals("Deletes can't be captured", history.getErrorMessage());
