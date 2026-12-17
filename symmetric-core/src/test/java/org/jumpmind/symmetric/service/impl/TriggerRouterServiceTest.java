@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
@@ -51,6 +52,7 @@ import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.TableConstants;
+import org.jumpmind.symmetric.config.ITriggerValidator;
 import org.jumpmind.symmetric.config.TriggerFailureListener;
 import org.jumpmind.symmetric.db.AbstractTriggerTemplate;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
@@ -741,6 +743,44 @@ class TriggerRouterServiceTest {
     }
 
     @Test
+    void testRebuildTriggerIfNecessaryWithException_targetDialectWithProblemMarksTheHistoryWithTheErrorAndThrows() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        ITriggerValidator validator = givenValidator(null);
+        when(validator.findProblem(trigger, DataEventType.DELETE, relation)).thenReturn("Deletes can't be captured");
+        List<TriggerHistory> activeHistories = new ArrayList<>();
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> service.rebuildTriggerIfNecessaryWithException(new StringBuilder(),
+                false, trigger, DataEventType.DELETE, TriggerReBuildReason.NEW_TRIGGERS, null, null, true, relation, activeHistories, null));
+        TriggerHistory history = activeHistories.get(0);
+        assertEquals("Deletes can't be captured", thrown.getMessage());
+        assertEquals("Deletes can't be captured", history.getErrorMessage());
+        assertNotNull(history.getInactiveTime());
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessaryWithException_targetDialectWithoutProblemKeepsTheHistoryActive() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        ITriggerValidator validator = givenValidator(null);
+        TriggerHistory history = service.rebuildTriggerIfNecessaryWithException(new StringBuilder(), false, trigger, DataEventType.DELETE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, null, true, relation, new ArrayList<>(), null);
+        verify(validator).findProblem(trigger, DataEventType.DELETE, relation);
+        assertNull(history.getErrorMessage());
+        assertNull(history.getInactiveTime());
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessaryWithException_targetDialectDoesNotAskTheValidatorForAnInactiveTrigger() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        ITriggerValidator validator = givenValidator(null);
+        service.rebuildTriggerIfNecessaryWithException(new StringBuilder(), false, newTrigger("customer_trigger", "customer"), DataEventType.DELETE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, null, false, buildKeyedTable("customer"), new ArrayList<>(), null);
+        verify(validator, never()).findProblem(any(), any(), any());
+    }
+
+    @Test
     void testResetCachedRelationModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
         TriggerRouterService service = buildService();
         IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
@@ -1117,6 +1157,13 @@ class TriggerRouterServiceTest {
         when(symmetricDialect.getTargetDialect()).thenReturn(targetDialect);
         when(targetDialect.getTriggerTemplate()).thenReturn(targetTemplate);
         return buildService();
+    }
+
+    private ITriggerValidator givenValidator(String problem) {
+        ITriggerValidator validator = mock(ITriggerValidator.class);
+        when(validator.findProblem(any(), any(), any())).thenReturn(problem);
+        when(extensionService.getExtensionPointList(ITriggerValidator.class)).thenReturn(List.of(validator));
+        return validator;
     }
 
     private Table buildKeyedTable(String tableName) {

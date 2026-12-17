@@ -73,6 +73,7 @@ import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.config.IRelationResolver;
 import org.jumpmind.symmetric.config.ITableResolver;
 import org.jumpmind.symmetric.config.ITriggerCreationListener;
+import org.jumpmind.symmetric.config.ITriggerValidator;
 import org.jumpmind.symmetric.config.TriggerFailureListener;
 import org.jumpmind.symmetric.config.TriggerSelector;
 import org.jumpmind.symmetric.db.AbstractTriggerTemplate;
@@ -2842,6 +2843,9 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             if (hist == null) {
                 hist = historyMap.get(newTriggerHist.getTriggerHistoryId());
             }
+            if (triggerIsActive && hist != null) {
+                verifyTriggerCanCapture(trigger, dmlType, relation, hist);
+            }
             return hist;
         }
         if (trigger.isSyncOnInsert()) {
@@ -2943,6 +2947,17 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             close(transaction);
         }
         return hist;
+    }
+
+    private void verifyTriggerCanCapture(Trigger trigger, DataEventType dmlType, Relation relation, TriggerHistory hist) {
+        for (ITriggerValidator validator : extensionService.getExtensionPointList(ITriggerValidator.class)) {
+            String problem = validator.findProblem(trigger, dmlType, relation);
+            if (problem != null) {
+                IllegalStateException ex = new IllegalStateException(problem);
+                invalidateTriggerHistory(hist, ex);
+                throw ex;
+            }
+        }
     }
 
     @Override
