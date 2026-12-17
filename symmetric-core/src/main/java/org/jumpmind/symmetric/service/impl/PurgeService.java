@@ -674,118 +674,41 @@ public class PurgeService extends AbstractService implements IPurgeService {
             if (maxId > purgeUpToId) {
                 maxId = purgeUpToId;
             }
-            String deleteSql = null;
-            Object[] args = null;
-            int[] argTypes = null;
-            switch (identifier) {
-                case DATA:
-                    deleteSql = getSql("deleteDataSql");
-                    args = new Object[] { minId, maxId, minId, maxId, minId, maxId, OutgoingBatch.Status.OK.name() };
-                    argTypes = new int[] { idSqlType, idSqlType, idSqlType, idSqlType, idSqlType, idSqlType, Types.VARCHAR };
-                    break;
-                case DATA_EXISTS:
-                    deleteSql = getSql("deleteDataExistsSql");
-                    args = new Object[] { minId, maxId, OutgoingBatch.Status.OK.name() };
-                    argTypes = new int[] { idSqlType, idSqlType, Types.VARCHAR };
-                    break;
-                case DATA_RANGE:
-                    deleteSql = getSql("deleteDataByRangeSql");
-                    long[] minMaxAvoidGaps = getMinMaxAvoidGaps(minId, maxId, dataGapsExpired);
-                    if (minMaxAvoidGaps[1] < 0) {
-                        minId = -minMaxAvoidGaps[1];
-                        continue;
-                    }
-                    args = new Object[] { minId = minMaxAvoidGaps[0], maxId = minMaxAvoidGaps[1] };
-                    argTypes = new int[] { idSqlType, idSqlType };
-                    break;
-                case DATA_EVENT:
-                    deleteSql = getSql("deleteDataEventSql");
-                    args = new Object[] { minId, maxId, OutgoingBatch.Status.OK.name(), minId, maxId };
-                    argTypes = new int[] { idSqlType, idSqlType, Types.VARCHAR, idSqlType, idSqlType };
-                    break;
-                case DATA_EVENT_EXISTS:
-                    deleteSql = getSql("deleteDataEventExistsSql");
-                    args = new Object[] { minId, maxId, OutgoingBatch.Status.OK.name() };
-                    argTypes = new int[] { idSqlType, idSqlType, Types.VARCHAR };
-                    break;
-                case DATA_EVENT_RANGE:
-                    deleteSql = getSql("deleteDataEventByRangeSql");
-                    args = new Object[] { minId, maxId };
-                    argTypes = new int[] { idSqlType, idSqlType };
-                    break;
-                case OUTGOING_BATCH:
-                    deleteSql = getSql("deleteOutgoingBatchSql");
-                    args = new Object[] { OutgoingBatch.Status.OK.name(), minId, maxId, minId, maxId };
-                    argTypes = new int[] { Types.VARCHAR, idSqlType, idSqlType, idSqlType, idSqlType };
-                    break;
-                case OUTGOING_BATCH_EXISTS:
-                    deleteSql = getSql("deleteOutgoingBatchExistsSql");
-                    args = new Object[] { OutgoingBatch.Status.OK.name(), minId, maxId };
-                    argTypes = new int[] { Types.VARCHAR, idSqlType, idSqlType };
-                    break;
-                case OUTGOING_BATCH_RANGE:
-                    deleteSql = getSql("deleteOutgoingBatchByRangeSql");
-                    args = new Object[] { minId, maxId };
-                    argTypes = new int[] { idSqlType, idSqlType };
-                    break;
-                case STRANDED_DATA:
-                    deleteSql = getSql("deleteStrandedData");
-                    minMaxAvoidGaps = getMinMaxAvoidGaps(minId, maxId, dataGapsExpired);
-                    if (minMaxAvoidGaps[1] < 0) {
-                        minId = -minMaxAvoidGaps[1];
-                        continue;
-                    }
-                    args = new Object[] { minId = minMaxAvoidGaps[0], maxId = minMaxAvoidGaps[1], cutoffTime };
-                    argTypes = new int[] { idSqlType, idSqlType, Types.TIMESTAMP };
-                    if (parameterService.is(ParameterConstants.PURGE_STRANDED_DATA_RECAPTURE_ENABLED)) {
-                        // Recapture with the same create_time cutoff that deleteStrandedData applies
-                        int recapturedRowCount = dataService.reCaptureData(minId, maxId, cutoffTime);
-                        log.debug("Recaptured {} stranded data rows for range {} - {}", recapturedRowCount, minId, maxId);
-                    } else if (log.isDebugEnabled()) {
-                        log.debug("Skipped recapture of stranded data for range {} - {}", minId, maxId);
-                    }
-                    break;
-                case STRANDED_DATA_EVENT:
-                    deleteSql = getSql("deleteStrandedDataEvent");
-                    args = new Object[] { minId, maxId, cutoffTime };
-                    argTypes = new int[] { idSqlType, idSqlType, Types.TIMESTAMP };
-                    break;
+            if (identifier == MinMaxDeleteSql.DATA_RANGE || identifier == MinMaxDeleteSql.STRANDED_DATA) {
+                long[] minMaxAvoidGaps = getMinMaxAvoidGaps(minId, maxId, dataGapsExpired);
+                if (minMaxAvoidGaps[1] < 0) {
+                    minId = -minMaxAvoidGaps[1];
+                    continue;
+                }
+                minId = minMaxAvoidGaps[0];
+                maxId = minMaxAvoidGaps[1];
             }
-            log.debug("Running the following statement: {} with the following arguments: {}", deleteSql, Arrays.toString(args));
-            int count = sqlTemplate.update(deleteSql, args, argTypes);
+            DeleteStatement statement = buildDeleteStatement(identifier, minId, maxId, cutoffTime, idSqlType);
+            if (identifier == MinMaxDeleteSql.STRANDED_DATA) {
+                recaptureStrandedData(minId, maxId, cutoffTime);
+            }
+            log.debug("Running the following statement: {} with the following arguments: {}", statement.sql, Arrays.toString(statement.args));
+            int count = sqlTemplate.update(statement.sql, statement.args, statement.argTypes);
             log.debug("Deleted {} rows", count);
             statConsumer.accept(count);
             totalCount += count;
             consecutiveEmptyChunks = count == 0 ? consecutiveEmptyChunks + 1 : 0;
             long currentRunTimeMs = System.currentTimeMillis() - ts;
-            if (count == 0 && (identifier == MinMaxDeleteSql.STRANDED_DATA || identifier == MinMaxDeleteSql.STRANDED_DATA_EVENT)) {
-                long runtimeLimit = parameterService.getLong(ParameterConstants.PURGE_STRANDED_DATA_TIME_LIMIT_MS);
-                if (runtimeLimit > 0 && currentRunTimeMs >= runtimeLimit) {
-                    log.info("Ending purge of {} early at {} after finding empty space. Total rows purged={}", name, maxId, totalCount);
-                    break;
-                } else {
-                    if (currentRunTimeMs > DateUtils.MILLIS_PER_MINUTE * 5) {
-                        log.info("Skipping empty space in {} for range {} - {}", name, minId, maxId);
-                    } else {
-                        log.debug("Skipping empty space in {} for range {} - {}. Total rows purged={}", name, minId, maxId, totalCount);
-                    }
-                }
+            if (count == 0 && isStrandedStep(identifier)
+                    && isStrandedPurgeTimeLimitReached(name, minId, maxId, totalCount, currentRunTimeMs)) {
+                break;
             }
             if (currentRunTimeMs > DateUtils.MILLIS_PER_MINUTE * 5) {
-                log.info("Purged {} of {} rows so far using {} statements", new Object[] { totalCount, name, totalDeleteStmts });
                 ts = System.currentTimeMillis();
-                clusterService.refreshLock(ClusterConstants.PURGE_OUTGOING);
-                saveContextLastId(identifier, maxId);
+                reportProgress(identifier, name, totalCount, totalDeleteStmts, maxId);
             }
             if (isEmptySpaceProbeEligible(identifier) && emptyChunkLimit > 0 && consecutiveEmptyChunks >= emptyChunkLimit) {
-                Long nextId = sqlTemplateDirty.queryForObject(isDataEventStep(identifier)
-                        ? getSql("minDataEventBatchIdAfterSql")
-                        : getSql("minOutgoingBatchIdAfterSql"), Long.class, maxId);
+                Long nextId = findNextExistingId(identifier, maxId);
                 consecutiveEmptyChunks = 0;
                 if (nextId == null || nextId > purgeUpToId) {
                     log.info("Ending purge of {} early at {} after finding empty space through {}. Total rows purged={}",
                             name, maxId, purgeUpToId, totalCount);
-                    if (identifier == MinMaxDeleteSql.DATA_EVENT_RANGE || identifier == MinMaxDeleteSql.OUTGOING_BATCH_RANGE) {
+                    if (isRangeStep(identifier)) {
                         maxId = purgeUpToId;
                     }
                     break;
@@ -801,6 +724,127 @@ public class PurgeService extends AbstractService implements IPurgeService {
         saveContextLastId(identifier, maxId);
         log.info("Done purging {} of {} rows", totalCount, name);
         return totalCount;
+    }
+
+    private DeleteStatement buildDeleteStatement(MinMaxDeleteSql identifier, long minId, long maxId, Timestamp cutoffTime, int idSqlType) {
+        String deleteSql = null;
+        Object[] args = null;
+        int[] argTypes = null;
+        switch (identifier) {
+            case DATA:
+                deleteSql = getSql("deleteDataSql");
+                args = new Object[] { minId, maxId, minId, maxId, minId, maxId, OutgoingBatch.Status.OK.name() };
+                argTypes = new int[] { idSqlType, idSqlType, idSqlType, idSqlType, idSqlType, idSqlType, Types.VARCHAR };
+                break;
+            case DATA_EXISTS:
+                deleteSql = getSql("deleteDataExistsSql");
+                args = new Object[] { minId, maxId, OutgoingBatch.Status.OK.name() };
+                argTypes = new int[] { idSqlType, idSqlType, Types.VARCHAR };
+                break;
+            case DATA_RANGE:
+                deleteSql = getSql("deleteDataByRangeSql");
+                args = new Object[] { minId, maxId };
+                argTypes = new int[] { idSqlType, idSqlType };
+                break;
+            case DATA_EVENT:
+                deleteSql = getSql("deleteDataEventSql");
+                args = new Object[] { minId, maxId, OutgoingBatch.Status.OK.name(), minId, maxId };
+                argTypes = new int[] { idSqlType, idSqlType, Types.VARCHAR, idSqlType, idSqlType };
+                break;
+            case DATA_EVENT_EXISTS:
+                deleteSql = getSql("deleteDataEventExistsSql");
+                args = new Object[] { minId, maxId, OutgoingBatch.Status.OK.name() };
+                argTypes = new int[] { idSqlType, idSqlType, Types.VARCHAR };
+                break;
+            case DATA_EVENT_RANGE:
+                deleteSql = getSql("deleteDataEventByRangeSql");
+                args = new Object[] { minId, maxId };
+                argTypes = new int[] { idSqlType, idSqlType };
+                break;
+            case OUTGOING_BATCH:
+                deleteSql = getSql("deleteOutgoingBatchSql");
+                args = new Object[] { OutgoingBatch.Status.OK.name(), minId, maxId, minId, maxId };
+                argTypes = new int[] { Types.VARCHAR, idSqlType, idSqlType, idSqlType, idSqlType };
+                break;
+            case OUTGOING_BATCH_EXISTS:
+                deleteSql = getSql("deleteOutgoingBatchExistsSql");
+                args = new Object[] { OutgoingBatch.Status.OK.name(), minId, maxId };
+                argTypes = new int[] { Types.VARCHAR, idSqlType, idSqlType };
+                break;
+            case OUTGOING_BATCH_RANGE:
+                deleteSql = getSql("deleteOutgoingBatchByRangeSql");
+                args = new Object[] { minId, maxId };
+                argTypes = new int[] { idSqlType, idSqlType };
+                break;
+            case STRANDED_DATA:
+                deleteSql = getSql("deleteStrandedData");
+                args = new Object[] { minId, maxId, cutoffTime };
+                argTypes = new int[] { idSqlType, idSqlType, Types.TIMESTAMP };
+                break;
+            case STRANDED_DATA_EVENT:
+                deleteSql = getSql("deleteStrandedDataEvent");
+                args = new Object[] { minId, maxId, cutoffTime };
+                argTypes = new int[] { idSqlType, idSqlType, Types.TIMESTAMP };
+                break;
+        }
+        return new DeleteStatement(deleteSql, args, argTypes);
+    }
+
+    private static class DeleteStatement {
+        final String sql;
+        final Object[] args;
+        final int[] argTypes;
+
+        DeleteStatement(String sql, Object[] args, int[] argTypes) {
+            this.sql = sql;
+            this.args = args;
+            this.argTypes = argTypes;
+        }
+    }
+
+    private void recaptureStrandedData(long minId, long maxId, Timestamp cutoffTime) {
+        if (parameterService.is(ParameterConstants.PURGE_STRANDED_DATA_RECAPTURE_ENABLED)) {
+            // Recapture with the same create_time cutoff that deleteStrandedData applies
+            int recapturedRowCount = dataService.reCaptureData(minId, maxId, cutoffTime);
+            log.debug("Recaptured {} stranded data rows for range {} - {}", recapturedRowCount, minId, maxId);
+        } else if (log.isDebugEnabled()) {
+            log.debug("Skipped recapture of stranded data for range {} - {}", minId, maxId);
+        }
+    }
+
+    private boolean isStrandedPurgeTimeLimitReached(String name, long minId, long maxId, int totalCount, long currentRunTimeMs) {
+        long runtimeLimit = parameterService.getLong(ParameterConstants.PURGE_STRANDED_DATA_TIME_LIMIT_MS);
+        if (runtimeLimit > 0 && currentRunTimeMs >= runtimeLimit) {
+            log.info("Ending purge of {} early at {} after finding empty space. Total rows purged={}", name, maxId, totalCount);
+            return true;
+        } else {
+            if (currentRunTimeMs > DateUtils.MILLIS_PER_MINUTE * 5) {
+                log.info("Skipping empty space in {} for range {} - {}", name, minId, maxId);
+            } else {
+                log.debug("Skipping empty space in {} for range {} - {}. Total rows purged={}", name, minId, maxId, totalCount);
+            }
+        }
+        return false;
+    }
+
+    private void reportProgress(MinMaxDeleteSql identifier, String name, int totalCount, int totalDeleteStmts, long maxId) {
+        log.info("Purged {} of {} rows so far using {} statements", new Object[] { totalCount, name, totalDeleteStmts });
+        clusterService.refreshLock(ClusterConstants.PURGE_OUTGOING);
+        saveContextLastId(identifier, maxId);
+    }
+
+    private Long findNextExistingId(MinMaxDeleteSql identifier, long afterId) {
+        return sqlTemplateDirty.queryForObject(isDataEventStep(identifier)
+                ? getSql("minDataEventBatchIdAfterSql")
+                : getSql("minOutgoingBatchIdAfterSql"), Long.class, afterId);
+    }
+
+    private boolean isStrandedStep(MinMaxDeleteSql identifier) {
+        return identifier == MinMaxDeleteSql.STRANDED_DATA || identifier == MinMaxDeleteSql.STRANDED_DATA_EVENT;
+    }
+
+    private boolean isRangeStep(MinMaxDeleteSql identifier) {
+        return identifier == MinMaxDeleteSql.DATA_EVENT_RANGE || identifier == MinMaxDeleteSql.OUTGOING_BATCH_RANGE;
     }
 
     private boolean isDataEventStep(MinMaxDeleteSql identifier) {
