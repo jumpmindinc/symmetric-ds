@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
@@ -35,12 +36,14 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.IDatabasePlatform;
@@ -51,7 +54,9 @@ import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.TableConstants;
+import org.jumpmind.symmetric.config.ITriggerValidator;
 import org.jumpmind.symmetric.config.TriggerFailureListener;
+import org.jumpmind.symmetric.config.TriggerValidationException;
 import org.jumpmind.symmetric.db.AbstractTriggerTemplate;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.io.data.DataEventType;
@@ -69,6 +74,7 @@ import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.service.ISequenceService;
 import org.jumpmind.symmetric.service.impl.TriggerRouterService.TriggerHistoryMapper;
 import org.jumpmind.symmetric.service.impl.TriggerRouterService.TriggerRelationSupportingInfo;
+import org.jumpmind.symmetric.service.impl.TriggerRouterService.TriggerSyncOptions;
 import org.jumpmind.symmetric.statistic.IStatisticManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,6 +83,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.AdditionalAnswers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 class TriggerRouterServiceTest {
     private static final int RUNTIME_TEMPLATE_HASH = 111;
@@ -659,6 +671,46 @@ class TriggerRouterServiceTest {
     }
 
     @Test
+    void testUpdateOrCreateDatabaseTriggers_targetDialectWithProblemLogsOneLineWithoutAStackTrace() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        ITriggerValidator validator = givenValidator(null);
+        when(validator.findProblem(trigger, DataEventType.DELETE, relation)).thenReturn(Optional.of("Deletes can't be captured"));
+        TriggerRouterContext context = new TriggerRouterContext();
+        ListAppender<ILoggingEvent> appender = attachAppenderToServiceLogger();
+        try {
+            updateOrCreateDatabaseTriggers(service, trigger, relation, context);
+        } finally {
+            detachAppenderFromServiceLogger(appender);
+        }
+        ILoggingEvent event = findErrorEvent(appender);
+        assertEquals("Failed to create triggers for " + trigger.qualifiedSourceTableName() + ": Deletes can't be captured", event.getFormattedMessage());
+        assertNull(event.getThrowableProxy());
+        assertEquals(1, context.getTriggersFailedCount());
+    }
+
+    @Test
+    void testUpdateOrCreateDatabaseTriggers_targetDialectWithFailureOfTheValidatorLogsTheStackTrace() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        ITriggerValidator validator = givenValidator(null);
+        when(validator.findProblem(any(), any(), any())).thenThrow(new IllegalStateException("The validator failed"));
+        TriggerRouterContext context = new TriggerRouterContext();
+        ListAppender<ILoggingEvent> appender = attachAppenderToServiceLogger();
+        try {
+            updateOrCreateDatabaseTriggers(service, trigger, relation, context);
+        } finally {
+            detachAppenderFromServiceLogger(appender);
+        }
+        ILoggingEvent event = findErrorEvent(appender);
+        assertEquals("Failed to create triggers for " + trigger.qualifiedSourceTableName(), event.getFormattedMessage());
+        assertEquals("The validator failed", event.getThrowableProxy().getMessage());
+        assertEquals(1, context.getTriggersFailedCount());
+    }
+
+    @Test
     void testRebuildTriggerIfNecessary_deadlockRetryReactivatesSharedHistory() {
         TriggerRouterService service = spy(buildService());
         Table table = new Table("orders");
@@ -738,6 +790,46 @@ class TriggerRouterServiceTest {
         TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
                 TriggerReBuildReason.NEW_TRIGGERS, null, history, true, table, new ArrayList<TriggerHistory>(), null);
         assertSame(history, result);
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessaryWithException_targetDialectWithProblemMarksTheHistoryWithTheErrorAndThrows() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        ITriggerValidator validator = givenValidator(null);
+        when(validator.findProblem(trigger, DataEventType.DELETE, relation)).thenReturn(Optional.of("Deletes can't be captured"));
+        StringBuilder sqlBuffer = new StringBuilder();
+        List<TriggerHistory> activeHistories = new ArrayList<>();
+        TriggerValidationException thrown = assertThrows(TriggerValidationException.class,
+                () -> service.rebuildTriggerIfNecessaryWithException(sqlBuffer, false, trigger, DataEventType.DELETE,
+                        TriggerReBuildReason.NEW_TRIGGERS, null, null, true, relation, activeHistories, null));
+        TriggerHistory history = activeHistories.get(0);
+        assertEquals("Deletes can't be captured", thrown.getMessage());
+        assertEquals("Deletes can't be captured", history.getErrorMessage());
+        assertNotNull(history.getInactiveTime());
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessaryWithException_targetDialectWithoutProblemKeepsTheHistoryActive() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        Trigger trigger = newTrigger("customer_trigger", "customer");
+        Table relation = buildKeyedTable("customer");
+        ITriggerValidator validator = givenValidator(null);
+        TriggerHistory history = service.rebuildTriggerIfNecessaryWithException(new StringBuilder(), false, trigger, DataEventType.DELETE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, null, true, relation, new ArrayList<>(), null);
+        verify(validator).findProblem(trigger, DataEventType.DELETE, relation);
+        assertNull(history.getErrorMessage());
+        assertNull(history.getInactiveTime());
+    }
+
+    @Test
+    void testRebuildTriggerIfNecessaryWithException_targetDialectDoesNotAskTheValidatorForAnInactiveTrigger() {
+        TriggerRouterService service = buildServiceWithSeparateTargetDialect();
+        ITriggerValidator validator = givenValidator(null);
+        service.rebuildTriggerIfNecessaryWithException(new StringBuilder(), false, newTrigger("customer_trigger", "customer"), DataEventType.DELETE,
+                TriggerReBuildReason.NEW_TRIGGERS, null, null, false, buildKeyedTable("customer"), new ArrayList<>(), null);
+        verify(validator, never()).findProblem(any(), any(), any());
     }
 
     @Test
@@ -1117,6 +1209,42 @@ class TriggerRouterServiceTest {
         when(symmetricDialect.getTargetDialect()).thenReturn(targetDialect);
         when(targetDialect.getTriggerTemplate()).thenReturn(targetTemplate);
         return buildService();
+    }
+
+    private ITriggerValidator givenValidator(String problem) {
+        ITriggerValidator validator = mock(ITriggerValidator.class);
+        when(validator.findProblem(any(), any(), any())).thenReturn(Optional.ofNullable(problem));
+        when(extensionService.getExtensionPointList(ITriggerValidator.class)).thenReturn(List.of(validator));
+        return validator;
+    }
+
+    private void updateOrCreateDatabaseTriggers(TriggerRouterService service, Trigger trigger, Table relation, TriggerRouterContext context) {
+        DatabaseInfo databaseInfo = mock(DatabaseInfo.class);
+        when(platform.getDatabaseInfo()).thenReturn(databaseInfo);
+        when(databaseInfo.isTriggersSupported()).thenReturn(true);
+        IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
+        when(targetPlatform.getName()).thenReturn(DatabaseNamesConstants.H2);
+        when(targetPlatform.getSqlTemplate()).thenReturn(sqlTemplate);
+        when(symmetricDialect.getTargetPlatform(ArgumentMatchers.anyString())).thenReturn(targetPlatform);
+        TriggerRelationSupportingInfo info = service.new TriggerRelationSupportingInfo(trigger.getTriggerId(), null, null, null, null, relation);
+        service.updateOrCreateDatabaseTriggers(trigger, relation, new TriggerSyncOptions(new StringBuilder(), false, false), new ArrayList<>(),
+                info, context);
+    }
+
+    private ListAppender<ILoggingEvent> attachAppenderToServiceLogger() {
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        ((Logger) LoggerFactory.getLogger(TriggerRouterService.class)).addAppender(appender);
+        return appender;
+    }
+
+    private void detachAppenderFromServiceLogger(ListAppender<ILoggingEvent> appender) {
+        ((Logger) LoggerFactory.getLogger(TriggerRouterService.class)).detachAppender(appender);
+        appender.stop();
+    }
+
+    private ILoggingEvent findErrorEvent(ListAppender<ILoggingEvent> appender) {
+        return appender.list.stream().filter(event -> event.getLevel() == Level.ERROR).findFirst().orElseThrow();
     }
 
     private Table buildKeyedTable(String tableName) {
