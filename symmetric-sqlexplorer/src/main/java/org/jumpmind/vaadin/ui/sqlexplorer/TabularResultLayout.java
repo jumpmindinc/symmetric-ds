@@ -70,6 +70,8 @@ import com.vaadin.flow.data.binder.Binder;
 import com.vaadin.flow.data.provider.DataProvider;
 import com.vaadin.flow.data.provider.Query;
 import com.vaadin.flow.function.ValueProvider;
+import com.vaadin.flow.component.ComponentEventListener;
+import com.vaadin.flow.component.ClickEvent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -178,7 +180,7 @@ public class TabularResultLayout extends VerticalLayout {
             menu.addItem(ACTION_UPDATE, event -> handleAction(ACTION_UPDATE));
             menu.addItem(ACTION_DELETE, event -> handleAction(ACTION_DELETE));
             if (resultTable != null && resultTable.getForeignKeyCount() > 0) {
-                followToMenu = menu.addItem("Follow to", null);
+                followToMenu = menu.addItem("Follow to", (ComponentEventListener<ClickEvent<MenuItem>>) null);
                 buildFollowToMenu();
             }
             Editor<List<Object>> editor = grid.getEditor();

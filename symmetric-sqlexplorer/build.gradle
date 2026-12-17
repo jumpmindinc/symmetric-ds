@@ -32,7 +32,7 @@ dependencies {
     
     api "org.springframework:spring-webmvc:$springVersion"
 
-    api "de.f0rce:ace:3.4.2"
+    api "de.f0rce:ace:5.0.0"
     api "com.vaadin:vaadin-context-menu:3.1.0"
     
     testImplementation "com.h2database:h2:$h2Version"
@@ -42,6 +42,7 @@ dependencies {
 	
 	implementation "com.vaadin:vaadin-core:$vaadinVersion"
 	implementation "org.glassfish.jaxb:jaxb-runtime:$jaxbVersion"
+	implementation "org.springframework.data:spring-data-commons:$springDataVersion"
 }
 
 assemble.dependsOn jar
