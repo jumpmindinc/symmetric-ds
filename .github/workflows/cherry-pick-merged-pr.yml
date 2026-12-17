@@ -148,9 +148,14 @@ jobs:
           if [ -n "$FIX_VERSIONS" ]; then
             RELEASE_BRANCHES=""
             for VERSION in $FIX_VERSIONS; do
-              # Extract major.minor (strip patch version)
+              # Extract major.minor (strip patch version) and keep a line suffix,
+              # so 3.16.23 maps to release/3.16 and 3.16.23-jdk21 maps to release/3.16-jdk21
               BRANCH_VERSION=$(echo "$VERSION" | cut -d'.' -f1,2)
-              TARGET_BRANCH="release/${BRANCH_VERSION}"
+              BRANCH_SUFFIX=""
+              case "$VERSION" in
+                *-*) BRANCH_SUFFIX="-${VERSION#*-}" ;;
+              esac
+              TARGET_BRANCH="release/${BRANCH_VERSION}${BRANCH_SUFFIX}"
               
               # Skip if this is the current branch
               if [ "$TARGET_BRANCH" != "$CURRENT_BRANCH" ]; then

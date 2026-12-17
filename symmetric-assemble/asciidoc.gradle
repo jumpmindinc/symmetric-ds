@@ -27,6 +27,7 @@ def runGit = { File repositoryDir, List<String> arguments ->
 }
 
 def releaseVersionPattern = ~/\d+(\.\d+)+/
+def releaseLineSuffixPattern = ~/-[a-z][a-z0-9]*$/
 
 // "x" in 3.18.x sorts above every number, so 3.18.x-SNAPSHOT compares after every 3.18 release.
 def toVersionParts = { String releaseVersion ->
@@ -46,10 +47,21 @@ def compareVersions = { String left, String right ->
 }
 
 def toReleaseVersion = { String buildVersion ->
-    buildVersion.replaceFirst(/-SNAPSHOT$/, '').replaceFirst(/(?i)\.RC\d+$/, '')
+    buildVersion.replaceFirst(/-SNAPSHOT$/, '').replaceFirst(/\.(?:RC|rc)\d+(?=-[a-z]|$)/, '')
 }
 
-def listReleaseTags = { File repositoryDir ->
+// "-jdk21" for 3.16.23-jdk21, the release line's suffix, and "" for a version without one.
+def toReleaseLineSuffix = { String releaseVersion ->
+    def suffix = releaseVersion =~ releaseLineSuffixPattern
+    return suffix.find() ? suffix.group() : ''
+}
+
+def withoutReleaseLineSuffix = { String releaseVersion ->
+    releaseVersion.replaceFirst(releaseLineSuffixPattern, '')
+}
+
+// The release tags a version of the given line can follow: the tags without a suffix, and those with the line's own suffix.
+def listReleaseTags = { File repositoryDir, String releaseLineSuffix ->
     def remoteTags = runGit(repositoryDir, ['ls-remote', '--tags', '--refs', 'origin'])
     List<String> tagNames
     if (remoteTags.isSuccess) {
@@ -58,7 +70,10 @@ def listReleaseTags = { File repositoryDir ->
         logger.warn("Cannot list the tags of origin in ${repositoryDir}, using the local tags: ${remoteTags.error}")
         tagNames = new String(runGit(repositoryDir, ['tag', '--list']).output).readLines()
     }
-    return tagNames.findAll { tagName -> tagName ==~ releaseVersionPattern }
+    return tagNames.findAll { tagName ->
+        tagName ==~ releaseVersionPattern
+                || (releaseLineSuffix && tagName.endsWith(releaseLineSuffix) && withoutReleaseLineSuffix(tagName) ==~ releaseVersionPattern)
+    }
 }
 
 def findPreviousReleaseVersion = {
@@ -67,9 +82,15 @@ def findPreviousReleaseVersion = {
         return overrideVersion.toString()
     }
     def releaseVersion = toReleaseVersion(project.version.toString())
-    def previousVersion = listReleaseTags(coreRepositoryDir)
-            .findAll { tagName -> compareVersions(tagName, releaseVersion) < 0 }
-            .max { left, right -> compareVersions(left, right) }
+    def releaseLineSuffix = toReleaseLineSuffix(releaseVersion)
+    def releaseNumber = withoutReleaseLineSuffix(releaseVersion)
+    // Of two tags with the same number, 3.16.23 and 3.16.23-jdk21, the one of this release's own line is the previous release.
+    def previousVersion = listReleaseTags(coreRepositoryDir, releaseLineSuffix)
+            .findAll { tagName -> compareVersions(withoutReleaseLineSuffix(tagName), releaseNumber) < 0 }
+            .max { left, right ->
+                compareVersions(withoutReleaseLineSuffix(left), withoutReleaseLineSuffix(right)) ?:
+                        (toReleaseLineSuffix(left) <=> toReleaseLineSuffix(right))
+            }
     if (previousVersion == null) {
         throw new GradleException("symmetric-ds has no release tag below ${releaseVersion}; pass -PlatestPreviousVersion=<version>")
     }
@@ -313,7 +334,7 @@ task publishDoc {
         classpath: configurations.sshAntTask.asPath)
 
         ant.scp(
-            todir: "$sourceforgeUser:$sourceforgePassword@web.sourceforge.net:/home/project-web/symmetricds/htdocs/doc/$majorMinorVersion",
+            todir: "$sourceforgeUser:$sourceforgePassword@web.sourceforge.net:/home/project-web/symmetricds/htdocs/doc/$releaseLine",
             trust: 'true',
             verbose: 'true') {
             fileset(dir: "$buildDir/doc") { include(name: '**/**')

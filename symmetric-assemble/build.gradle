@@ -192,7 +192,7 @@ task publishJavadoc {
         classpath: configurations.sshAntTask.asPath)
 
         ant.scp(
-            todir: "$sourceforgeUser:$sourceforgePassword@web.sourceforge.net:/home/project-web/symmetricds/htdocs/doc/$majorMinorVersion",
+            todir: "$sourceforgeUser:$sourceforgePassword@web.sourceforge.net:/home/project-web/symmetricds/htdocs/doc/$releaseLine",
             trust: 'true',
             verbose: 'true') {
             fileset(dir: "$buildDir/doc") { include(name: 'javadoc/')
@@ -217,7 +217,7 @@ task publishSymmetric {
 
         println "Publishing server distribution to source forge"
         ant.scp(
-            todir: "$sourceforgeUser:$sourceforgePassword@frs.sourceforge.net:/home/frs/project/symmetricds/symmetricds/symmetricds-$majorMinorVersion",
+            todir: "$sourceforgeUser:$sourceforgePassword@frs.sourceforge.net:/home/frs/project/symmetricds/symmetricds/symmetricds-$releaseLine",
             trust: 'true',
             verbose: 'true') {
             fileset(dir: "../symmetric-server/build/distributions/") { 
@@ -226,13 +226,13 @@ task publishSymmetric {
         }
         
         if (isLatest) {
-        	println "Setting latest file on SourceForge to symmetricds-$majorMinorVersion/symmetric-server-" + version + ".zip"
+        	println "Setting latest file on SourceForge to symmetricds-$releaseLine/symmetric-server-" + version + ".zip"
         	exec {
             	commandLine "curl"
             	args "-s", "-S", "-H", "Accept: application/json", "-X", "PUT",
                 	"-d", "default=windows&default=mac&default=linux&default=bsd&default=solaris&default=others",
                 	"-d", "api_key=$sourceforgeApiKey",
-                	"https://sourceforge.net/projects/symmetricds/files/symmetricds/symmetricds-$majorMinorVersion/symmetric-server-" + version + ".zip"
+                	"https://sourceforge.net/projects/symmetricds/files/symmetricds/symmetricds-$releaseLine/symmetric-server-" + version + ".zip"
         	}
         }
     }
@@ -268,7 +268,7 @@ task buildImage(type: com.bmuschko.gradle.docker.tasks.image.DockerBuildImage) {
     dependsOn copyDockerfile
     dependsOn tasks.getByPath(':symmetric-server:serverDistZip')
     inputDir = file("../symmetric-server/build/distributions")
-    images = ["jumpmind/symmetricds:latest", "jumpmind/symmetricds:${version}".toString(), "jumpmind/symmetricds:${majorMinorVersion}".toString()]
+    images = ["jumpmind/symmetricds:latest", "jumpmind/symmetricds:${version}".toString(), "jumpmind/symmetricds:${releaseLine}".toString()]
     buildArgs = ["SERVER_ZIP":"symmetric-server-${version}.zip"]
 }
 
@@ -276,7 +276,7 @@ task publishDocker(type: com.bmuschko.gradle.docker.tasks.image.DockerPushImage)
     dependsOn buildImage
     images.empty()
     images.add("jumpmind/symmetricds:${version}".toString())
-    images.add("jumpmind/symmetricds:${majorMinorVersion}".toString())
+    images.add("jumpmind/symmetricds:${releaseLine}".toString())
     
     if (isLatest) {
     	images.add("jumpmind/symmetricds:latest")
