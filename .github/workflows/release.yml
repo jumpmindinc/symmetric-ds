@@ -9,7 +9,7 @@ on:
                 required: true
             latest:
                 type: boolean
-                description: Whether this release is going to be the latest (major.minor.patch) version.
+                description: Whether this release is going to be the latest (major.minor.patch) version. Ignored on a suffixed branch such as release/3.16-jdk21, which is never the latest.
                 required: true
                 
 run-name: "Release: ${{ inputs.version }}"
@@ -28,6 +28,7 @@ jobs:
               shell: bash
               env:
                 VERSION: ${{ github.event.inputs.version }}
+                LATEST: ${{ github.event.inputs.latest }}
               run: |
                 # A suffixed branch releases suffixed versions: 3.16.23 on release/3.16-jdk21 becomes 3.16.23-jdk21
                 BRANCH_SERIES="${GITHUB_REF_NAME#release/}"
@@ -36,6 +37,12 @@ jobs:
                 fi
                 echo "Release version: $VERSION"
                 echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                # A suffixed line is never the latest release: latest is the Docker tag and default download of the line without a suffix
+                if [[ "$VERSION" == *-* && "$LATEST" == "true" ]]; then
+                    echo "::warning::Ignoring latest for $VERSION, because a release with a line suffix is never the latest release"
+                    LATEST=false
+                fi
+                echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
 
             - name: Validate release version input
               shell: bash
@@ -111,7 +118,7 @@ jobs:
 
               working-directory: symmetric-assemble
               env:
-                  LATEST: ${{ github.event.inputs.latest }}
+                  LATEST: ${{ steps.resolve_version.outputs.latest }}
                   VERSION: ${{ steps.resolve_version.outputs.version }}
 
             - name: Does Tag Exist?
