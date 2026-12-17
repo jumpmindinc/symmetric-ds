@@ -400,6 +400,14 @@ removed from the delete log.  When the miner has already read the deletion, the 
 its update time is older than the position of the miner.  The row stays out of the target until the record is changed in ServiceNow, or the table is loaded
 again (see <<REST-Source-Initial-Load,Initial Load>>).  When the record is restored before the miner reads the deletion, no delete is sent.
 
+*Tables that are added in ServiceNow.*  The miner finds the tables that extend a table when it first reads the deletions of the table after the node starts, and
+again after each time that triggers are synchronized, which the <<Sync Triggers Job>> does daily.  A table that is created to extend a table that has a trigger,
+such as a new table that extends `task`, is not in the list until then, in the same way that a new table in a database is not captured until triggers are
+synchronized.  The inserts and updates of the new table are read at once, because ServiceNow returns the rows of the tables that extend a table when the table is
+read, but its deletions are not.  The position of the deletions moves on when the deletions of the other tables are read, so the deletions that were made in the
+new table before triggers are synchronized are not read afterwards, and nothing says so.  The target keeps those rows.  To avoid this, synchronize triggers after
+a table is created.
+
 [id="REST-Source-Cannot-Capture",reftext="When an Object Can't Be Captured"]
 ===== When an Object Can't Be Captured
 
@@ -429,8 +437,9 @@ position doesn't move.
 ===== API Quota and Polling Schedule
 
 Every poll makes at least one request for each object or table that is synced, and a page of rows that doesn't fit in one request makes more.  An object whose
-trigger syncs on delete makes at least one more request for its deletions.  For ServiceNow, finding the tables that extend a table takes two more requests, and
-a table that has tables that extend it takes one more for each level of them.  When the first read of the deletions does not return the last deletion that was
+trigger syncs on delete makes at least one more request for its deletions.  For ServiceNow, the tables that extend a table are looked up when its deletions are first
+read after the node starts and after each time that triggers are synchronized, not at every poll.  A lookup takes two requests, and a table that has tables that
+extend it takes one more for each level of them.  When the first read of the deletions does not return the last deletion that was
 read, one more request asks for the oldest deletion that the service holds.  The requests count against the quota of the service.
 
 For Salesforce, the quota is a number of API calls per 24 hours for the org, so check the allowance of your org.  The calls in a day come to about the number of
@@ -643,6 +652,8 @@ is the deleted row.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
 * The deletes of a Salesforce object that has no `IsDeleted` field can't be read, so a trigger on such an object needs `sync_on_delete` set to 0.  See
 <<REST-Source-Cannot-Capture,When an Object Can't Be Captured>>.
 * A ServiceNow record that is restored after the miner read its deletion is not sent to the target again.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
+* The deletions of a ServiceNow table that is created to extend a table that has a trigger are not read until triggers are synchronized, and the ones that were
+made before then are never read.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
 * The node can only read from the service.  A REST source can't be a target, and nothing is written back to the service.
 * Changes are found by polling, so they reach the target after the time between polls, a minute by default, plus the routing and sending time.
 * Polling uses API calls, which count against the quota of the service, see <<REST-Source-Quota,API Quota and Polling Schedule>>.
