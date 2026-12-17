@@ -72,6 +72,8 @@ import org.jumpmind.symmetric.io.data.writer.Conflict.DetectConflict;
 import org.jumpmind.symmetric.io.data.writer.Conflict.DetectExpressionKey;
 import org.jumpmind.util.CollectionUtils;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1019,7 +1021,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
             if (writerSettings.isLogSqlParamsOnError()) {
                 failureMessage.append("Failed sql was: ");
                 String dynamicSQL = logSqlBuilder.buildDynamicSqlForLog(currentDmlStatement.getSql(), values, currentDmlStatement.getTypes());
-                failureMessage.append(dynamicSQL);
+                failureMessage.append(LogData.text(dynamicSQL));
                 failureMessage.append("\n");
                 shouldLogRawSql = !dynamicSQL.equals(currentDmlStatement.getSql());
             }
@@ -1052,7 +1054,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
         if (writerSettings.isLogSqlParamsOnError()) {
             data.writeCsvDataDetails(failureMessage);
         }
-        log.warn(failureMessage.toString(), e);
+        log.warn(failureMessage.toString(), LogMasking.safeThrowable(e));
     }
 
     protected void logDataTruncation(CsvData data, StringBuilder failureMessage) {
@@ -1066,7 +1068,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                     failureMessage.append(" with size of: ");
                     failureMessage.append(Integer.parseInt(col.getSize()));
                     failureMessage.append(" failed to load data: ");
-                    failureMessage.append(rowData[rowIndex]);
+                    failureMessage.append(LogData.value(rowData[rowIndex]));
                     failureMessage.append("\n");
                 }
             }
@@ -1082,7 +1084,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
         LogSqlBuilder logSqlBuilder = new LogSqlBuilder();
         for (int i = 0; i < dmlValues.length; i++) {
             int type = i < types.length ? types[i] : -9999;
-            buff.append(logSqlBuilder.formatValue(dmlValues[i], type));
+            buff.append(LogData.value(logSqlBuilder.formatValue(dmlValues[i], type)));
             if (i < dmlValues.length - 1) {
                 buff.append(", ");
             }

@@ -63,6 +63,7 @@ import org.jumpmind.symmetric.cache.ClusteredEngineState;
 import org.jumpmind.symmetric.cache.ClusterServerStatusMessage;
 import org.jumpmind.symmetric.cache.ICacheManager;
 import org.jumpmind.symmetric.cache.IClusteredCacheManager;
+import org.jumpmind.symmetric.common.LogMaskingConfigurer;
 import org.jumpmind.symmetric.model.DbHealthCheckResult;
 import org.jumpmind.symmetric.model.NodeHost;
 import org.jumpmind.symmetric.model.StartupParameter.Source;
@@ -1226,10 +1227,12 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         log.info("received shutdown request");
         removeMeFromMap(registeredEnginesByName);
         removeMeFromMap(registeredEnginesByUrl);
+        String maskingOwner = null;
         if (parameterService != null) {
             parameterService.setDatabaseHasBeenInitialized(false);
             String engineName = getEngineName();
             if (engineName != null) {
+                maskingOwner = engineName;
                 registeredEnginesByName.remove(engineName);
                 this.startupParameterService.unregisterEngine(engineName);
             }
@@ -1237,9 +1240,15 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
                 registeredEnginesByUrl.remove(getSyncUrl());
             }
         }
-        stop();
-        if (jobManager != null) {
-            jobManager.destroy();
+        try {
+            stop();
+            if (jobManager != null) {
+                jobManager.destroy();
+            }
+        } finally {
+            if (maskingOwner != null) {
+                LogMaskingConfigurer.configure(maskingOwner, null);
+            }
         }
     }
 
