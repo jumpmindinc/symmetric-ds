@@ -364,7 +364,9 @@ sent as the old data of the delete event when the trigger captures old data (`us
 the deleted row, so a trigger on a table that other tables extend, such as `task`, also reads the deletions of the tables that extend it, such as
 `incident`.  The `payload` of the log row is the deleted row as XML, and it is sent as the old data of the delete event when the trigger captures old data.
 Its values are read in the same way as the values of the table, so a field that has no value is null in a column that is not text.  Only the columns of the
-trigger are sent.  The user of the source has to be allowed to read `sys_audit_delete`.
+trigger are sent.  The user of the source has to be allowed to read `sys_audit_delete`.  ServiceNow does not always answer a user who is not allowed to read it
+with an error.  It can answer as if the log were empty, so no deletes are captured and nothing says so.  A table that has the `no_audit_delete` dictionary
+attribute is not in the log either, so its deletes are not captured.
 
 The lookback applies to the deletions too, and a deletion that is read again is not captured again.  A row that is deleted, restored, and deleted again is
 captured twice, because its second deletion has a later time.  A delete that reaches a target that has no such row is handled as the conflict resolution of the
@@ -383,14 +385,20 @@ the trigger.
 *Deletions that the service no longer holds.*  A service keeps its list of deletions for a limited time, which depends on the service and how it is set up.
 If the miner is stopped for longer, the deletions that were made in the meantime may be gone before they are read.  When the last deletion that was read is no
 longer held by the service, the log of the node gets a warning that starts with `Deletes of the table` and says that deletes may have been missed.  The warning
-is logged once for each table until the node restarts, and after that at the debug level.  It can also be logged when nothing was lost, if the node has seen no
-deletions for as long as the service keeps them.  A row whose deletion was missed stays in the target.
+is logged once for each table and last deletion until the node restarts, and the service is not asked again about a last deletion that was checked, so a table
+that has no new deletions costs no extra request at each poll.  The warning can also be logged when nothing was lost, if the node has seen no deletions for as
+long as the service keeps them.  A row whose deletion was missed stays in the target.
 
 *Restore and merge in Salesforce.*  A record that is restored from the recycle bin comes back to the normal queries with a later `SystemModstamp`, so it is read
 as a change and sent as an update, and the target inserts the row again when it has none, as its conflict resolution says (see <<Conflicts>>).  The delete event
 that was sent before is not undone.  A record that is deleted deletes the records that depend on it too, such as the contacts of an account, and each of those
 is a deletion of its own with the same time.  When records are merged, each record that is merged into the master is deleted, so each is a deletion that has the
 `MasterRecordId` field set, and the master is updated.
+
+*Restore in ServiceNow.*  A record that is restored from the Deleted Records list comes back with the update time that it had before it was deleted, and its row is
+removed from the delete log.  When the miner has already read the deletion, the row is deleted from the target, and the restored record is not sent again, because
+its update time is older than the position of the miner.  The row stays out of the target until the record is changed in ServiceNow, or the table is loaded
+again (see <<REST-Source-Initial-Load,Initial Load>>).  When the record is restored before the miner reads the deletion, no delete is sent.
 
 [id="REST-Source-Cannot-Capture",reftext="When an Object Can't Be Captured"]
 ===== When an Object Can't Be Captured
@@ -634,6 +642,7 @@ value in one record and an array in the next, and a list of one item that JSON s
 is the deleted row.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
 * The deletes of a Salesforce object that has no `IsDeleted` field can't be read, so a trigger on such an object needs `sync_on_delete` set to 0.  See
 <<REST-Source-Cannot-Capture,When an Object Can't Be Captured>>.
+* A ServiceNow record that is restored after the miner read its deletion is not sent to the target again.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
 * The node can only read from the service.  A REST source can't be a target, and nothing is written back to the service.
 * Changes are found by polling, so they reach the target after the time between polls, a minute by default, plus the routing and sending time.
 * Polling uses API calls, which count against the quota of the service, see <<REST-Source-Quota,API Quota and Polling Schedule>>.

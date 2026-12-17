@@ -20,6 +20,8 @@
  */
 package org.jumpmind.symmetric.config;
 
+import java.util.Optional;
+
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.extension.IExtensionPoint;
 import org.jumpmind.symmetric.io.data.DataEventType;
@@ -33,8 +35,9 @@ import org.jumpmind.symmetric.model.Trigger;
 public interface ITriggerValidator extends IExtensionPoint {
     /**
      * @param dmlType
-     *            the kind of change that the trigger is to capture, which is only asked for when the trigger syncs it
-     * @return what is wrong with capturing the kind of change on the relation, or null when nothing is
+     *            the kind of change that the trigger is to capture, which is only asked for when the trigger syncs it and the runtime database supports
+     *            triggers
+     * @return what is wrong with capturing the kind of change on the relation, or empty when nothing is
      */
-    String findProblem(Trigger trigger, DataEventType dmlType, Relation relation);
+    Optional<String> findProblem(Trigger trigger, DataEventType dmlType, Relation relation);
 }
