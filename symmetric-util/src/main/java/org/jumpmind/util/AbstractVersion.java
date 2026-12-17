@@ -134,7 +134,8 @@ abstract public class AbstractVersion {
     }
 
     public int[] parseVersion(String version) {
-        version = version.replaceAll("[^0-9\\.]", "");
+        // A release line suffix, as in 3.16.23-jdk21, is not part of the version number.
+        version = StringUtils.substringBefore(version, "-").replaceAll("[^0-9\\.]", "");
         int[] versions = new int[3];
         if (!StringUtils.isEmpty(version)) {
             String[] splitVersion = version.split("\\.");
