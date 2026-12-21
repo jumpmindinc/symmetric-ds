@@ -76,6 +76,17 @@ public final class LogData {
             String masked(ILogValueMasker masker, Object payload) {
                 return masker.mask((String) payload);
             }
+        },
+        SQL {
+            @Override
+            String plain(Object payload) {
+                return ((SqlText) payload).sql();
+            }
+
+            @Override
+            String masked(ILogValueMasker masker, Object payload) {
+                return maskSql(masker, (SqlText) payload);
+            }
         };
 
         /** The text when masking is off. Never called with a null payload. */
@@ -85,6 +96,10 @@ public final class LogData {
 
         /** The text when masking is on. Never called with a null payload. */
         abstract String masked(ILogValueMasker masker, Object payload);
+    }
+
+    /** A SQL statement and the table it is run for, which is null when it is not known. */
+    private record SqlText(String sql, String tableName) {
     }
 
     private final Kind kind;
@@ -117,6 +132,17 @@ public final class LogData {
         return new LogData(Kind.TEXT, text);
     }
 
+    /**
+     * A SQL statement that may have values written into it, such as a SQL event. Printed as it is when masking is off. When it is on, the statement verb is
+     * kept, the rest of the statement is masked, and the table name is added, since neither the statement nor its values can be classified reliably.
+     * 
+     * @param tableName
+     *            the table the statement is run for, or null
+     */
+    public static LogData sql(String sql, String tableName) {
+        return new LogData(Kind.SQL, sql == null ? null : new SqlText(sql, tableName));
+    }
+
     /** Never returns null, because logging and string concatenation would print it as "null" anyway. */
     @Override
     public String toString() {
@@ -130,6 +156,18 @@ public final class LogData {
         } catch (RuntimeException e) {
             return masker == null ? String.valueOf(payload) : LogMasking.FAILED;
         }
+    }
+
+    private static String maskSql(ILogValueMasker masker, SqlText sqlText) {
+        String sql = sqlText.sql().strip();
+        int end = 0;
+        while (end < sql.length() && Character.isLetter(sql.charAt(end))) {
+            end++;
+        }
+        String verb = sql.substring(0, end);
+        String rest = sql.substring(end).strip();
+        String shown = verb.isEmpty() ? maskOne(masker, sql) : rest.isEmpty() ? verb : verb + " " + maskOne(masker, rest);
+        return sqlText.tableName() == null ? shown : shown + " [table=" + sqlText.tableName() + "]";
     }
 
     private static String maskOne(ILogValueMasker masker, Object value) {

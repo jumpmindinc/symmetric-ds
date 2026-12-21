@@ -23,6 +23,8 @@ package org.jumpmind.symmetric.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
@@ -31,13 +33,17 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.ISqlTransaction;
+import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.common.ParameterConstants;
@@ -48,6 +54,8 @@ import org.jumpmind.symmetric.io.data.DataContext;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.io.data.IDataReader;
 import org.jumpmind.symmetric.io.data.IDataWriter;
+import org.jumpmind.symmetric.io.data.MaskOptions;
+import org.jumpmind.symmetric.io.data.SensitiveDataMasker;
 import org.jumpmind.symmetric.io.data.ProtocolException;
 import org.jumpmind.symmetric.model.AbstractBatch.Status;
 import org.jumpmind.symmetric.model.IncomingBatch;
@@ -58,14 +66,20 @@ import org.jumpmind.symmetric.service.IExtensionService;
 import org.jumpmind.symmetric.service.IIncomingBatchService;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.statistic.IStatisticManager;
+import org.jumpmind.util.LogOutputCapture;
+import org.jumpmind.util.LogMasking;
 import org.jumpmind.util.Statistics;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class ManageIncomingBatchListenerTest {
     private static final String TABLE_PREFIX = "sym";
+    private static final String MASKING_OWNER = "ManageIncomingBatchListenerTest";
+    private static final String SECRET = "TOPSECRET-jane.doe@example.com";
     private ISymmetricEngine engine;
+    private ISymmetricDialect symmetricDialect;
     private IIncomingBatchService incomingBatchService;
     private IDataLoaderService dataLoaderService;
     private ISyncEventListener syncEventListener;
@@ -74,6 +88,7 @@ class ManageIncomingBatchListenerTest {
     private Batch batch;
     private IncomingBatch incomingBatch;
     private ManageIncomingBatchListener listener;
+    private LogOutputCapture log;
 
     @BeforeEach
     void setUp() {
@@ -85,7 +100,7 @@ class ManageIncomingBatchListenerTest {
         IExtensionService extensionService = mock(IExtensionService.class);
         when(extensionService.getExtensionPointList(ISyncEventListener.class)).thenReturn(List.of(syncEventListener));
         IParameterService parameterService = mock(IParameterService.class);
-        ISymmetricDialect symmetricDialect = mock(ISymmetricDialect.class);
+        symmetricDialect = mock(ISymmetricDialect.class);
         IStatisticManager statisticManager = mock(IStatisticManager.class);
         when(engine.getParameterService()).thenReturn(parameterService);
         when(parameterService.is(ParameterConstants.SYNC_EVENT_ENABLED)).thenReturn(true);
@@ -116,6 +131,14 @@ class ManageIncomingBatchListenerTest {
         incomingBatch.setStatus(Status.LD);
         listener = new ManageIncomingBatchListener(new ProcessInfo(), engine);
         listener.currentBatch = incomingBatch;
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (log != null) {
+            log.close();
+        }
+        LogMasking.disable(MASKING_OWNER);
     }
 
     @Test
@@ -166,6 +189,42 @@ class ManageIncomingBatchListenerTest {
         listener.batchInError(context, new IllegalStateException("load failed"));
         verify(incomingBatchService).insertIncomingBatch(writerTransaction, incomingBatch);
         assertSame(incomingBatch, listener.currentBatch);
+    }
+
+    @Test
+    void testBatchInError_withValueInDriverMessage_isLoggedAndStoredAsIsWhenMaskingIsOff() {
+        captureLog();
+        listener.batchInError(context, failureQuotingAValue());
+        // Proves the checks below can see a leak
+        assertTrue(log.text().contains(SECRET), log.text());
+        assertTrue(incomingBatch.getSqlMessage().contains(SECRET), incomingBatch.getSqlMessage());
+    }
+
+    @Test
+    void testBatchInError_withValueInDriverMessage_isMaskedInTheLogAndTheStoredMessage() {
+        LogMasking.install(MASKING_OWNER, new SensitiveDataMasker(MaskOptions.full()));
+        captureLog();
+        listener.batchInError(context, failureQuotingAValue());
+        assertTrue(log.text().contains("Failed to load batch"), log.text());
+        assertFalse(log.text().contains("TOPSECRET"), "row data reached the log:\n" + log.text());
+        assertFalse(incomingBatch.getSqlMessage().contains("TOPSECRET"), "row data was stored in the batch: " + incomingBatch.getSqlMessage());
+        // What is left is enough to diagnose with
+        assertTrue(incomingBatch.getSqlMessage().contains("23505"), incomingBatch.getSqlMessage());
+        assertEquals("23505", incomingBatch.getSqlState());
+    }
+
+    /** A unique violation, where the database quotes the value in its message as PostgreSQL does. */
+    private SqlException failureQuotingAValue() {
+        IDatabasePlatform platform = mock(IDatabasePlatform.class);
+        when(platform.getSqlTemplate()).thenReturn(mock(ISqlTemplate.class));
+        when(symmetricDialect.getTargetPlatform()).thenReturn(platform);
+        SQLException driver = new SQLException("ERROR: duplicate key value violates unique constraint\nDetail: Key (email)=(" + SECRET
+                + ") already exists.", "23505");
+        return new SqlException("Failed to execute insert", driver);
+    }
+
+    private void captureLog() {
+        log = LogOutputCapture.start();
     }
 
     private void failOnTable(String tableName) {

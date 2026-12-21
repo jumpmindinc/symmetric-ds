@@ -63,7 +63,6 @@ import org.jumpmind.symmetric.cache.ClusteredEngineState;
 import org.jumpmind.symmetric.cache.ClusterServerStatusMessage;
 import org.jumpmind.symmetric.cache.ICacheManager;
 import org.jumpmind.symmetric.cache.IClusteredCacheManager;
-import org.jumpmind.symmetric.common.LogMaskingConfigurer;
 import org.jumpmind.symmetric.model.DbHealthCheckResult;
 import org.jumpmind.symmetric.model.NodeHost;
 import org.jumpmind.symmetric.model.StartupParameter.Source;
@@ -1227,12 +1226,10 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         log.info("received shutdown request");
         removeMeFromMap(registeredEnginesByName);
         removeMeFromMap(registeredEnginesByUrl);
-        String maskingOwner = null;
         if (parameterService != null) {
             parameterService.setDatabaseHasBeenInitialized(false);
             String engineName = getEngineName();
             if (engineName != null) {
-                maskingOwner = engineName;
                 registeredEnginesByName.remove(engineName);
                 this.startupParameterService.unregisterEngine(engineName);
             }
@@ -1246,8 +1243,10 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
                 jobManager.destroy();
             }
         } finally {
-            if (maskingOwner != null) {
-                LogMaskingConfigurer.configure(maskingOwner, null);
+            // Removed last so the shutdown logging stays masked, and removed even if stop() fails. stop() waits at most 5 seconds for each thread, so
+            // one that is still running after that can log unmasked once this is done.
+            if (parameterService != null) {
+                parameterService.removeLogMasking();
             }
         }
     }

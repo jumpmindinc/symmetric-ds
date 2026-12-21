@@ -88,6 +88,9 @@ import org.jumpmind.symmetric.service.INodeService;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.service.IRouterService;
 import org.jumpmind.symmetric.service.ITriggerRouterService;
+import org.jumpmind.util.LogOutputCapture;
+import org.jumpmind.util.LogMasking;
+import org.jumpmind.util.TestMaskers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -654,6 +657,37 @@ class SelectFromTableSourceTest {
         Row row = new Row("id", "12345678");
         Data data = captured.mapRow(row);
         assertEquals(DataEventType.SQL, data.getDataEventType());
+    }
+
+    @Test
+    void testCreateCursor_checkRowLengthExceeded_logsTheKeyWhenMaskingIsOff() {
+        assertTrue(logOfARowOverTheMaxLength().contains("id=TOPSECRET-key"));
+    }
+
+    @Test
+    void testCreateCursor_checkRowLengthExceeded_doesNotLogTheKeyWhenMaskingIsOn() {
+        LogMasking.install("SelectFromTableSourceTest", TestMaskers.STARS);
+        try {
+            String log = logOfARowOverTheMaxLength();
+            assertTrue(log.contains("Extract row max size exceeded, keys [id=********]"), log);
+            assertFalse(log.contains("TOPSECRET"), log);
+        } finally {
+            LogMasking.disable("SelectFromTableSourceTest");
+        }
+    }
+
+    private String logOfARowOverTheMaxLength() {
+        SelectFromTableSource source = createSourceWithDataDrivenEvent();
+        Table table = buildTable("test_table", "id");
+        table.getColumnWithName("id").setPrimaryKey(true);
+        source.sourceRelation = table;
+        SelectFromTableOptions options = new SelectFromTableOptions().triggerHistory(new TriggerHistory("test_table", "id", "id"))
+                .initialLoadSql("select * from test_table").checkRowLength(true).rowMaxLength(2);
+        ISqlRowMapper<Data> captured = captureRowMapper(source, options);
+        try (LogOutputCapture log = LogOutputCapture.start()) {
+            captured.mapRow(new Row("id", "TOPSECRET-key"));
+            return log.text();
+        }
     }
 
     @Test

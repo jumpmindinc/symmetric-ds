@@ -29,18 +29,12 @@ import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.io.data.MaskOptions;
 import org.jumpmind.symmetric.io.data.SensitiveDataMasker;
+import org.jumpmind.util.LogOutputCapture;
 import org.jumpmind.util.LogMasking;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
-
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.classic.spi.ThrowableProxyUtil;
-import ch.qos.logback.core.read.ListAppender;
 
 /**
  * Loads a row that the database rejects and checks everything that reaches the log, so the check covers the writer's own message, the SQL, the parameters, the
@@ -50,9 +44,7 @@ public class DatabaseWriterLogMaskingTest extends AbstractWriterTest {
     private static final String OWNER = "DatabaseWriterLogMaskingTest";
     /** Longer than the 50 characters of string_value, so the database rejects the row and its own message quotes the value. */
     private static final String SECRET = "TOPSECRETCUSTOMERVALUE-".repeat(4);
-    private Logger root;
-    private Level originalLevel;
-    private ListAppender<ILoggingEvent> appender;
+    private LogOutputCapture log;
 
     @BeforeAll
     public static void setup() throws Exception {
@@ -63,25 +55,19 @@ public class DatabaseWriterLogMaskingTest extends AbstractWriterTest {
     @BeforeEach
     public void captureLog() {
         setErrorExpected(true);
-        root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-        originalLevel = root.getLevel();
-        root.setLevel(Level.DEBUG);
-        appender = new ListAppender<>();
-        appender.start();
-        root.addAppender(appender);
+        log = LogOutputCapture.start();
     }
 
     @AfterEach
     public void releaseLog() {
-        root.detachAppender(appender);
-        root.setLevel(originalLevel);
+        log.close();
         LogMasking.disable(OWNER);
     }
 
     @Test
     public void testFailedRowIsLoggedInFullWhenMaskingIsOff() {
         loadRowTheDatabaseRejects();
-        String output = loggedText();
+        String output = log.text();
         assertTrue(output.contains("Failed to process insert event"), "the failure was not logged: " + output);
         // Proves the check below can see a leak: without masking the value is in the log
         assertTrue(output.contains(SECRET), "the test cannot detect a leak unless the value is logged when masking is off");
@@ -91,7 +77,7 @@ public class DatabaseWriterLogMaskingTest extends AbstractWriterTest {
     public void testFailedRowIsMaskedWhenMaskingIsOn() {
         LogMasking.install(OWNER, new SensitiveDataMasker(MaskOptions.full()));
         loadRowTheDatabaseRejects();
-        String output = loggedText();
+        String output = log.text();
         assertTrue(output.contains("Failed to process insert event"), "the failure was not logged: " + output);
         assertFalse(output.contains("TOPSECRET"), "row data reached the log:\n" + output);
         // The part that is not row data is still there to diagnose with
@@ -99,21 +85,66 @@ public class DatabaseWriterLogMaskingTest extends AbstractWriterTest {
         assertTrue(output.contains("Failed sql parameters types"), output);
     }
 
-    private void loadRowTheDatabaseRejects() {
-        String[] values = { getNextId(), SECRET, "required", "char", "char required", "2007-01-02 03:20:10.000", "2012-03-12 07:00:00.000", "0", "47",
-                "67.89", "-0.0747663" };
-        writeData(new CsvData(DataEventType.INSERT, values));
+    @Test
+    public void testConflictResolutionLogIsMaskedWhenMaskingIsOn() {
+        writerSettings.setLogConflictResolution(true);
+        LogMasking.install(OWNER, new SensitiveDataMasker(MaskOptions.full()));
+        String id = getNextId();
+        loadRow(id, "first");
+        // the same key again is a conflict, and the resolution is logged with the row
+        loadRow(id, "TOPSECRET-conflict");
+        assertTrue(log.text().contains("Conflict detected"), log.text());
+        assertFalse(log.text().contains("TOPSECRET"), "row data reached the log:\n" + log.text());
     }
 
-    /** Every formatted message plus every stack trace, because the exception text is where a driver usually quotes the value. */
-    private String loggedText() {
-        StringBuilder text = new StringBuilder();
-        for (ILoggingEvent event : appender.list) {
-            text.append(event.getLevel()).append(' ').append(event.getFormattedMessage()).append('\n');
-            if (event.getThrowableProxy() != null) {
-                text.append(ThrowableProxyUtil.asString(event.getThrowableProxy())).append('\n');
-            }
-        }
-        return text.toString();
+    @Test
+    public void testConflictResolutionLogHasTheRowWhenMaskingIsOff() {
+        writerSettings.setLogConflictResolution(true);
+        String id = getNextId();
+        loadRow(id, "first");
+        loadRow(id, "TOPSECRET-conflict");
+        // Proves the check above can see a leak
+        assertTrue(log.text().contains("TOPSECRET-conflict"), log.text());
+    }
+
+    @Test
+    public void testSqlEventIsMaskedWhenMaskingIsOn() {
+        LogMasking.install(OWNER, new SensitiveDataMasker(MaskOptions.full()));
+        runSqlEvent("insert into " + getTestTable() + " (id, string_value, string_required_value, char_value, char_required_value) values (" + getNextId()
+                + ", 'TOPSECRET-sql', 'required', 'c', 'c')");
+        assertTrue(log.text().contains("Running SQL event: insert ******** [table=" + getTestTable()), log.text());
+        assertFalse(log.text().contains("TOPSECRET"), "row data reached the log:\n" + log.text());
+    }
+
+    @Test
+    public void testSqlEventIsLoggedAsItIsWhenMaskingIsOff() {
+        runSqlEvent("insert into " + getTestTable() + " (id, string_value, string_required_value, char_value, char_required_value) values (" + getNextId()
+                + ", 'TOPSECRET-sql', 'required', 'c', 'c')");
+        // Proves the check above can see a leak
+        assertTrue(log.text().contains("Running SQL event: insert into " + getTestTable()), log.text());
+        assertTrue(log.text().contains("TOPSECRET-sql"), log.text());
+    }
+
+    @Test
+    public void testFailedSqlEventIsMaskedWhenMaskingIsOn() {
+        LogMasking.install(OWNER, new SensitiveDataMasker(MaskOptions.full()));
+        // the required column is left out, so the database rejects it and quotes the statement
+        runSqlEvent("insert into " + getTestTable() + " (id, string_value) values (" + getNextId() + ", 'TOPSECRET-fail')");
+        assertTrue(log.text().contains("Failed to run the following sql: insert ********"), log.text());
+        assertFalse(log.text().contains("TOPSECRET"), "row data reached the log:\n" + log.text());
+    }
+
+    private void runSqlEvent(String sql) {
+        writeData(new CsvData(DataEventType.SQL, new String[] { sql, "0" }));
+    }
+
+    private void loadRowTheDatabaseRejects() {
+        loadRow(getNextId(), SECRET);
+    }
+
+    private void loadRow(String id, String stringValue) {
+        String[] values = { id, stringValue, "required", "char", "char required", "2007-01-02 03:20:10.000", "2012-03-12 07:00:00.000", "0", "47", "67.89",
+                "-0.0747663" };
+        writeData(new CsvData(DataEventType.INSERT, values));
     }
 }

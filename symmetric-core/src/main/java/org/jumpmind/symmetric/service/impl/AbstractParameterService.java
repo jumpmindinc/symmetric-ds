@@ -148,6 +148,13 @@ abstract public class AbstractParameterService {
 
     protected abstract TypedProperties rereadApplicationParameters();
 
+    /** Removes the masking this engine installed. Called when the engine is destroyed, after it has stopped logging. */
+    public void removeLogMasking() {
+        if (engineName != null) {
+            LogMaskingConfigurer.configure(engineName, null);
+        }
+    }
+
     public synchronized void rereadParameters() {
         lastTimeParameterWereCached = 0;
         getParameters();
@@ -160,7 +167,11 @@ abstract public class AbstractParameterService {
             try {
                 parameters = rereadApplicationParameters();
                 TypedPropertiesFactory.replaceSystemAndEnvironmentVariables(parameters);
-                LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), databaseHasBeenInitialized);
+                if (databaseHasBeenInitialized) {
+                    LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE));
+                } else {
+                    LogMaskingConfigurer.configureFromPropertiesOnly(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE));
+                }
                 lastTimeParameterWereCached = System.currentTimeMillis();
                 cacheTimeoutInMs = getInt(ParameterConstants.PARAMETER_REFRESH_PERIOD_IN_MS);
             } catch (SqlException ex) {

@@ -2,6 +2,9 @@ package org.jumpmind.util;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.sql.SQLException;
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class ExceptionUtilsTest {
@@ -51,5 +54,21 @@ class ExceptionUtilsTest {
     @Test
     void isReturnsFalseForNullException() {
         assertFalse(ExceptionUtils.is(null, RuntimeException.class));
+    }
+
+    @AfterEach
+    void turnMaskingOff() {
+        LogMasking.disable("ExceptionUtilsTest");
+    }
+
+    @Test
+    void getRootMessageHidesTheDriverTextWhenMaskingIsOn() {
+        LogMasking.install("ExceptionUtilsTest", TestMaskers.STARS);
+        Exception ex = new RuntimeException("outer", new SQLException("Key (email)=(secret42) already exists", "23505", 7));
+        assertEquals("SQLState=23505 ErrorCode=7", ExceptionUtils.getRootMessage(ex));
+        String joined = ExceptionUtils.unwrapMessages(ex);
+        assertFalse(joined.contains("secret42"), joined);
+        assertTrue(joined.contains("SQLException: SQLState=23505 ErrorCode=7"), joined);
+        assertTrue(joined.startsWith("RuntimeException\n"), joined);
     }
 }

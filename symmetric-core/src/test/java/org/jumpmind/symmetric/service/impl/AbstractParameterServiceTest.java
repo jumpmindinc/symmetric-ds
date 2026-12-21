@@ -53,6 +53,7 @@ class AbstractParameterServiceTest {
     @AfterEach
     void tearDown() {
         LogMaskingConfigurer.configure(null, null);
+        LogMaskingConfigurer.configure("test-engine", null);
     }
 
     @Test
@@ -95,6 +96,35 @@ class AbstractParameterServiceTest {
         parameterService.getString("anything");
         assertTrue(LogMasking.isEnabled());
         assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testPropertiesFileModeCannotWeakenTheDatabaseModeDuringShutdown() {
+        parameterService.setDatabaseHasBeenInitialized(true);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        parameterService.setDatabaseHasBeenInitialized(false);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "last,2");
+        parameterService.getString("anything");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testPropertiesFileModeAppliesAtStartupBeforeTheDatabaseIsRead() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "last,2");
+        parameterService.getString("anything");
+        assertEquals("****et", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testRemoveLogMaskingTurnsMaskingOff() {
+        parameterService.engineName = "test-engine";
+        parameterService.setDatabaseHasBeenInitialized(true);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        parameterService.removeLogMasking();
+        assertFalse(LogMasking.isEnabled());
     }
 
     @Test

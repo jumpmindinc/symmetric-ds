@@ -68,22 +68,33 @@ class LogMaskingConfigurerTest {
     }
 
     @Test
-    void blankDoesNotTurnMaskingOffWhenTheDatabaseParametersWereNotRead() {
+    void propertiesOnlyDoesNotTurnMaskingOffOrChangeTheMode() {
         LogMaskingConfigurer.configure("engine-a", "full");
-        LogMaskingConfigurer.configure("engine-a", "", false);
+        LogMaskingConfigurer.configureFromPropertiesOnly("engine-a", "");
         assertTrue(LogMasking.isEnabled());
-        LogMaskingConfigurer.configure("engine-a", null, false);
+        LogMaskingConfigurer.configureFromPropertiesOnly("engine-a", null);
         assertTrue(LogMasking.isEnabled());
         LogMaskingConfigurer.configure("engine-a", null);
         assertFalse(LogMasking.isEnabled());
     }
 
     @Test
-    void aModeStillAppliesWhenTheDatabaseParametersWereNotRead() {
-        LogMaskingConfigurer.configure("engine-a", "full", false);
-        assertTrue(LogMasking.isEnabled());
-        LogMaskingConfigurer.configure("engine-a", "last,2", false);
+    void propertiesOnlyCannotWeakenTheModeFromTheDatabase() {
+        LogMaskingConfigurer.configure("engine-a", "full");
+        LogMaskingConfigurer.configureFromPropertiesOnly("engine-a", "last,2");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void propertiesOnlyAppliesWhenTheEngineHasNoModeYet() {
+        LogMaskingConfigurer.configureFromPropertiesOnly("engine-a", "last,2");
         assertEquals("****et", LogData.value("secret").toString());
+    }
+
+    @Test
+    void propertiesOnlyBlankAtStartupLeavesMaskingOff() {
+        LogMaskingConfigurer.configureFromPropertiesOnly("engine-a", "");
+        assertFalse(LogMasking.isEnabled());
     }
 
     @Test

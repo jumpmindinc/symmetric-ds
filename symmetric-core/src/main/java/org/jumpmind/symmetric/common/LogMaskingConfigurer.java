@@ -39,27 +39,33 @@ public final class LogMaskingConfigurer {
     }
 
     /**
+     * Applies the mode read from all parameters, including the database ones.
+     * 
      * @param owner
      *            the engine name, so that engines in one JVM do not turn off each other's masking
      * @param mode
      *            a {@link MaskOptions} expression, or blank to turn masking off. An invalid expression masks every value completely and logs a warning.
      */
-    public static void configure(String owner, String mode) {
-        configure(owner, mode, true);
+    public static synchronized void configure(String owner, String mode) {
+        apply(owner, mode);
     }
 
     /**
-     * @param databaseParametersRead
-     *            false when the parameters could not include the database ones, for example while an engine shuts down. The saved mode is then unknown, so a
-     *            blank value does not turn masking off. Masking stays on until the owner is removed with {@link #configure(String, String)} and a null mode.
+     * Applies the mode read from the properties files only, as when the database parameters are not available, for example while an engine shuts down. The mode
+     * saved in the database is then unknown and could be stricter, so a mode the engine already has is kept. The mode only applies when the engine has none
+     * yet, which is how it is set at startup.
      */
-    public static synchronized void configure(String owner, String mode, boolean databaseParametersRead) {
+    public static synchronized void configureFromPropertiesOnly(String owner, String mode) {
+        if (LogMasking.modeOf(owner) != null) {
+            return;
+        }
+        apply(owner, mode);
+    }
+
+    private static void apply(String owner, String mode) {
         String wanted = mode == null ? "" : mode.trim();
         String current = LogMasking.modeOf(owner);
         if (wanted.equals(current == null ? "" : current)) {
-            return;
-        }
-        if (wanted.isEmpty() && !databaseParametersRead) {
             return;
         }
         if (wanted.isEmpty()) {

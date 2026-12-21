@@ -20,6 +20,9 @@
  */
 package org.jumpmind.util;
 
+import java.sql.SQLException;
+import java.text.ParseException;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -137,10 +140,9 @@ public final class LogMasking {
 
     /**
      * The message to log or store for an exception. When masking is on and the exception, or anything in its cause chain, is of a type that copies values into
-     * its message (a {@link java.sql.SQLException}, {@link java.text.ParseException}, {@link NumberFormatException} or
-     * {@link java.time.format.DateTimeParseException}), only the class names are returned, plus the SQL state and vendor code for a SQL exception. A wrapper
-     * copies its cause's text into its own message, so it is reduced too. Any other exception keeps its message, since its text is built by code that wraps
-     * values in {@link LogData} itself.
+     * its message (a {@link SQLException}, {@link ParseException}, {@link NumberFormatException} or {@link DateTimeParseException}), only the class names are
+     * returned, plus the SQL state and vendor code for a SQL exception. A wrapper copies its cause's text into its own message, so it is reduced too. Any other
+     * exception keeps its message, since its text is built by code that wraps values in {@link LogData} itself.
      */
     public static String safeMessage(Throwable error) {
         if (error == null) {
@@ -159,8 +161,8 @@ public final class LogMasking {
     /** @return the first throwable in the chain, starting with the error itself, whose type copies values into its message, or null */
     private static Throwable valueCarrier(Throwable error) {
         for (Throwable t : org.apache.commons.lang3.exception.ExceptionUtils.getThrowableList(error)) {
-            if (t instanceof java.sql.SQLException || t instanceof java.text.ParseException || t instanceof NumberFormatException
-                    || t instanceof java.time.format.DateTimeParseException) {
+            if (t instanceof SQLException || t instanceof ParseException || t instanceof NumberFormatException
+                    || t instanceof DateTimeParseException) {
                 return t;
             }
         }
@@ -169,7 +171,7 @@ public final class LogMasking {
 
     /** The class name, plus SQL state and vendor code for a SQL exception. Never the message. */
     private static String describe(Throwable t) {
-        if (t instanceof java.sql.SQLException sql) {
+        if (t instanceof SQLException sql) {
             return t.getClass().getSimpleName() + " [SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() + "]";
         }
         return t.getClass().getSimpleName();
@@ -178,7 +180,7 @@ public final class LogMasking {
     /**
      * The throwable to pass to a logger, as in {@code log.warn("Failed", LogMasking.safeThrowable(e))}. A logger prints the whole cause chain with every
      * message, so with masking on this returns a copy whose messages are made safe and whose stack traces are the originals. The copy keeps each original class
-     * name in its message. A {@link java.sql.SQLException} is reduced to its SQL state and vendor code, the other value-carrying types of
+     * name in its message. A {@link SQLException} is reduced to its SQL state and vendor code, the other value-carrying types of
      * {@link #safeMessage(Throwable)} to their class name, and a wrapper of any of them keeps only its class name. Other messages are kept, as in
      * {@link #safeMessage(Throwable)}. Suppressed exceptions are dropped. With masking off the throwable is returned as is.
      */
@@ -189,19 +191,35 @@ public final class LogMasking {
         return sanitize(error, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
+    /**
+     * The message of this exception alone, without its causes, for code that joins the messages of a chain itself. With masking on, a {@link SQLException}
+     * gives its SQL state and vendor code, the other value-carrying types and the wrappers of any of them give null, and any other exception keeps its message.
+     * With masking off it is {@link Throwable#getMessage()}.
+     */
+    public static String safeOwnMessage(Throwable error) {
+        if (error == null) {
+            return null;
+        }
+        return active == null ? error.getMessage() : ownText(error);
+    }
+
+    private static String ownText(Throwable error) {
+        Throwable carrier = valueCarrier(error);
+        if (carrier == error) {
+            return error instanceof SQLException sql ? "SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() : null;
+        }
+        return carrier != null ? null : error.getMessage();
+    }
+
     private static Throwable sanitize(Throwable error, Set<Throwable> seen) {
         if (error == null || !seen.add(error)) {
             return null;
         }
-        String text;
-        Throwable carrier = valueCarrier(error);
-        if (carrier == error) {
-            text = error instanceof java.sql.SQLException sql ? "SQLState=" + sql.getSQLState() + " ErrorCode=" + sql.getErrorCode() : null;
-        } else if (carrier != null) {
-            text = null;
-        } else {
-            text = error.getMessage();
+        if (error instanceof Sanitized) {
+            // already safe, as when the code that logged it sanitized it too
+            return error;
         }
+        String text = ownText(error);
         Sanitized copy = new Sanitized(error.getClass().getName() + (text == null ? "" : ": " + text), sanitize(error.getCause(), seen));
         copy.setStackTrace(error.getStackTrace());
         return copy;

@@ -60,6 +60,7 @@ import org.jumpmind.symmetric.route.DefaultDataRouter;
 import org.jumpmind.symmetric.route.IDataRouter;
 import org.jumpmind.symmetric.route.SimpleRouterContext;
 import org.jumpmind.symmetric.util.SymmetricUtils;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -323,7 +324,7 @@ public class SelectFromTableSource extends SelectFromSource {
                         int i = 0;
                         Object[] rowValues = row.values().toArray();
                         for (String name : sourceRelation.getPrimaryKeyColumnNames()) {
-                            pkValues.append(name).append("=").append(rowValues[i]);
+                            pkValues.append(name).append("=").append(LogData.value(rowValues[i]));
                             i++;
                         }
                         log.warn("Extract row max size exceeded, keys [" + pkValues.toString() + "], size=" + rowSize);

@@ -818,7 +818,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                         if (se != null) {
                             currentBatch.setSqlState(se.getSQLState());
                             currentBatch.setSqlCode(se.getErrorCode());
-                            currentBatch.setSqlMessage(se.getMessage());
+                            currentBatch.setSqlMessage(se);
                         } else if (isNewErrorStaging) {
                             currentBatch.setSqlState(ErrorConstants.STAGE_ERROR_STATE);
                             currentBatch.setSqlCode(ErrorConstants.STAGE_ERROR_CODE);

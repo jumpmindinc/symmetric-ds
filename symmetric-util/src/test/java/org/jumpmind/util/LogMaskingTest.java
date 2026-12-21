@@ -381,4 +381,60 @@ class LogMaskingTest {
         assertFalse(printed.contains("secret42"), printed);
         assertTrue(printed.contains("java.text.ParseException"), printed);
     }
+
+    @Test
+    void safeOwnMessageIsTheMessageWhenOff() {
+        assertEquals("secret42", LogMasking.safeOwnMessage(new SQLException("secret42", "23505")));
+        assertNull(LogMasking.safeOwnMessage(null));
+    }
+
+    @Test
+    void safeOwnMessageKeepsStateAndCodeOfASqlExceptionWhenOn() {
+        LogMasking.install("a", STARS);
+        assertEquals("SQLState=23505 ErrorCode=7", LogMasking.safeOwnMessage(new SQLException("secret42", "23505", 7)));
+    }
+
+    @Test
+    void safeOwnMessageOfAWrapperOfASqlExceptionIsNullWhenOn() {
+        LogMasking.install("a", STARS);
+        assertNull(LogMasking.safeOwnMessage(new RuntimeException("wrapped secret42", new SQLException("secret42", "23505"))));
+    }
+
+    @Test
+    void safeOwnMessageKeepsTheMessageOfOtherExceptionsWhenOn() {
+        LogMasking.install("a", STARS);
+        assertEquals("not row data", LogMasking.safeOwnMessage(new IllegalStateException("not row data")));
+    }
+
+    @Test
+    void sqlIsPrintedAsItIsWhenMaskingIsOff() {
+        assertEquals("update orders set name='secret42'", LogData.sql("update orders set name='secret42'", "ORDERS").toString());
+    }
+
+    @Test
+    void sqlKeepsTheVerbAndTheTableAndMasksTheRestWhenOn() {
+        LogMasking.install("a", STARS);
+        assertEquals("update *** [table=ORDERS]", LogData.sql("  update orders set name='secret42'", "ORDERS").toString());
+        assertEquals("insert *** [table=ORDERS]", LogData.sql("insert into orders values ('secret42')", "ORDERS").toString());
+    }
+
+    @Test
+    void sqlWithoutATableOrWithOnlyAVerbIsShownWithoutThem() {
+        LogMasking.install("a", STARS);
+        assertEquals("delete ***", LogData.sql("delete from orders where id='secret42'", null).toString());
+        assertEquals("commit", LogData.sql("commit", null).toString());
+    }
+
+    @Test
+    void sqlWithoutALeadingVerbIsMaskedWhole() {
+        LogMasking.install("a", STARS);
+        assertEquals("***", LogData.sql("/* secret42 */ update orders set a=1", null).toString());
+        assertEquals("***", LogData.sql("(select 'secret42')", null).toString());
+    }
+
+    @Test
+    void nullSqlIsNull() {
+        LogMasking.install("a", STARS);
+        assertEquals("null", LogData.sql(null, "ORDERS").toString());
+    }
 }

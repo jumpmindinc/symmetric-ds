@@ -1528,7 +1528,7 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
                         }
                         incomingBatch.setErrorFlag(true);
                         incomingBatch.setStatus(IncomingBatch.Status.ER);
-                        incomingBatch.setSqlMessage(ex.getMessage());
+                        incomingBatch.setSqlMessage(ex);
                         if (incomingBatchService.isRecordOkBatchesEnabled()
                                 || incomingBatch.isRetry()) {
                             incomingBatchService.updateIncomingBatch(incomingBatch);
