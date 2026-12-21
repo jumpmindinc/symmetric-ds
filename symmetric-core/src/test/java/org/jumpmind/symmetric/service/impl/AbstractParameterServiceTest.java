@@ -21,6 +21,7 @@
 package org.jumpmind.symmetric.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -63,6 +64,15 @@ class AbstractParameterServiceTest {
         parameterService.getString("anything");
         assertTrue(LogMasking.isEnabled());
         assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testLogMaskKeyIsReadWithTheHashMode() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "k");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        assertNotEquals("********", LogData.value("secret").toString());
     }
 
     @Test

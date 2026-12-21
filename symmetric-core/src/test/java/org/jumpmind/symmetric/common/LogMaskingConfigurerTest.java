@@ -22,10 +22,12 @@ package org.jumpmind.symmetric.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.jumpmind.util.LogData;
 import org.jumpmind.util.LogMasking;
+import org.jumpmind.util.LogOutputCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -135,7 +137,7 @@ class LogMaskingConfigurerTest {
     @Test
     void hashIsStricterThanPartialAndLessStrictThanFull() {
         LogMaskingConfigurer.configure("engine-a", "last,2");
-        LogMaskingConfigurer.configure("engine-b", "hash,k");
+        LogMaskingConfigurer.configure("engine-b", "hash", "k");
         assertFalse(LogData.value("secret").toString().endsWith("et"));
         LogMaskingConfigurer.configure("engine-a", "full");
         assertEquals("********", LogData.value("secret").toString());
@@ -165,9 +167,46 @@ class LogMaskingConfigurerTest {
 
     @Test
     void sameModeAgainKeepsTheInstalledMasker() {
-        LogMaskingConfigurer.configure("engine-a", "hash,k");
+        LogMaskingConfigurer.configure("engine-a", "hash", "k");
         String first = LogData.value("secret").toString();
-        LogMaskingConfigurer.configure("engine-a", "hash,k");
+        LogMaskingConfigurer.configure("engine-a", "hash", "k");
         assertEquals(first, LogData.value("secret").toString());
+    }
+
+    @Test
+    void aNewKeyReplacesTheMasker() {
+        LogMaskingConfigurer.configure("engine-a", "hash", "k1");
+        String first = LogData.value("secret").toString();
+        LogMaskingConfigurer.configure("engine-a", "hash", "k2");
+        assertNotEquals(first, LogData.value("secret").toString());
+    }
+
+    @Test
+    void hashWithoutAKeyMasksEverythingCompletely() {
+        LogMaskingConfigurer.configure("engine-a", "hash", "");
+        assertEquals("********", LogData.value("secret").toString());
+        LogMaskingConfigurer.configure("engine-b", "hash", null);
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void theKeyInsideTheModeIsNotAccepted() {
+        LogMaskingConfigurer.configure("engine-a", "hash,k", "k");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void theKeyIsIgnoredByTheOtherModes() {
+        LogMaskingConfigurer.configure("engine-a", "last,2", "k");
+        assertEquals("****et", LogData.value("secret").toString());
+    }
+
+    @Test
+    void theKeyNeverReachesTheLog() {
+        try (LogOutputCapture capture = LogOutputCapture.start()) {
+            LogMaskingConfigurer.configure("engine-a", "hash", "TOPSECRETKEY");
+            LogMaskingConfigurer.configure("engine-b", "hash,TOPSECRETKEY", "x");
+            assertFalse(capture.text().contains("TOPSECRETKEY"), capture.text());
+        }
     }
 }

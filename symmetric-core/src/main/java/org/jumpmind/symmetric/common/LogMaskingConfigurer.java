@@ -21,6 +21,7 @@
 package org.jumpmind.symmetric.common;
 
 import java.util.List;
+import java.util.Locale;
 
 import org.jumpmind.symmetric.io.data.MaskOptions;
 import org.jumpmind.symmetric.io.data.SensitiveDataMasker;
@@ -38,32 +39,66 @@ public final class LogMaskingConfigurer {
     private LogMaskingConfigurer() {
     }
 
+    /** Applies a mode that has no key, see {@link #configure(String, String, String)}. */
+    public static synchronized void configure(String owner, String mode) {
+        apply(owner, mode, null);
+    }
+
     /**
      * Applies the mode read from all parameters, including the database ones.
      * 
      * @param owner
      *            the engine name, so that engines in one JVM do not turn off each other's masking
      * @param mode
-     *            a {@link MaskOptions} expression, or blank to turn masking off. An invalid expression masks every value completely and logs a warning.
+     *            a {@link MaskOptions} expression without a key, or blank to turn masking off. An invalid expression masks every value completely and logs a
+     *            warning.
+     * @param key
+     *            the key of the {@code hash} mode, ignored by the other modes
      */
-    public static synchronized void configure(String owner, String mode) {
-        apply(owner, mode);
+    public static synchronized void configure(String owner, String mode, String key) {
+        apply(owner, mode, key);
+    }
+
+    /** Applies a mode that has no key, see {@link #configureFromPropertiesOnly(String, String, String)}. */
+    public static synchronized void configureFromPropertiesOnly(String owner, String mode) {
+        configureFromPropertiesOnly(owner, mode, null);
     }
 
     /**
      * Applies the mode read from the properties files only, as when the database parameters are not available, for example while an engine shuts down. The mode
      * saved in the database is then unknown and could be stricter, so a mode the engine already has is kept. The mode only applies when the engine has none
-     * yet, which is how it is set at startup.
+     * yet, which is how it is set at startup. The parameters are those of {@link #configure(String, String, String)}.
      */
-    public static synchronized void configureFromPropertiesOnly(String owner, String mode) {
+    public static synchronized void configureFromPropertiesOnly(String owner, String mode, String key) {
         if (LogMasking.modeOf(owner) != null) {
             return;
         }
-        apply(owner, mode);
+        apply(owner, mode, key);
     }
 
-    private static void apply(String owner, String mode) {
+    /** The mode and key as the one expression that {@link MaskOptions#parse(String)} reads, or the mode alone when it does not take a key. */
+    private static String expression(String mode, String key) {
         String wanted = mode == null ? "" : mode.trim();
+        if (!MaskOptions.Mode.HASH.getToken().equalsIgnoreCase(wanted) || key == null || key.isEmpty()) {
+            return wanted;
+        }
+        return wanted + "," + key;
+    }
+
+    /** The key of the hash mode is only read from its own parameter, so that it is not also kept in the mode. */
+    private static void requireKeyInItsOwnParameter(String mode, String key) {
+        String token = mode.trim().toLowerCase(Locale.ROOT);
+        if (token.startsWith(MaskOptions.Mode.HASH.getToken() + ",")) {
+            throw new IllegalArgumentException("The key of the 'hash' mode is set in " + ParameterConstants.LOG_MASK_KEY + ", not in "
+                    + ParameterConstants.LOG_MASK_MODE);
+        }
+        if (token.equals(MaskOptions.Mode.HASH.getToken()) && (key == null || key.isEmpty())) {
+            throw new IllegalArgumentException("The 'hash' mode requires a key in " + ParameterConstants.LOG_MASK_KEY);
+        }
+    }
+
+    private static void apply(String owner, String mode, String key) {
+        String wanted = expression(mode, key);
         String current = LogMasking.modeOf(owner);
         if (wanted.equals(current == null ? "" : current)) {
             return;
@@ -75,6 +110,7 @@ public final class LogMaskingConfigurer {
         }
         MaskOptions options;
         try {
+            requireKeyInItsOwnParameter(mode, key);
             options = MaskOptions.parse(wanted);
         } catch (IllegalArgumentException e) {
             log.warn("Invalid log masking mode, masking every value completely. {}", e.getMessage());

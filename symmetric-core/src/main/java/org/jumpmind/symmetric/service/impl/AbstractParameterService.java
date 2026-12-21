@@ -168,9 +168,11 @@ abstract public class AbstractParameterService {
                 parameters = rereadApplicationParameters();
                 TypedPropertiesFactory.replaceSystemAndEnvironmentVariables(parameters);
                 if (databaseHasBeenInitialized) {
-                    LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE));
+                    LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), parameters.get(
+                            ParameterConstants.LOG_MASK_KEY));
                 } else {
-                    LogMaskingConfigurer.configureFromPropertiesOnly(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE));
+                    LogMaskingConfigurer.configureFromPropertiesOnly(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), parameters.get(
+                            ParameterConstants.LOG_MASK_KEY));
                 }
                 lastTimeParameterWereCached = System.currentTimeMillis();
                 cacheTimeoutInMs = getInt(ParameterConstants.PARAMETER_REFRESH_PERIOD_IN_MS);
