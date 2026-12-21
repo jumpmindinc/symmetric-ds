@@ -21,13 +21,14 @@ which is REST as a *target*, see <<REST-Target,REST (target)>> in the Database N
 |Direction |Reads from the service.  The node only sends data. |Writes to the endpoint.  The node only receives data, as a <<Write-Only,write-only>> node.
 |Services |Salesforce and ServiceNow. |Any endpoint that accepts JSON or XML messages.
 |Changes are found by |Polling the API for rows whose modified stamp is newer than the saved position. |Not applicable.  The target is sent changes that another node captured.
-|Format |JSON, read from the API. |JSON or XML, chosen with the `rest.writer.format` parameter.
+|Format |JSON or XML, read from the API and chosen with the `rest.source.response.format` parameter. |JSON or XML, chosen with the `rest.writer.format` parameter.
 |===
 
 Of the other replication modes, <<Time-based,time-based>> is the closest.  Both read changes by selecting from the source on a schedule, so both
-miss deletes and old data.  The difference is what is read: time-based selects rows from a database using a timestamp or numeric column, while a REST
+miss the old values of an update.  The difference is what is read: time-based selects rows from a database using a timestamp or numeric column, while a REST
 source calls a web API and uses the modified stamp and key that the service keeps for every record.  Unlike time-based, no column has to be chosen for each
-table, because every Salesforce and ServiceNow record has a modified stamp and a key.
+table, because every Salesforce and ServiceNow record has a modified stamp and a key, and a REST source also reads the deletes that the service lists.  See
+<<REST-Source-Deletes,How Deletes Are Captured>>.
 
 [cols="3,7", options="header"]
 |===
@@ -118,9 +119,10 @@ the service in the `target.db.*` and `rest.source.*` properties of the node, see
 
 ===== After Setup
 
-An object or table is polled once it has a trigger that syncs on insert or update, which the wizards create when objects or tables are selected.  Syncing on
-delete has no effect.  The <<Sync Triggers Job>> reads the schema of each object from the service and records it, and the REST Miner job polls the objects
-that have a recorded schema.  An object that isn't polled yet has no schema recorded, because the Sync Triggers job hasn't run since it was added.
+An object or table is polled once it has a trigger that syncs on insert, update, or delete, which the wizards create when objects or tables are selected.  A
+trigger that syncs on delete also reads the deletes of the object.  See <<REST-Source-Deletes,How Deletes Are Captured>>.  The <<Sync Triggers Job>> reads the
+schema of each object from the service and records it, and the REST Miner job polls the objects that have a recorded schema.  An object that isn't polled yet
+has no schema recorded, because the Sync Triggers job hasn't run since it was added.
 
 Rows that existed before the first poll aren't captured.  Send them with an initial load (see <<REST-Source-Initial-Load,Initial Load>>).
 
@@ -265,6 +267,12 @@ a trigger are read.  Each object costs an API call to describe it every time the
 |The same for tables.  An instance has thousands of tables and each description takes several requests, so keep wildcards narrow.
 |false
 
+|`rest.source.response.format`
+|Both
+|The format that the service is asked to answer in, `JSON` or `XML`.  The format applies to every request that is sent to the service, except the token request,
+which is always JSON.  See <<REST-Source-Xml,Responses in XML>>.
+|JSON
+
 |`rest.source.connect.timeout.ms`
 |Both
 |The time in milliseconds to wait for a connection to the source to be made.
@@ -285,12 +293,16 @@ a trigger are read.  Each object costs an API call to describe it every time the
 
 ===== The Poll
 
-Each run of the REST Miner job goes through the objects that have a trigger syncing on insert or update, one at a time.  For each object it:
+Each run of the REST Miner job goes through the objects that have a trigger syncing on insert, update, or delete, one at a time.  For each object whose trigger
+syncs on insert or update, it:
 
 . Reads the saved position of the object, which is the modified stamp and the key of the last row that it captured, and moves it back by the lookback.
 . Asks the service for the rows that come after that position, ordered by the modified stamp and then the key, one page at a time.
 . Turns each row into data, skipping a row it already captured, see <<REST-Source-Lookback,The Lookback Window>>.
 . Saves the captured data of the page and the new position in the same database transaction.
+
+When a trigger of the object syncs on delete, the poll then reads the deletions of the object in the same way, from a position of its own.  An object whose
+triggers sync only on delete is polled for deletions only.
 
 Because the data and the position are saved together, a failure never moves the position past rows that were not captured.  If the poll fails part of the
 way through an object, the pages that were saved stay saved, and the next poll resumes from the last saved position.  A failure for one object is logged
@@ -335,11 +347,100 @@ remembers up to `rest.miner.reread.suppression.max.rows` rows for each object.  
 With the lookback at 0, a change that becomes visible late is missed.  A larger lookback costs more rows to read at each poll, but not more requests when the
 rows fit in a page.
 
+[id="REST-Source-Deletes",reftext="How Deletes Are Captured"]
+===== How Deletes Are Captured
+
+A query for changed rows never returns a record that was deleted, so each service is also asked for a list of its deletions.  The list has a position of its
+own, which is saved in the same <<CONTEXT>> row as the position of the changes, in the same database transaction as the delete events that it follows.  Each
+deletion becomes a delete event with the key of the row, on the channel of the trigger, and the row is deleted from the target.  The deletes of an object are read
+after its changes, and only when a trigger of the object syncs on delete (`sync_on_delete` of the trigger).  When none does, the deletions are not read
+and none is captured.
+
+* *Salesforce* is asked for the rows with `IsDeleted = true` from the `queryAll` resource, which keeps rows that are in the recycle bin.  A deleted row keeps its
+fields, and its `SystemModstamp` is the time of the delete, so the deletions are paged by the stamp and `Id` in the same way as the changes.  A deleted row is
+sent as the old data of the delete event when the trigger captures old data (`use_capture_old_data`).
+* *ServiceNow* is asked for the rows of the delete log, the `sys_audit_delete` table, whose `tablename` is the table, ordered by the time of the delete
+(`sys_created_on`, in UTC) and then the `sys_id` of the log row.  The `documentkey` of the log row is the key of the deleted row.  The log names the table of
+the deleted row, so a trigger on a table that other tables extend, such as `task`, also reads the deletions of the tables that extend it, such as
+`incident`.  The `payload` of the log row is the deleted row as XML, and it is sent as the old data of the delete event when the trigger captures old data.
+Its values are read in the same way as the values of the table, so a field that has no value is null in a column that is not text.  Only the columns of the
+trigger are sent.  The user of the source has to be allowed to read `sys_audit_delete`.  ServiceNow does not always answer a user who is not allowed to read it
+with an error.  It can answer as if the log were empty, so no deletes are captured and nothing says so.  A table that has the `no_audit_delete` dictionary
+attribute is not in the log either, so its deletes are not captured.
+
+The lookback applies to the deletions too, and a deletion that is read again is not captured again.  A row that is deleted, restored, and deleted again is
+captured twice, because its second deletion has a later time.  A delete that reaches a target that has no such row is handled as the conflict resolution of the
+target says (see <<Conflicts>>).
+
+The position of the deletions starts where the position of the changes starts, and an initial load moves both back to the time that the load began.  When no
+trigger of an object syncs on delete, the position of the deletions is dropped.  When a trigger syncs on delete again, the position starts at the current time,
+so the deletions made in between are not captured.
+
+The key of the deleted row is the primary key of the trigger, so a trigger that syncs on delete needs `Id` (Salesforce) or `sys_id` (ServiceNow) as its only
+primary key column.  A Salesforce object that has no `IsDeleted` field, such as `User`, `RecordType`, `PermissionSet`, or `FieldPermissions`, can't have its
+deletions read, so a trigger on it needs `sync_on_delete` set to 0.  Otherwise the object fails.  See <<REST-Source-Cannot-Capture,When an Object Can't Be
+Captured>>.  When the old data of a deleted row can't be read, the table fails when it is polled, with a message that says to set `use_capture_old_data` to 0 on
+the trigger.
+
+*Deletions that the service no longer holds.*  A service keeps its list of deletions for a limited time, which depends on the service and how it is set up.
+If the miner is stopped for longer, the deletions that were made in the meantime may be gone before they are read.  When the last deletion that was read is no
+longer held by the service, the log of the node gets a warning that starts with `Deletes of the table` and says that deletes may have been missed.  The warning
+is logged once for each table and last deletion until the node restarts, and the service is not asked again about a last deletion that was checked, so a table
+that has no new deletions costs no extra request at each poll.  The warning can also be logged when nothing was lost, if the node has seen no deletions for as
+long as the service keeps them.  A row whose deletion was missed stays in the target.
+
+*Restore and merge in Salesforce.*  A record that is restored from the recycle bin comes back to the normal queries with a later `SystemModstamp`, so it is read
+as a change and sent as an update, and the target inserts the row again when it has none, as its conflict resolution says (see <<Conflicts>>).  The delete event
+that was sent before is not undone.  A record that is deleted deletes the records that depend on it too, such as the contacts of an account, and each of those
+is a deletion of its own with the same time.  When records are merged, each record that is merged into the master is deleted, so each is a deletion that has the
+`MasterRecordId` field set, and the master is updated.
+
+*Restore in ServiceNow.*  A record that is restored from the Deleted Records list comes back with the update time that it had before it was deleted, and its row is
+removed from the delete log.  When the miner has already read the deletion, the row is deleted from the target, and the restored record is not sent again, because
+its update time is older than the position of the miner.  The row stays out of the target until the record is changed in ServiceNow, or the table is loaded
+again (see <<REST-Source-Initial-Load,Initial Load>>).  When the record is restored before the miner reads the deletion, no delete is sent.
+
+*Tables that are added in ServiceNow.*  The miner finds the tables that extend a table when it first reads the deletions of the table after the node starts, and
+again after each time that triggers are synchronized, which the <<Sync Triggers Job>> does daily.  A table that is created to extend a table that has a trigger,
+such as a new table that extends `task`, is not in the list until then, in the same way that a new table in a database is not captured until triggers are
+synchronized.  The inserts and updates of the new table are read at once, because ServiceNow returns the rows of the tables that extend a table when the table is
+read, but its deletions are not.  The position of the deletions moves on when the deletions of the other tables are read, so the deletions that were made in the
+new table before triggers are synchronized are not read afterwards, and nothing says so.  The target keeps those rows.  To avoid this, synchronize triggers after
+a table is created.
+
+[id="REST-Source-Cannot-Capture",reftext="When an Object Can't Be Captured"]
+===== When an Object Can't Be Captured
+
+An object can only be captured when it has a key column, `Id` in Salesforce and `sys_id` in ServiceNow, and a watermark column that is a timestamp,
+`SystemModstamp` in Salesforce and `sys_updated_on` in ServiceNow.  A trigger that syncs on delete needs more.  See
+<<REST-Source-Deletes,How Deletes Are Captured>>.
+
+*An object without a key or a watermark.*  Its changes can't be detected, so the object is not described when the schema is read and it is not synced.  Its
+trigger history says `Table not found` on the Manage -> Table Capture screen, and the log of the node has a warning that names the object and the field that
+it lacks.  Many Salesforce objects have no `SystemModstamp`, such as `AccountHistory`, `ContactHistory`, and `LoginHistory`.
+
+*Other objects that can't be captured.*  When triggers are synchronized, the trigger history of the object is put in error, in the same way as when a database
+fails to create a trigger.  The message is the error of the table on the Manage -> Table Capture screen, the trigger history is inactive, and the object is not
+polled, for inserts and updates as well as for deletes, until the trigger is fixed and triggers are synchronized again.  The messages are:
+
+----
+The column <name> of <object> must be a timestamp column
+The deletes of <object> can't be captured, because they name the row by its <key> column and the primary key of the trigger is <columns>. Set sync_on_delete to 0 on the trigger
+The Salesforce object <object> has no IsDeleted field, so its deleted rows can't be read. Set sync_on_delete to 0 on the trigger
+----
+
+The first applies to any trigger of the object, and the others apply to a trigger that syncs on delete.  The miner makes the same checks when it polls, in case
+the object changed after triggers were synchronized.  Then the poll fails for that table with the same message, the other objects continue, and the saved
+position doesn't move.
+
 [id="REST-Source-Quota",reftext="API Quota and Polling Schedule"]
 ===== API Quota and Polling Schedule
 
-Every poll makes at least one request for each object or table that is synced, and a page of rows that doesn't fit in one request makes more.  The
-requests count against the quota of the service.
+Every poll makes at least one request for each object or table that is synced, and a page of rows that doesn't fit in one request makes more.  An object whose
+trigger syncs on delete makes at least one more request for its deletions.  For ServiceNow, the tables that extend a table are looked up when its deletions are first
+read after the node starts and after each time that triggers are synchronized, not at every poll.  A lookup takes two requests, and a table that has tables that
+extend it takes one more for each level of them.  When the first read of the deletions does not return the last deletion that was
+read, one more request asks for the oldest deletion that the service holds.  The requests count against the quota of the service.
 
 For Salesforce, the quota is a number of API calls per 24 hours for the org, so check the allowance of your org.  The calls in a day come to about the number of
 polls in a day times the number of objects:
@@ -363,20 +464,22 @@ and it asks for a new OAuth token once and repeats the request once when the ser
 ===== The First Run
 
 The first time that an object is polled, no position is saved.  The REST miner then starts at the current time and saves that as the position, so the object's
-existing rows are not captured.  Because the lookback applies, the first poll also reads the changes of the lookback window before that time.
+existing rows are not captured.  The position of the deletions starts at the same time.  Because the lookback applies, the first poll also reads the changes of
+the lookback window before that time.
 
 Use an initial load to send what was in the object before.  When a load of an object reads its last row, it also moves the position back to the time that
 the load began, so the changes that were made during the load are captured.  See <<REST-Source-Initial-Load,Initial Load>>.
 
 ===== What Is Not Captured
 
-* *Deletes.*  A query for changed rows never returns a record that was deleted.  Rows that are deleted in the service stay in the target.
+* *Deletes that the service no longer holds.*  See <<REST-Source-Deletes,How Deletes Are Captured>>.  Rows that were deleted before the first poll, or while
+deletes were not configured to be synced, stay in the target.
 * *Rows that existed before the first poll,* unless they're sent with an initial load.
 * *Changes that the service doesn't stamp,* because they can't be found.
 
 ==== How Data Is Converted
 
-The response of the service is JSON.  The miner takes the records out of it, turns each into one flat row in the order of the columns of the object, converts
+The response of the service is JSON, or XML when `rest.source.response.format` is `XML`.  See <<REST-Source-Xml,Responses in XML>>.  The miner takes the records out of it, turns each into one flat row in the order of the columns of the object, converts
 the values, and sends the row as data.  A field of a record that is not a column of the object is dropped, and a column that the record has no field for is
 null.
 
@@ -409,6 +512,29 @@ offset such as `+0000`, `+00:00`, or `-05:00`.  A value with no zone is taken as
 A value that can't be converted, such as `abc` in an integer column, fails the poll of that object with a message that names the column, the type, and the
 reason, but never the value.  The message also names the object and the key of the record.  The position stays where it was, so the same row fails again
 until the value or the column is fixed.
+
+[id="REST-Source-Xml",reftext="Responses in XML"]
+===== Responses in XML
+
+Set the `rest.source.response.format` startup parameter to `XML` in the engine properties file of the node to ask the service for XML instead of JSON.  The node
+asks for `application/xml` on every request that it sends to the service, except the token request, which is always JSON because OAuth has no XML form.
+
+The miner turns the XML into a tree like the one it would read from JSON, so for plain fields the rows that arrive in the target are the same as with JSON.  Repeated elements are the
+exception, see <<REST-Source-Limitations,Limitations>>.  The rules are:
+
+* The records are the child elements of the root element that hold one record each: the `records` elements for Salesforce, and the `result` elements for ServiceNow.
+* Namespace prefixes are dropped, so `wb:name` is read as `name`.
+* An element with only text is that text, exactly as written, and an empty element is an empty string.  An element with `xsi:nil="true"` is a null.
+* An element with child elements is an object, and a child element that appears two or more times in the same parent is an array.  An array is kept as JSON text in one column.
+* An attribute is a field named with a leading `@`, such as `@type`.  Namespace declarations and `xsi` attributes are left out.  A field that is not a column of the object is dropped, so the
+`type` and `url` attributes that Salesforce puts on a record are ignored.
+* An element that has text and also has attributes or child elements keeps the text in a field named `#text`.
+
+A response that is not well-formed XML fails the poll, and the log of the node gives the line and column of the problem, and never the content.  A response that has a DOCTYPE
+declaration is refused, because the miner doesn't read external entities or DTDs.
+
+The format that is asked for is the format that is read for the records.  Responses that are read to find the schema, the row count, the next page, or an error message
+are read as whichever of the two arrives.
 
 ==== How the Schema Is Read
 
@@ -509,16 +635,25 @@ page costs at least one API call, see <<REST-Source-Quota,API Quota and Polling 
 query for each object.  For ServiceNow it comes from the Stats API, which counts rows that access control hides from the user, so it can be higher than the
 number of rows that the load reads.
 * *Changes while the load runs.*  When the load has read the last row of an object, it saves the time that it began.  The next poll of that object then starts
-reading from that time, so a row that changed during the load is sent again by the miner.  A load that fails or is cancelled before its last row saves nothing.
+reading from that time, so a row that changed during the load is sent again by the miner.  The position of the deletions moves back too, so a row that was deleted
+during the load, after the load read it, is deleted from the target.  A load that fails or is cancelled before its last row saves nothing.
 
 The initial load and the first poll can be done in either order.  The poll starts at the current time when it first runs, and a load that finishes later moves
 it back to when the load began.
 
+[id="REST-Source-Limitations",reftext="Limitations"]
 ==== Limitations
 
 * Only Salesforce and ServiceNow are supported.  A generic REST endpoint is not supported as a source.
-* The responses are read as JSON only.  Both services can answer in XML, but the REST miner doesn't read it.
-* Only inserts and updates are captured, and a REST source does not say which a change was, see <<The Watermark>>.  A trigger that syncs only on delete captures nothing.
+* The responses are read as JSON, or as XML when `rest.source.response.format` is `XML`.  A child element that repeats in a record is an array only when it appears twice or more, so the same field can be a
+value in one record and an array in the next, and a list of one item that JSON sends as an array arrives as the plain value.  See <<REST-Source-Xml,Responses in XML>>.
+* A REST source does not say whether a change was an insert or an update.  See <<The Watermark>>.  Old data is not captured for an update.  The old data of a delete
+is the deleted row.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
+* The deletes of a Salesforce object that has no `IsDeleted` field can't be read, so a trigger on such an object needs `sync_on_delete` set to 0.  See
+<<REST-Source-Cannot-Capture,When an Object Can't Be Captured>>.
+* A ServiceNow record that is restored after the miner read its deletion is not sent to the target again.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
+* The deletions of a ServiceNow table that is created to extend a table that has a trigger are not read until triggers are synchronized, and the ones that were
+made before then are never read.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
 * The node can only read from the service.  A REST source can't be a target, and nothing is written back to the service.
 * Changes are found by polling, so they reach the target after the time between polls, a minute by default, plus the routing and sending time.
 * Polling uses API calls, which count against the quota of the service, see <<REST-Source-Quota,API Quota and Polling Schedule>>.
@@ -603,6 +738,10 @@ messages to the log of the node when a poll fails.
 |`The URL of the source must be the ServiceNow instance, such as https://example.service-now.com`
 |The URL of a ServiceNow source isn't a web address.
 |Fix the URL.
+
+|`The page response is not JSON or XML, so the nextRecordsUrl property could not be read` and `The query response is not JSON or XML, so it can't be told whether more rows follow`
+|Salesforce answered with something that can't be read, such as an HTML error page or malformed XML.  The first message is the one of a poll and the second the one of an initial load.
+|Read the "Caused by" line below the message.  It says whether the response was not valid JSON or not valid XML and, for XML, the line and column where it broke.  If the service answers in a format other than the one that is set, check `rest.source.response.format`.
 
 |`Failed to mine the table <name> of the REST source`
 |A poll of one object failed.  The next line says why, such as a value that cannot be converted, or a schema that changed.
