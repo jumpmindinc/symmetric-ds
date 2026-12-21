@@ -316,6 +316,10 @@ public class AbstractBatch implements Serializable {
     }
 
     public void setSqlMessage(Throwable t) {
+        if (t == null) {
+            this.sqlMessage = null;
+            return;
+        }
         this.sqlMessage = LogMasking.safeMessage(t);
         if (this.sqlMessage == null) {
             this.sqlMessage = t.getClass().getName();
