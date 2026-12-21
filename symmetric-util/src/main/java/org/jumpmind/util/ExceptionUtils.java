@@ -41,7 +41,7 @@ public class ExceptionUtils {
         if (cause == null) {
             cause = ex;
         }
-        return LogMasking.safeOwnMessage(cause);
+        return LogMasking.safeMessage(cause);
     }
 
     public static Throwable getRootCause(Throwable ex) {

@@ -97,6 +97,7 @@ class LogMaskingEventsTest {
         ILoggingEvent masked = LogMaskingEvents.maskThrowable(new LoggingEvent(Logger.class.getName(), logger, Level.ERROR, "x", once, null));
         String text = ThrowableProxyUtil.asString(masked.getThrowableProxy());
         assertFalse(text.contains("TOPSECRET"), text);
+        assertTrue(text.contains("Sanitized"), text);
         assertEquals(text.indexOf("Sanitized"), text.lastIndexOf("Sanitized"), "class names were nested:\n" + text);
     }
 

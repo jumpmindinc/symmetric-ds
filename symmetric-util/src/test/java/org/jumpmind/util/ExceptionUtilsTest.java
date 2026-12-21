@@ -65,10 +65,24 @@ class ExceptionUtilsTest {
     void getRootMessageHidesTheDriverTextWhenMaskingIsOn() {
         LogMasking.install("ExceptionUtilsTest", TestMaskers.STARS);
         Exception ex = new RuntimeException("outer", new SQLException("Key (email)=(secret42) already exists", "23505", 7));
-        assertEquals("SQLState=23505 ErrorCode=7", ExceptionUtils.getRootMessage(ex));
+        assertEquals("SQLException [SQLState=23505 ErrorCode=7]", ExceptionUtils.getRootMessage(ex));
         String joined = ExceptionUtils.unwrapMessages(ex);
         assertFalse(joined.contains("secret42"), joined);
         assertTrue(joined.contains("SQLException: SQLState=23505 ErrorCode=7"), joined);
         assertTrue(joined.startsWith("RuntimeException\n"), joined);
+    }
+
+    @Test
+    void getRootMessageNamesTheExceptionWhenMaskingHidesItsMessage() {
+        LogMasking.install("ExceptionUtilsTest", TestMaskers.STARS);
+        Exception ex = new RuntimeException("outer", new NumberFormatException("For input string: \"secret42\""));
+        // the message holds the value, so the class name is all that is shown, never null
+        assertEquals("NumberFormatException", ExceptionUtils.getRootMessage(ex));
+    }
+
+    @Test
+    void getRootMessageKeepsTheMessageOfAValueCarrierWhenMaskingIsOff() {
+        Exception ex = new RuntimeException("outer", new NumberFormatException("For input string: \"abc\""));
+        assertEquals("For input string: \"abc\"", ExceptionUtils.getRootMessage(ex));
     }
 }
