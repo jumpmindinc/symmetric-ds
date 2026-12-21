@@ -20,6 +20,10 @@
  */
 package org.jumpmind.symmetric.common;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
@@ -76,13 +80,31 @@ public final class LogMaskingConfigurer {
         apply(owner, mode, key);
     }
 
-    /** The mode and key as the one expression that {@link MaskOptions#parse(String)} reads, or the mode alone when it does not take a key. */
-    private static String expression(String mode, String key) {
+    /**
+     * What identifies a setting, to tell whether it has changed. The key is joined with a character that cannot be typed into a parameter, so a mode that holds
+     * a comma is never taken for a mode and key. Only a digest of the key is kept, so the key is not in what {@link LogMasking#modeOf(String)} returns.
+     */
+    private static String identity(String mode, String key) {
         String wanted = mode == null ? "" : mode.trim();
         if (!MaskOptions.Mode.HASH.getToken().equalsIgnoreCase(wanted) || key == null || key.isEmpty()) {
             return wanted;
         }
-        return wanted + "," + key;
+        return wanted + '\u0000' + digest(key);
+    }
+
+    /** The mode and key as the one expression that {@link MaskOptions#parse(String)} reads. */
+    private static String expression(String mode, String key) {
+        String trimmed = mode.trim();
+        boolean hasKey = MaskOptions.Mode.HASH.getToken().equalsIgnoreCase(trimmed) && key != null && !key.isEmpty();
+        return hasKey ? trimmed + "," + key : trimmed;
+    }
+
+    private static String digest(String key) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** The key of the hash mode is only read from its own parameter, so that it is not also kept in the mode. */
@@ -98,7 +120,7 @@ public final class LogMaskingConfigurer {
     }
 
     private static void apply(String owner, String mode, String key) {
-        String wanted = expression(mode, key);
+        String wanted = identity(mode, key);
         String current = LogMasking.modeOf(owner);
         if (wanted.equals(current == null ? "" : current)) {
             return;
@@ -111,7 +133,7 @@ public final class LogMaskingConfigurer {
         MaskOptions options;
         try {
             requireKeyInItsOwnParameter(mode, key);
-            options = MaskOptions.parse(wanted);
+            options = MaskOptions.parse(expression(mode, key));
         } catch (IllegalArgumentException e) {
             log.warn("Invalid log masking mode, masking every value completely. {}", e.getMessage());
             options = MaskOptions.full();

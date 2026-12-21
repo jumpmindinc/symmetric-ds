@@ -196,6 +196,26 @@ class LogMaskingConfigurerTest {
     }
 
     @Test
+    void aKeyInsideTheModeIsStillRejectedAfterTheSameTextWasValid() {
+        LogMaskingConfigurer.configure("engine-a", "hash", "k");
+        LogMaskingConfigurer.configure("engine-a", "hash,k", "anything");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void aValidKeyReplacesTheRejectedKeyInsideTheMode() {
+        LogMaskingConfigurer.configure("engine-a", "hash,k", "anything");
+        LogMaskingConfigurer.configure("engine-a", "hash", "k");
+        assertNotEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void theKeyIsNotInTheModeThatIsKept() {
+        LogMaskingConfigurer.configure("engine-a", "hash", "TOPSECRETKEY");
+        assertFalse(LogMasking.modeOf("engine-a").contains("TOPSECRETKEY"));
+    }
+
+    @Test
     void theKeyIsIgnoredByTheOtherModes() {
         LogMaskingConfigurer.configure("engine-a", "last,2", "k");
         assertEquals("****et", LogData.value("secret").toString());
