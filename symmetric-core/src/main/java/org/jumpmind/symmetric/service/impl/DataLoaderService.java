@@ -639,7 +639,7 @@ public class DataLoaderService extends AbstractService implements IDataLoaderSer
             if (parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION_REVERSE_RELOAD)
                     && listener.getCurrentBatch() != null && listener.isNewErrorForCurrentBatch()
                     && listener.getCurrentBatch().isLoadFlag()
-                    && listener.getCurrentBatch().getSqlCode() == ErrorConstants.FK_VIOLATION_CODE
+                    && ErrorConstants.isForeignKeyViolation(listener.getCurrentBatch().getSqlCode())
                     && !Version.isOlderThanVersion(sourceNode.getSymmetricVersion(), "3.12.6")) {
                 engine.getDataService().reloadMissingForeignKeyRowsForLoad(sourceNode.getNodeId(), ctx.getBatch().getBatchId(),
                         listener.getCurrentBatch().getFailedLineNumber(), (Table) ctx.getRelation(), ctx.getData(), Constants.CHANNEL_CONFIG);
@@ -647,7 +647,7 @@ public class DataLoaderService extends AbstractService implements IDataLoaderSer
             if (parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION_REVERSE)
                     && listener.getCurrentBatch() != null && listener.isNewErrorForCurrentBatch()
                     && !listener.getCurrentBatch().isLoadFlag()
-                    && listener.getCurrentBatch().getSqlCode() == ErrorConstants.FK_VIOLATION_CODE) {
+                    && ErrorConstants.isForeignKeyViolation(listener.getCurrentBatch().getSqlCode())) {
                 engine.getDataService().reloadMissingForeignKeyRowsReverse(sourceNode.getNodeId(), (Table) ctx.getRelation(), ctx.getData(), null,
                         parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION_REVERSE_PEERS));
             }

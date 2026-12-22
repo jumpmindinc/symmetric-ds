@@ -148,16 +148,17 @@ public class AcknowledgeService extends AbstractService implements IAcknowledgeS
                     if (isNewError) {
                         engine.getStatisticManager().incrementDataLoadedOutgoingErrors(outgoingBatch.getChannelId(), 1);
                     }
-                    if (isNewError && outgoingBatch.getSqlCode() == ErrorConstants.FK_VIOLATION_CODE) {
+                    boolean isRepeatedError = !isNewError && batch.getErrorLine() != 0 && outgoingBatch.getFailedDataId() > 0;
+                    if ((isNewError || isRepeatedError) && ErrorConstants.isForeignKeyViolation(outgoingBatch.getSqlCode())) {
                         if (!outgoingBatch.isLoadFlag() && outgoingBatch.getReloadRowCount() == 0 &&
                                 parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION)) {
                             try {
-                                boolean definitive = engine.getDataService().reloadMissingForeignKeyRows(outgoingBatch.getBatchId(), outgoingBatch.getNodeId(),
+                                boolean isDefinitive = engine.getDataService().reloadMissingForeignKeyRows(outgoingBatch.getBatchId(), outgoingBatch
+                                        .getNodeId(),
                                         outgoingBatch.getFailedDataId(), outgoingBatch.getFailedLineNumber());
-                                suppressError = true;
-                                if (!definitive) {
-                                    // Reload was sent but may be undone by a competing delete in bidirectional sync.
-                                    // Reset error tracking to allow re-triggering FK resolution on next failure.
+                                suppressError = isNewError;
+                                // A definitive ignore keeps the failed row, so its next failure resends the ignore and shows as an error
+                                if (!isDefinitive) {
                                     outgoingBatch.setFailedLineNumber(0);
                                     outgoingBatch.setFailedDataId(0);
                                 }
@@ -169,7 +170,7 @@ public class AcknowledgeService extends AbstractService implements IAcknowledgeS
                             }
                         }
                         if (outgoingBatch.isLoadFlag() && parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION_REVERSE_RELOAD)) {
-                            suppressError = true;
+                            suppressError = isNewError;
                         }
                     }
                     if (outgoingBatch.getSqlCode() == ErrorConstants.PROTOCOL_VIOLATION_CODE
