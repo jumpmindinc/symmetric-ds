@@ -148,20 +148,20 @@ public class AcknowledgeService extends AbstractService implements IAcknowledgeS
                     if (isNewError) {
                         engine.getStatisticManager().incrementDataLoadedOutgoingErrors(outgoingBatch.getChannelId(), 1);
                     }
-                    if (isNewError && outgoingBatch.getSqlCode() == ErrorConstants.FK_VIOLATION_CODE) {
+                    boolean isRepeatedError = !isNewError && batch.getErrorLine() != 0 && outgoingBatch.getFailedDataId() > 0;
+                    if ((isNewError || isRepeatedError) && ErrorConstants.isForeignKeyViolation(outgoingBatch.getSqlCode())) {
                         if (!outgoingBatch.isLoadFlag() && outgoingBatch.getReloadRowCount() == 0 &&
                                 parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION)) {
                             try {
-                                engine.getDataService().reloadMissingForeignKeyRows(outgoingBatch.getBatchId(), outgoingBatch.getNodeId(),
+                                boolean isDefinitive = engine.getDataService().reloadMissingForeignKeyRows(outgoingBatch.getBatchId(), outgoingBatch
+                                        .getNodeId(),
                                         outgoingBatch.getFailedDataId(), outgoingBatch.getFailedLineNumber());
-                                suppressError = true;
-                                /*
-                                 * Reset error tracking so the next failure of this row triggers the resolution again. A reload can be undone by a competing
-                                 * delete in bidirectional sync, and an ignore can arrive before the target has written its incoming_error row (the first FK
-                                 * failure is suppressed there), in which case its update matches no row.
-                                 */
-                                outgoingBatch.setFailedLineNumber(0);
-                                outgoingBatch.setFailedDataId(0);
+                                suppressError = isNewError;
+                                // A definitive ignore keeps the failed row, so its next failure resends the ignore and shows as an error
+                                if (!isDefinitive) {
+                                    outgoingBatch.setFailedLineNumber(0);
+                                    outgoingBatch.setFailedDataId(0);
+                                }
                             } catch (Exception e) {
                                 log.error("Failed to request a reload of missing foreign key rows for batch " + outgoingBatch.getNodeBatchId() +
                                         " data ID " + outgoingBatch.getFailedDataId(), e);
@@ -170,7 +170,7 @@ public class AcknowledgeService extends AbstractService implements IAcknowledgeS
                             }
                         }
                         if (outgoingBatch.isLoadFlag() && parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION_REVERSE_RELOAD)) {
-                            suppressError = true;
+                            suppressError = isNewError;
                         }
                     }
                     if (outgoingBatch.getSqlCode() == ErrorConstants.PROTOCOL_VIOLATION_CODE
