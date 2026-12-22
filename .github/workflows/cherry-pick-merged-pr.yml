@@ -22,6 +22,7 @@ env:
 
 jobs:
   compute-destination-branches:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.author.name != 'jumpmind-commerce-bot[bot]'
     runs-on: runs-on=${{ github.run_id }}/runner=2cpu-linux-x64
     
     outputs:
@@ -38,17 +39,21 @@ jobs:
 
       - name: Extract commit information
         id: commit-info
+        env:
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          INPUT_COMMIT_HASH: ${{ inputs.commit_hash }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "commit_hash=${{ github.sha }}" >> $GITHUB_OUTPUT
-            cat << 'EOF' >> $GITHUB_OUTPUT
-          commit_message<<COMMIT_EOF
-          ${{ github.event.head_commit.message }}
-          COMMIT_EOF
-          EOF
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "commit_hash=$GITHUB_SHA" >> $GITHUB_OUTPUT
+            delim="COMMIT_EOF_$(openssl rand -hex 8)"
+            {
+              echo "commit_message<<$delim"
+              printf '%s\n' "$HEAD_COMMIT_MESSAGE"
+              echo "$delim"
+            } >> $GITHUB_OUTPUT
           else
-            echo "commit_hash=${{ inputs.commit_hash }}" >> $GITHUB_OUTPUT
-            git_message=$(git log -1 --pretty=format:"%s" ${{ inputs.commit_hash }})
+            echo "commit_hash=$INPUT_COMMIT_HASH" >> $GITHUB_OUTPUT
+            git_message=$(git log -1 --pretty=format:"%s" "$INPUT_COMMIT_HASH")
             echo "commit_message=${git_message}" >> $GITHUB_OUTPUT
           fi
           
@@ -62,15 +67,18 @@ jobs:
       - name: Check if PR was created by bot
         if: steps.pr-number.outputs.group1 != ''
         uses: actions/github-script@v8.0.0
+        env:
+          PR_NUMBER: ${{ steps.pr-number.outputs.group1 }}
         with:
           script: |
+            const prNumber = Number(process.env.PR_NUMBER);
             const pr = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: ${{ steps.pr-number.outputs.group1 }}
+              pull_number: prNumber
             });
             const author = pr.data.user.login;
-            console.log(`PR #${{ steps.pr-number.outputs.group1 }} was created by: ${author}`);
+            console.log(`PR #${prNumber} was created by: ${author}`);
             if (author === '${{ env.GITHUB_BOT_NAME }}') {
               core.setFailed(`PR was created by ${author} — skipping cherry-pick to prevent loop`);
             }
@@ -85,9 +93,9 @@ jobs:
 
       - name: Extract JIRA ticket
         id: extract-jira-ticket
+        env:
+          MATCHED: ${{ steps.title-pattern.outputs.match }}
         run: |
-          MATCHED="${{ steps.title-pattern.outputs.match }}"
-    
           if [ -n "$MATCHED" ]; then
             JIRA_KEY=$(echo "$MATCHED" | grep -oE '^SYM-[0-9]+')
             echo "jira_ticket=${JIRA_KEY}" >> $GITHUB_OUTPUT
@@ -133,10 +141,10 @@ jobs:
       - name: Map fix versions to branches
         id: destination-branches
         if: steps.pr-number.outputs.match != '' && steps.extract-jira-ticket.outputs.jira_ticket != ''
+        env:
+          FIX_VERSIONS: ${{ steps.fix-versions.outputs.fix_versions }}
+          CURRENT_BRANCH: ${{ github.ref_name }}
         run: |
-          FIX_VERSIONS="${{ steps.fix-versions.outputs.fix_versions }}"
-          CURRENT_BRANCH="${{ github.ref_name }}"
-
           if [ -n "$FIX_VERSIONS" ]; then
             RELEASE_BRANCHES=""
             for VERSION in $FIX_VERSIONS; do
@@ -195,45 +203,58 @@ jobs:
 
       - name: Set git user config
         id: git-setup
+        env:
+          COMMIT_HASH: ${{ needs.compute-destination-branches.outputs.commit_hash }}
+          TARGET_BRANCH: ${{ matrix.branch }}
         run: |
           git config --global user.email "${{ env.GITHUB_BOT_EMAIL }}"
           git config --global user.name "${{ env.GITHUB_BOT_NAME }}"
-          echo "unique_branch=cherry-pick-${{ needs.compute-destination-branches.outputs.commit_hash }}-${{ matrix.branch }}" >> $GITHUB_OUTPUT
+          echo "unique_branch=cherry-pick-${COMMIT_HASH}-${TARGET_BRANCH}" >> $GITHUB_OUTPUT
 
       - name: Cherry pick commit
         id: cherry-pick
         shell: bash
+        env:
+          UNIQUE_BRANCH: ${{ steps.git-setup.outputs.unique_branch }}
+          COMMIT_HASH: ${{ needs.compute-destination-branches.outputs.commit_hash }}
         run: |
           git status
-          git checkout -b ${{ steps.git-setup.outputs.unique_branch }}
-          if ! git cherry-pick ${{ needs.compute-destination-branches.outputs.commit_hash }}; then
+          git checkout -b "$UNIQUE_BRANCH"
+          if ! git cherry-pick "$COMMIT_HASH"; then
             echo "has_conflict=true" >> $GITHUB_OUTPUT
             git status
             git add -u
             git cherry-pick --continue --no-edit
           fi
-          git push --set-upstream origin ${{ steps.git-setup.outputs.unique_branch }}
+          git push --set-upstream origin "$UNIQUE_BRANCH"
 
       - name: Open PR
         id: open-pr
         uses: actions/github-script@v8.0.0
+        env:
+          PR_NUMBER: ${{ needs.compute-destination-branches.outputs.pr_number }}
+          COMMIT_HASH: ${{ needs.compute-destination-branches.outputs.commit_hash }}
+          UNIQUE_BRANCH: ${{ steps.git-setup.outputs.unique_branch }}
+          TARGET_BRANCH: ${{ matrix.branch }}
+          HAS_CONFLICT: ${{ steps.cherry-pick.outputs.has_conflict }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const prNumber = Number(process.env.PR_NUMBER);
             const mainPR = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: ${{ needs.compute-destination-branches.outputs.pr_number }}
+              pull_number: prNumber
             });
-            const body = `Original commit hash: ${{ needs.compute-destination-branches.outputs.commit_hash }}
-            
+            const body = `Original commit hash: ${process.env.COMMIT_HASH}
+
             This was created by a bot`;
             const cherryPickPR = await github.rest.pulls.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              head: '${{ steps.git-setup.outputs.unique_branch }}',
-              base: '${{ matrix.branch }}',
-              title: `${mainPR.data.title} #${{ needs.compute-destination-branches.outputs.pr_number }}`,
+              head: process.env.UNIQUE_BRANCH,
+              base: process.env.TARGET_BRANCH,
+              title: `${mainPR.data.title} #${prNumber}`,
               body: body
             });
 
@@ -247,7 +268,7 @@ jobs:
               assignees: [mainPR.data.user.login]
             });
             
-            if ('true' == '${{ steps.cherry-pick.outputs.has_conflict}}') {
+            if ('true' == process.env.HAS_CONFLICT) {
               const comment = `There is a conflict in this PR that will most likely fail the build.
               It must be resolved manually in order to successfully merge.`
 

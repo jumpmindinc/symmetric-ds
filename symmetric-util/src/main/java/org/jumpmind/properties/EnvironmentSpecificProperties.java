@@ -24,7 +24,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
 import java.net.URL;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
@@ -34,7 +36,8 @@ import org.jumpmind.exception.IoException;
 
 /**
  * This extension to {@link Properties} reads in a properties file and looks for any properties whose prefix matches any combination of supplied environment
- * tokens. Any matches it finds, it removes the prefix and keeps a reference to the new property.
+ * tokens. Any matches it finds, it removes the prefix and keeps a reference to the new property. When several keys resolve to the same property, the key with
+ * the most environment prefixes wins, so {@code dev.db.url} overrides {@code db.url} when {@code dev} is active.
  */
 public class EnvironmentSpecificProperties extends TypedProperties {
     private static final long serialVersionUID = 1L;
@@ -95,20 +98,27 @@ public class EnvironmentSpecificProperties extends TypedProperties {
                     }
                 }
             }
+            Map<String, Integer> strippedPrefixCountByKey = new HashMap<String, Integer>();
             Set<Object> keys = original.keySet();
             for (Object originalKey : keys) {
                 String keyName = originalKey.toString();
+                int strippedPrefixCount = 0;
                 boolean foundMatch = true;
                 while (foundMatch) {
                     foundMatch = false;
                     for (String property : properties) {
                         if (keyName.startsWith(property + ".")) {
                             keyName = keyName.substring(property.length() + 1, keyName.length());
+                            strippedPrefixCount++;
                             foundMatch = true;
                         }
                     }
                 }
-                setProperty(keyName, original.getProperty(originalKey.toString()));
+                Integer winningPrefixCount = strippedPrefixCountByKey.get(keyName);
+                if (winningPrefixCount == null || strippedPrefixCount > winningPrefixCount) {
+                    strippedPrefixCountByKey.put(keyName, strippedPrefixCount);
+                    setProperty(keyName, original.getProperty(originalKey.toString()));
+                }
             }
         }
     }

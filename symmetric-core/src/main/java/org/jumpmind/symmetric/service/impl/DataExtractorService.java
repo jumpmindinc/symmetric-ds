@@ -75,6 +75,7 @@ import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.IDdlBuilder;
 import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTransaction;
+import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.db.sql.Row;
 import org.jumpmind.db.sql.mapper.LongMapper;
 import org.jumpmind.exception.IoException;
@@ -347,6 +348,13 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         return initialLoadSql;
     }
 
+    /*
+     * The data batch count is -1 until the load has created its data batches, which is when change capture batches must already wait for the load.
+     */
+    static boolean isLoadDataPending(TableReloadStatus loadStatus) {
+        return loadStatus.getDataBatchCount() < 0 || loadStatus.getDataBatchLoaded() < loadStatus.getDataBatchCount();
+    }
+
     private List<OutgoingBatch> filterBatchesForExtraction(OutgoingBatches batches,
             NodeChannels suspendIgnoreChannelsList, String queue, Node targetNode) {
         long ts = 0l;
@@ -385,7 +393,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                         TableReloadStatus loadStatus = dataService.getTableReloadStatusByLoadIdAndSourceNodeId(loadId, engine.getNodeId());
                         duration = System.currentTimeMillis() - ts;
                         logQueryDuration("Get table reload status by load and source node took {} ms", duration, DataExtractorService.MAX_DURATION_FOR_QUERY);
-                        if (loadStatus != null && loadStatus.getDataBatchLoaded() < loadStatus.getDataBatchCount()) {
+                        if (loadStatus != null && isLoadDataPending(loadStatus)) {
                             batches.removeNonLoadBatches();
                             log.info("Deferring non-load batches from queue {} for target node {} because load ID {} is active", queue, targetNode,
                                     loadStatus.getLoadId());
@@ -1606,6 +1614,19 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
     }
 
     @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(long loadId, String sourceNodeId, String nodeId) {
+        return sqlTemplate.query(getSql("selectTablesForExtractByLoadIdAndSourceNodeIdAndNodeId"), new ExtractRequestMapper(), loadId, sourceNodeId,
+                nodeId);
+    }
+
+    @Override
+    public List<ExtractRequest> getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(ISqlTransaction transaction, long loadId, String sourceNodeId,
+            String nodeId) {
+        return transaction.query(getSql("selectTablesForExtractByLoadIdAndSourceNodeIdAndNodeId"), new ExtractRequestMapper(),
+                new Object[] { loadId, sourceNodeId, nodeId }, null);
+    }
+
+    @Override
     public void updateExtractRequestLoadTime(ISqlTransaction transaction, Date loadTime, OutgoingBatch outgoingBatch) {
         if (platform.supportsParametersInSelect()) {
             transaction.prepareAndExecute(getSql("updateExtractRequestLoadTime"), outgoingBatch.getBatchId(), new Date(),
@@ -2235,9 +2256,8 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
         String symIncomingBatch = TableConstants.getTableName(parameterService.getTablePrefix(), TableConstants.SYM_INCOMING_BATCH);
         String nodeIdentityId = nodeService.findIdentityNodeId();
         for (ExtractRequest extractRequest : allRequests) {
-            String sql = "delete from " + symIncomingBatch + " where node_id = '" + nodeIdentityId +
-                    "' and batch_id between " + extractRequest.getStartBatchId() + " and " + extractRequest.getEndBatchId();
-            dataService.sendSQL(extractRequest.getNodeId(), sql);
+            dataService.sendSQL(extractRequest.getNodeId(),
+                    buildDeleteIncomingBatchRangeSql(symIncomingBatch, nodeIdentityId, extractRequest.getStartBatchId(), extractRequest.getEndBatchId()));
         }
         for (ExtractRequest extractRequest : allRequests) {
             TableReloadStatus reloadStatus = dataService.getTableReloadStatusByLoadIdAndSourceNodeId(extractRequest.getLoadId(), nodeIdentityId);
@@ -2245,14 +2265,18 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                     reloadStatus.getStartDataBatchId() - 1, extractRequest.getTableName().toLowerCase());
             // clear incoming batch table for all batches at the target node that were used to setup this load for a specific table (delete, truncate, etc)
             for (OutgoingBatch batch : setupBatches.getBatches()) {
-                String sql = "delete from " + symIncomingBatch + " where node_id = '" + nodeIdentityId +
-                        "' and batch_id = " + batch.getBatchId();
-                dataService.sendSQL(batch.getNodeId(), sql);
+                dataService.sendSQL(batch.getNodeId(),
+                        buildDeleteIncomingBatchRangeSql(symIncomingBatch, nodeIdentityId, batch.getBatchId(), batch.getBatchId()));
                 // set status of these batches back to new so they are resent
                 batch.setStatus(Status.NE);
                 outgoingBatchService.updateOutgoingBatch(batch);
             }
         }
+    }
+
+    protected static String buildDeleteIncomingBatchRangeSql(String incomingBatchTable, String nodeId, long startBatchId, long endBatchId) {
+        return "delete from " + incomingBatchTable + " where node_id = " + SqlUtils.toStringLiteral(nodeId)
+                + " and batch_id between " + startBatchId + " and " + endBatchId;
     }
 
     @Override
