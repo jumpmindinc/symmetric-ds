@@ -53,7 +53,7 @@ class ClickHouseModuleTest {
         // The driver needs these, and the all jar is not used, so each one has to be installed
         assertTrue(files.contains("httpclient5-5.6.4.jar"), files.toString());
         assertTrue(files.contains("lz4-java-1.11.4.jar"), files.toString());
-        assertTrue(files.contains("zstd-jni-1.5.7-23.jar"), files.toString());
+        assertTrue(files.contains("zstd-jni-1.6.0-3.jar"), files.toString());
     }
 
     @Test

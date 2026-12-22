@@ -16,6 +16,9 @@ configurations.all {
         if (details.requested.group == 'io.swagger.core.v3') {
             details.useVersion '2.2.30'
         }
+        if (details.requested.group == 'com.github.luben' && details.requested.name == 'zstd-jni') {
+            details.useVersion '1.6.0-3'
+        }
     }
 }
 
