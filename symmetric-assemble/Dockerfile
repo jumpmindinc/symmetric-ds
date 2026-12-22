@@ -51,4 +51,4 @@ EXPOSE 31415
 EXPOSE 31417
 
 # Ensure Java virtual machine running SymmetricDS is PID 1:
-ENTRYPOINT ["/bin/sh","-c","/opt/symmetric-ds/bin/sym","--container"]
+ENTRYPOINT ["/opt/symmetric-ds/bin/sym","--container"]
