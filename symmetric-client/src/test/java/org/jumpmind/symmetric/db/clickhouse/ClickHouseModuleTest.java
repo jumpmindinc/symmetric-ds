@@ -23,7 +23,6 @@ package org.jumpmind.symmetric.db.clickhouse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
 import java.util.List;
@@ -47,13 +46,23 @@ class ClickHouseModuleTest {
     void testModuleInstallsTheDriverAndItsDependencies() throws Exception {
         List<MavenArtifact> artifacts = MavenArtifact.parseCsv(loadModules().getProperty("clickhouse"), "3.19.0");
         List<String> files = artifacts.stream().map(MavenArtifact::toFileName).collect(Collectors.toList());
-        assertTrue(files.contains("clickhouse-jdbc-0.11.0.jar"), files.toString());
-        assertTrue(files.contains("client-v2-0.11.0.jar"), files.toString());
-        assertTrue(files.contains("jdbc-v2-0.11.0.jar"), files.toString());
         // The driver needs these, and the all jar is not used, so each one has to be installed
-        assertTrue(files.contains("httpclient5-5.6.4.jar"), files.toString());
-        assertTrue(files.contains("lz4-java-1.11.4.jar"), files.toString());
-        assertTrue(files.contains("zstd-jni-1.5.7-23.jar"), files.toString());
+        assertEquals(List.of(
+                "clickhouse-jdbc-0.11.3.jar",
+                "jdbc-v2-0.11.3.jar",
+                "client-v2-0.11.3.jar",
+                "clickhouse-client-0.11.3.jar",
+                "clickhouse-http-client-0.11.3.jar",
+                "clickhouse-data-0.11.3.jar",
+                "httpclient5-5.6.4.jar",
+                "httpcore5-5.4.3.jar",
+                "httpcore5-h2-5.4.3.jar",
+                "commons-compress-1.28.0.jar",
+                "antlr4-runtime-4.13.2.jar",
+                "j2objc-annotations-3.1.jar",
+                "lz4-java-1.16.0.jar",
+                "zstd-jni-1.6.0-3.jar",
+                "RoaringBitmap-1.7.2.jar"), files);
     }
 
     @Test
