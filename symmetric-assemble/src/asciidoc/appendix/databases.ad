@@ -165,7 +165,7 @@ by database.
 |
 
 |DuckDB
-|1.5.6
+|1.5.6 and above
 |
 |
 |
@@ -174,7 +174,7 @@ by database.
 |
 |
 |
-|
+|✔
 |
 
 |Elasticsearch *
@@ -360,7 +360,7 @@ by database.
 |✔
 
 |MotherDuck *
-|Tested on 1.5.6
+|Tested on 1.5.6 and 2.0.1
 |
 |
 |
@@ -369,7 +369,7 @@ by database.
 |
 |
 |
-|
+|✔
 |
 
 |NuoDB

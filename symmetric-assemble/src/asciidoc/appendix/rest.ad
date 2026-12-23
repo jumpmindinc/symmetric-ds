@@ -1,6 +1,12 @@
 
+[id="REST-Target",reftext="REST (target)"]
 === Rest
 
+ifdef::pro[]
+NOTE: This page is about REST as a *target*, where SymmetricDS sends changes to a REST endpoint.  To read changes from Salesforce or ServiceNow, which is REST as a
+*source*, see <<REST-Source,REST Source>> in the Replication Modes appendix.
+
+endif::pro[]
 Send changes from your relational database to a Rest endpoint in XML or JSON format.  A Rest node can be setup as a <<Write-Only Node>> to receive changes from another node that is capturing changes.
 
 ifdef::pro[]

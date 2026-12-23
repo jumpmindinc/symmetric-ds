@@ -147,6 +147,11 @@ public class JdbcBatchBulkDatabaseWriter extends AbstractBulkDatabaseWriter {
 
     @Override
     protected void prepare() {
+        flushPendingRows();
+        super.prepare();
+    }
+
+    protected void flushPendingRows() {
         if (getTransaction().isInBatchMode()) {
             int pendingRows = getTransaction().getUnflushedMarkers(false).size();
             if (pendingRows > 0) {
@@ -161,7 +166,6 @@ public class JdbcBatchBulkDatabaseWriter extends AbstractBulkDatabaseWriter {
                 throwForConflict(false);
             }
         }
-        super.prepare();
     }
 
     @Override

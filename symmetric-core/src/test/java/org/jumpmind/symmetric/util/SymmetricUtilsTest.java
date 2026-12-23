@@ -219,6 +219,33 @@ class SymmetricUtilsTest {
     }
 
     @Test
+    void testGetDeploymentSubTypeRestSource() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST_SOURCE,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
+    void testGetDeploymentSubTypeRestMinerWithoutLoadOnlyIsTriggerBased() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_TRIGGER_BASED,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
+    void testGetDeploymentSubTypeRestWinsOverExtractOnlyUrl() {
+        Properties props = new Properties();
+        props.setProperty(ParameterConstants.NODE_LOAD_ONLY, "true");
+        props.setProperty(ParameterConstants.START_REST_MINER_JOB, "true");
+        props.setProperty("db.url", "jdbc:h2:file:/some/path/extract-only");
+        assertEquals(Constants.DEPLOYMENT_SUB_TYPE_REST_SOURCE,
+                SymmetricUtils.getDeploymentSubType(props));
+    }
+
+    @Test
     void testIsExtractOnlyDbUrl() {
         assertTrue(SymmetricUtils.isExtractOnlyDbUrl("jdbc:h2:file:/some/path/extract-only"));
         assertTrue(SymmetricUtils.isExtractOnlyDbUrl("jdbc:h2:async:./extract-only-20261127120000;AUTO_SERVER=TRUE"));

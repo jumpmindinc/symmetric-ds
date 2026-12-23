@@ -22,6 +22,8 @@ package org.jumpmind.symmetric.db.nuodb;
 
 import java.util.List;
 
+import org.apache.commons.lang3.StringUtils;
+
 import org.jumpmind.db.model.SchemaObject;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.platform.PermissionType;
@@ -106,17 +108,12 @@ public class NuoDbSymmetricDialect extends AbstractSymmetricDialect implements I
     @Override
     protected boolean doesTriggerExistOnPlatform(StringBuilder sqlBuffer, String catalog, String schema, String tableName,
             String triggerName) {
-        schema = schema == null ? (platform.getDefaultSchema() == null ? null
-                : platform
-                        .getDefaultSchema()) : schema;
-        String checkSchemaSql = (schema != null && schema.length() > 0) ? " and schema='"
-                + schema + "'"
-                : "";
-        return platform
-                .getSqlTemplate()
-                .queryForInt(
-                        "select count(*) from system.triggers where triggername = ? and tablename = ?"
-                                + checkSchemaSql, new Object[] { triggerName, tableName }) > 0;
+        schema = schema == null ? platform.getDefaultSchema() : schema;
+        String sql = "select count(*) from system.triggers where triggername = ? and tablename = ?";
+        if (StringUtils.isNotEmpty(schema)) {
+            return platform.getSqlTemplate().queryForInt(sql + " and schema = ?", triggerName, tableName, schema) > 0;
+        }
+        return platform.getSqlTemplate().queryForInt(sql, triggerName, tableName) > 0;
     }
 
     @Override
@@ -151,7 +148,7 @@ public class NuoDbSymmetricDialect extends AbstractSymmetricDialect implements I
         if (nodeId != null) {
             transaction
                     .prepareAndExecute("select " + this.parameterService.getTablePrefix() + "_set_session_variable('" + SYNC_TRIGGERS_DISABLED_NODE_VARIABLE
-                            + "','" + nodeId + "') from dual");
+                            + "',?) from dual", nodeId);
         }
     }
 

@@ -39,7 +39,7 @@ final public class ParameterConstants {
     public static final String[] REDACTED_PROPERTIES = new String[] { "db.password", "target.db.password", "smtp.password", "redshift.bulk.load.s3.access.key",
             "redshift.bulk.load.s3.secret.key", "opensearch.load.aws.access.key", "opensearch.load.aws.secret.key", "cloud.bulk.load.s3.access.key",
             "cloud.bulk.load.s3.secret.key", "cloud.bulk.load.azure.sas.token", "registration.secret", "file.sync.s3.secret.key", "rest.api.default.key",
-            "http.jwt.client.token" };
+            "http.jwt.client.token", "rest.source.oauth.client.secret", "rest.source.bearer.token" };
 
     private ParameterConstants() {
     }
@@ -79,6 +79,7 @@ final public class ParameterConstants {
     public static final String START_FILE_SYNC_PUSH_JOB = "start.file.sync.push.job";
     public static final String START_FILE_SYNC_PULL_JOB = "start.file.sync.pull.job";
     public static final String START_LOG_MINER_JOB = "start.log.miner.job";
+    public static final String START_REST_MINER_JOB = "start.rest.miner.job";
     public static final String ROUTE_ON_EXTRACT = "route.on.extract";
     public static final String PULL_THREAD_COUNT_PER_SERVER = "pull.thread.per.server.count";
     public static final String PULL_MINIMUM_PERIOD_MS = "pull.period.minimum.ms";

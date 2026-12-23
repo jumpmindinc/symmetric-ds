@@ -66,7 +66,6 @@ import org.jumpmind.db.platform.firebird.FirebirdDialect1DatabasePlatform;
 import org.jumpmind.db.platform.generic.GenericJdbcDatabasePlatform;
 import org.jumpmind.db.platform.greenplum.GreenplumPlatform;
 import org.jumpmind.db.platform.h2.H2DatabasePlatform;
-import org.jumpmind.db.platform.hana.HanaDatabasePlatform;
 import org.jumpmind.db.platform.hbase.HbasePlatform;
 import org.jumpmind.db.platform.hsqldb.HsqlDbDatabasePlatform;
 import org.jumpmind.db.platform.hsqldb2.HsqlDb2DatabasePlatform;
@@ -124,7 +123,6 @@ public class JdbcDatabasePlatformFactory implements IDatabasePlatformFactory {
         addPlatform(platforms, DatabaseNamesConstants.GENERIC, GenericJdbcDatabasePlatform.class);
         addPlatform(platforms, DatabaseNamesConstants.GREENPLUM, GreenplumPlatform.class);
         addPlatform(platforms, DatabaseNamesConstants.H2, H2DatabasePlatform.class);
-        addPlatform(platforms, DatabaseNamesConstants.HANA, HanaDatabasePlatform.class);
         addPlatform(platforms, DatabaseNamesConstants.HBASE, HbasePlatform.class);
         addPlatform(platforms, DatabaseNamesConstants.HSQLDB, HsqlDbDatabasePlatform.class);
         addPlatform(platforms, DatabaseNamesConstants.HSQLDB2, HsqlDb2DatabasePlatform.class);
@@ -161,7 +159,6 @@ public class JdbcDatabasePlatformFactory implements IDatabasePlatformFactory {
         jdbcSubProtocolToPlatform.put(DuckDbDatabasePlatform.JDBC_SUBPROTOCOL, DuckDbDatabasePlatform.class);
         jdbcSubProtocolToPlatform.put(FirebirdDatabasePlatform.JDBC_SUBPROTOCOL, FirebirdDatabasePlatform.class);
         jdbcSubProtocolToPlatform.put(H2DatabasePlatform.JDBC_SUBPROTOCOL, H2DatabasePlatform.class);
-        jdbcSubProtocolToPlatform.put(HanaDatabasePlatform.JDBC_SUBPROTOCOL, HanaDatabasePlatform.class);
         jdbcSubProtocolToPlatform.put(HbasePlatform.JDBC_SUBPROTOCOL, HbasePlatform.class);
         jdbcSubProtocolToPlatform.put(HsqlDbDatabasePlatform.JDBC_SUBPROTOCOL, HsqlDbDatabasePlatform.class);
         jdbcSubProtocolToPlatform.put(InformixDatabasePlatform.JDBC_SUBPROTOCOL, InformixDatabasePlatform.class);

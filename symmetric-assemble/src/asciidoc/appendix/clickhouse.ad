@@ -13,15 +13,14 @@ Use `symadmin module install clickhouse` to install driver files, or copy your o
 
 ClickHouse is a column-oriented database for analytics. SymmetricDS supports ClickHouse, including ClickHouse Cloud, as a write-only target, where
 changes from another database are loaded into ClickHouse tables. Capturing changes from ClickHouse and using it as a
-source are not supported, and neither is a bulk loader.
+source are not supported. Inserts are loaded in JDBC batches, which is how ClickHouse is bulk loaded.
 
 ==== Setup
 
 ClickHouse runs as a write-only node in SymmetricDS.  See <<Write-Only>> for details on setting up a write-only node in SymmetricDS.
 
-Add ClickHouse with the Connect Database Wizard by selecting *ClickHouse* as the type. SymmetricDS Pro selects the ClickHouse data
-loader for every channel that uses the `default` or `bulk` data loader type, which includes the `reload` channel. The ClickHouse data loader
-is what makes updates and deletes work and what clears a table before a reload, so the data loader type of a channel does not need to be changed.
+Add ClickHouse with the Connect Database Wizard by selecting *ClickHouse* as the type. The `reload` channel uses the ClickHouse bulk loader,
+which loads inserts in JDBC batches, so the data loader type of the channel does not need to be changed.
 
 Add ClickHouse Cloud by selecting *ClickHouse Cloud* as the type. Enter the host name of the service, the database name, and the user and
 password of the service. The connection uses TLS on port 8443, so the URL ends with `ssl=true`, for example
@@ -135,6 +134,25 @@ mostly sends inserts suits ClickHouse best.
 The initial load creates missing tables and loads rows with insert statements. A reload clears the target table first with the statement from
 the `initial.load.delete.first.sql` parameter, which is `delete from %s` by default. ClickHouse does not accept a `DELETE` without a `WHERE`
 clause, so SymmetricDS runs `truncate table` instead. A custom statement that has a `WHERE` clause is run as it is.
+
+==== Batched Inserts
+
+ClickHouse is fastest when it receives many rows in one insert. The ClickHouse driver sends a JDBC batch as a
+single multi-row insert, so SymmetricDS loads the inserts of a bulk channel, which includes the `reload` channel, as JDBC batches of
+rows instead of one statement per row.
+
+* A JDBC batch is sent every `dataloader.max.rows.before.commit` rows, which is 10,000 by default. A larger value sends fewer and larger
+inserts. The `db.jdbc.bulk.execute.batch.size` parameter does not apply to ClickHouse.
+* An insert that fits in one block of the server, which is about a million rows by default (the ClickHouse `max_insert_block_size` setting),
+is stored as a unit. When one row in it is rejected, none of the rows of that insert are stored. A larger `dataloader.max.rows.before.commit`
+makes ClickHouse store the insert one block at a time, so a failure can leave part of it stored, and the retry then loads those rows a second time.
+A large value also holds more rows in memory until they are sent.
+* Updates, deletes, and SQL statements are not batched. The rows that are waiting are sent first, so the order of changes is kept.
+
+When a SymmetricDS batch fails to load with JDBC batches, SymmetricDS logs a message and loads the whole SymmetricDS batch again with the
+default writer, which sends one insert per row. This is much slower, so a large SymmetricDS batch can take many hours. The rows that
+earlier JDBC batches of the failed attempt already stored are not rolled back, so the retry loads them a second time. Fix the data that is
+rejected and use smaller SymmetricDS batches on a channel when this is a concern.
 
 ==== Limitations
 

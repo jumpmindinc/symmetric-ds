@@ -20,11 +20,14 @@
  */
 package org.jumpmind.symmetric.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,6 +62,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
+import org.jumpmind.db.platform.DatabaseNamesConstants;
+import org.jumpmind.db.platform.DdlException;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlReadCursor;
 import org.jumpmind.db.sql.ISqlTemplate;
@@ -526,6 +531,24 @@ class DataExtractorServiceTest {
     }
 
     @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_queriesBySourceAndTarget() {
+        ExtractRequest request = new ExtractRequest();
+        when(sqlTemplate.query(any(String.class), any(), eq(LOAD_ID), eq("store2"), eq("hub"))).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(LOAD_ID, "store2", "hub"));
+    }
+
+    @Test
+    void testGetTablesForExtractByLoadIdAndSourceNodeIdAndNodeId_withTransaction_queriesThroughTransaction() {
+        ExtractRequest request = new ExtractRequest();
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        when(transaction.query(any(String.class), any(), aryEq(new Object[] { LOAD_ID, "store2", "hub" }), isNull())).thenReturn(List.of(request));
+        DataExtractorService extractorService = new DataExtractorService(engine);
+        assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndSourceNodeIdAndNodeId(transaction, LOAD_ID, "store2", "hub"));
+        verifyNoInteractions(sqlTemplate);
+    }
+
+    @Test
     void testGetTablesForExtractByLoadIdAndNodeId_withTransaction_queriesThroughTransaction() {
         ExtractRequest request = new ExtractRequest();
         ISqlTransaction transaction = mock(ISqlTransaction.class);
@@ -533,6 +556,24 @@ class DataExtractorServiceTest {
         DataExtractorService extractorService = new DataExtractorService(engine);
         assertEquals(List.of(request), extractorService.getTablesForExtractByLoadIdAndNodeId(transaction, LOAD_ID, "target"));
         verifyNoInteractions(sqlTemplate);
+    }
+
+    @Test
+    void verifyDdlBuilderAvailable_databaseTypeHasNoDdlBuilder_throwsIllegalStateExceptionNamingTheNode() {
+        Node node = new Node("node1", "group1");
+        node.setDatabaseType("unmapped");
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> service.verifyDdlBuilderAvailable(node));
+        assertEquals("No DDL builder is available for database 'unmapped'. "
+                + "Databases that are not part of SymmetricDS open source require SymmetricDS Pro. "
+                + "Please check the database type setting for node 'node1'", exception.getMessage());
+        assertInstanceOf(DdlException.class, exception.getCause());
+    }
+
+    @Test
+    void verifyDdlBuilderAvailable_databaseTypeHasDdlBuilder_doesNotThrow() {
+        Node node = new Node("node1", "group1");
+        node.setDatabaseType(DatabaseNamesConstants.MYSQL);
+        assertDoesNotThrow(() -> service.verifyDdlBuilderAvailable(node));
     }
 
     @Test
@@ -973,5 +1014,11 @@ class DataExtractorServiceTest {
         rule.setTargetTableName(tableName);
         rule.addTransformColumn(column);
         return rule;
+    }
+
+    @Test
+    void buildDeleteIncomingBatchRangeSql_escapesQuotedNodeId() {
+        assertEquals("delete from sym_incoming_batch where node_id = 'a''b' and batch_id between 10 and 20",
+                DataExtractorService.buildDeleteIncomingBatchRangeSql("sym_incoming_batch", "a'b", 10, 20));
     }
 }

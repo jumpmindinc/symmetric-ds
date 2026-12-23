@@ -314,5 +314,7 @@ include::appendix/mode-log-based.ad[]
 
 include::appendix/mode-time-based.ad[]
 
+include::appendix/mode-rest-source.ad[]
+
 include::appendix/mode-write-only.ad[]
 endif::pro[]

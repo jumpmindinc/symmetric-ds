@@ -59,6 +59,10 @@ public class JobManager extends AbstractService implements IJobManager {
         this.taskScheduler.initialize();
     }
 
+    protected ThreadPoolTaskScheduler getTaskScheduler() {
+        return taskScheduler;
+    }
+
     protected JobCreator getJobCreator() {
         if (jobCreator == null) {
             jobCreator = AppUtils.newInstance(JobCreator.class, JobCreator.class);

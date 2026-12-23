@@ -20,6 +20,8 @@
  */
 package org.jumpmind.symmetric.service;
 
+import java.util.Map;
+
 import org.jumpmind.db.sql.ISqlTransaction;
 
 public interface IContextService {
@@ -34,6 +36,11 @@ public interface IContextService {
     public long getLong(String name, long defaultVal);
 
     public String getString(String key);
+
+    /**
+     * @return the values of all names that start with the prefix, by name
+     */
+    public Map<String, String> getStrings(String namePrefix);
 
     public int insert(ISqlTransaction transaction, String name, String value);
 

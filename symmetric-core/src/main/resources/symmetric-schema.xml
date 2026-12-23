@@ -460,7 +460,7 @@
         <column name="sym_data_size" type="BIGINT" description="The current size of the sym_data table.  This field is updated as part of the heartbeat job if the heartbeat.update.node.with.batch.status property is set to true." />
         <column name="created_at_node_id" type="VARCHAR" size="50"  description="The node_id of the node where this node was created. This is typically filled automatically with the node_id found in node_identity where registration was opened for the node. " />
         <column name="deployment_type" type="VARCHAR" size="50"  description="An indicator as to the type of SymmetricDS software that is running.  Possible values are, but not limited to: engine, standalone, war, professional, mobile" />
-        <column name="deployment_sub_type" type="VARCHAR" size="50" description="An indicator as to the deployment sub type of the node.  Possible values are, but not limited to: load-only" />
+        <column name="deployment_sub_type" type="VARCHAR" size="50" description="An indicator as to the deployment sub type of the node.  Possible values are, but not limited to: trigger-based, load-only, extract-only, log-based, time-based, rest-source" />
     </table>
 
     <table name="node_channel_ctl" description="Used to ignore or suspend a channel. A channel that is ignored will have its data_events batched and they will immediately be marked as 'OK' without sending them. A channel that is suspended is skipped when batching data_events.">

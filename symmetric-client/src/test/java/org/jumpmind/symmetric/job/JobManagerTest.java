@@ -54,6 +54,7 @@ import org.jumpmind.symmetric.service.IParameterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
  * Tests for JobManager.
@@ -84,6 +85,13 @@ class JobManagerTest {
         when(parameterService.getNodeGroupId()).thenReturn("test-group");
         when(parameterService.getInt(anyString())).thenReturn(10000);
         jobManager = new JobManager(engine);
+    }
+
+    @Test
+    void testGetTaskScheduler_returnsSchedulerNamedAfterEngine() {
+        ThreadPoolTaskScheduler scheduler = jobManager.getTaskScheduler();
+        assertNotNull(scheduler, "Task scheduler should not be null");
+        assertEquals("test-engine-job-", scheduler.getThreadNamePrefix());
     }
 
     @Test

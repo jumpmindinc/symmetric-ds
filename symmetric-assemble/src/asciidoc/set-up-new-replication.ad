@@ -226,11 +226,12 @@ This screen contains an overview of every undeployed endpoint. Each endpoint has
 
 The external ID setting should be set to a name that will be used to refer to the individual endpoint. By default, it is the same as the group ID, which refers to the group that will contain this endpoint.
 
-The capture type setting determines how SymmetricDS will capture changes to the endpoint. There are four options for capture type, though some endpoint types do not support all four:
+The capture type setting determines how SymmetricDS will capture changes to the endpoint. There are five options for capture type, though some endpoint types do not support all five:
 
 * <<Trigger-based>> - Triggers installed and maintained by SymmetricDS to capture changes.
 * <<Log-based>> - Endpoint providers transaction logs are read to capture changes.
 * <<Time-based,Time-based (read-only)>> - A timestamp column or a single column numeric value is used to capture changes.
+* <<REST-Source,REST (read-only)>> - The modified stamp of each record in the API of Salesforce or ServiceNow is polled to capture changes. Only Salesforce and ServiceNow endpoints offer it.
 * <<Write-Only,None (write-only)>> - A node that will only act as a target and will not capture changes.
 
 [.float-group]

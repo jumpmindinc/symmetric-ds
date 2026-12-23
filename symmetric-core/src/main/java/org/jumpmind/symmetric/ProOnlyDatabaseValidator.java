@@ -32,13 +32,14 @@ import org.jumpmind.db.platform.IDatabasePlatform;
  * run against SymmetricDS open source.
  */
 public class ProOnlyDatabaseValidator {
-    private static final List<CloudDatabase> CLOUD_DATABASES = List.of(
-            new CloudDatabase(DatabaseNamesConstants.AURORA_POSTGRESQL, "AWS Aurora PostgreSQL"),
-            new CloudDatabase(DatabaseNamesConstants.AZURE_POSTGRESQL, "Azure Database for PostgreSQL"),
-            new CloudDatabase(DatabaseNamesConstants.CLOUDSQL_POSTGRESQL, "Google Cloud SQL for PostgreSQL"),
-            new CloudDatabase(DatabaseNamesConstants.AURORA_MYSQL, "AWS Aurora MySQL"),
-            new CloudDatabase(DatabaseNamesConstants.CLOUDSQL_MYSQL, "Google Cloud SQL for MySQL"),
-            new CloudDatabase(DatabaseNamesConstants.MOTHERDUCK, "MotherDuck"));
+    private static final List<ProOnlyDatabase> PRO_ONLY_DATABASES = List.of(
+            new ProOnlyDatabase(DatabaseNamesConstants.AURORA_POSTGRESQL, "AWS Aurora PostgreSQL"),
+            new ProOnlyDatabase(DatabaseNamesConstants.AZURE_POSTGRESQL, "Azure Database for PostgreSQL"),
+            new ProOnlyDatabase(DatabaseNamesConstants.CLOUDSQL_POSTGRESQL, "Google Cloud SQL for PostgreSQL"),
+            new ProOnlyDatabase(DatabaseNamesConstants.AURORA_MYSQL, "AWS Aurora MySQL"),
+            new ProOnlyDatabase(DatabaseNamesConstants.CLOUDSQL_MYSQL, "Google Cloud SQL for MySQL"),
+            new ProOnlyDatabase(DatabaseNamesConstants.MOTHERDUCK, "MotherDuck"),
+            new ProOnlyDatabase(DatabaseNamesConstants.HANA, "SAP HANA"));
     private final IDatabasePlatform platform;
 
     public ProOnlyDatabaseValidator(IDatabasePlatform platform) {
@@ -48,8 +49,8 @@ public class ProOnlyDatabaseValidator {
     public void validate() {
         DatabaseVersion dbVersion = platform.getDatabaseVersion();
         String dbVersionName = dbVersion != null ? dbVersion.getName() : null;
-        for (CloudDatabase cloudDatabase : CLOUD_DATABASES) {
-            cloudDatabase.checkIfFellBackToOpenSource(dbVersionName, platform.getName());
+        for (ProOnlyDatabase proOnlyDatabase : PRO_ONLY_DATABASES) {
+            proOnlyDatabase.checkIfFellBackToOpenSource(dbVersionName, platform.getName());
         }
         if (platform instanceof AbstractDatabasePlatform abstractDbPlatform && abstractDbPlatform.isDedicatedPlatform()) {
             return;
@@ -66,7 +67,7 @@ public class ProOnlyDatabaseValidator {
         }
     }
 
-    private record CloudDatabase(String name, String vendorDescription) {
+    private record ProOnlyDatabase(String name, String vendorDescription) {
         void checkIfFellBackToOpenSource(String dbVersionName, String platformName) {
             if (name.equalsIgnoreCase(dbVersionName) && !name.equalsIgnoreCase(platformName)) {
                 throw new SymmetricException(
