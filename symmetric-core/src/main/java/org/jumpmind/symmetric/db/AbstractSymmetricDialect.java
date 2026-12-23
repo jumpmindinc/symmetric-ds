@@ -55,7 +55,10 @@ import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.symmetric.Version;
 import org.jumpmind.symmetric.common.Constants;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.db.schema.AddExtraTablesCustomizer;
+import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
 import org.jumpmind.symmetric.db.schema.SymmetricSchemaLoader;
+import org.jumpmind.symmetric.db.schema.TablePrefixCustomizer;
 import org.jumpmind.symmetric.ext.IDatabaseInstallStatementListener;
 import org.jumpmind.symmetric.ext.IDatabaseUpgradeListener;
 import org.jumpmind.symmetric.io.data.CsvUtils;
@@ -664,7 +667,23 @@ abstract public class AbstractSymmetricDialect implements ISymmetricDialect {
 
     @Override
     public Database readSymmetricSchemaFromXml() {
-        return new SymmetricSchemaLoader(platform, parameterService).load();
+        return new SymmetricSchemaLoader(platform, createSchemaPipeline()).load();
+    }
+
+    @Override
+    public List<String> getSchemaParameterNames() {
+        return createSchemaPipeline().stream().flatMap(customizer -> customizer.getParameterNames().stream()).distinct().toList();
+    }
+
+    protected List<IDbSchemaCustomizer> createSchemaCustomizers() {
+        return new ArrayList<>();
+    }
+
+    private List<IDbSchemaCustomizer> createSchemaPipeline() {
+        List<IDbSchemaCustomizer> customizers = new ArrayList<>(createSchemaCustomizers());
+        customizers.add(new TablePrefixCustomizer(platform, parameterService.getTablePrefix()));
+        customizers.add(new AddExtraTablesCustomizer(platform, parameterService));
+        return customizers;
     }
 
     public Database readSymmetricSchemaFromDatabase() {

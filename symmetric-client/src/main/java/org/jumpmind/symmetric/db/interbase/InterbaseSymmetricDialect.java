@@ -20,14 +20,10 @@
  */
 package org.jumpmind.symmetric.db.interbase;
 
-import java.sql.Types;
 import java.util.List;
 
-import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
-import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Database;
-import org.jumpmind.db.model.TypeMap;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.db.sql.mapper.StringMapper;
@@ -35,6 +31,8 @@ import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.symmetric.db.AbstractSymmetricDialect;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.db.SequenceIdentifier;
+import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
+import org.jumpmind.symmetric.db.schema.InterbaseTriggerDescriptionCustomizer;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.springframework.jdbc.UncategorizedSQLException;
@@ -229,18 +227,10 @@ public class InterbaseSymmetricDialect extends AbstractSymmetricDialect implemen
     }
 
     @Override
-    public Database readSymmetricSchemaFromXml() {
-        Database db = super.readSymmetricSchemaFromXml();
-        // Change sym_trigger table column description to only allow 1024 characters to make row width less than 64K characters
-        String prefix = parameterService.getTablePrefix();
-        if (StringUtils.isNotBlank(prefix) && !prefix.endsWith("_")) {
-            prefix = prefix + "_";
-        }
-        Column description = db.findTable(prefix + "trigger").findColumn("description");
-        description.setJdbcTypeCode(Types.VARCHAR);
-        description.setMappedType(TypeMap.VARCHAR);
-        description.setSize("1024");
-        return db;
+    protected List<IDbSchemaCustomizer> createSchemaCustomizers() {
+        List<IDbSchemaCustomizer> customizers = super.createSchemaCustomizers();
+        customizers.add(new InterbaseTriggerDescriptionCustomizer());
+        return customizers;
     }
 
     @Override

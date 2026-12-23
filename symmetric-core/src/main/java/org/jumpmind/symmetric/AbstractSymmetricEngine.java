@@ -29,6 +29,7 @@ import java.net.URI;
 import java.net.URL;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -40,6 +41,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.security.UnrecoverableKeyException;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.jumpmind.db.io.DatabaseXmlUtil;
@@ -1796,7 +1798,11 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     }
 
     protected String computeCurrentDbParamsHash() {
-        int hashDbParams = parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS);
+        String[] parameterNames = Stream
+                .concat(Arrays.stream(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS), symmetricDialect.getSchemaParameterNames().stream())
+                .distinct()
+                .toArray(String[]::new);
+        int hashDbParams = parameterService.hashParameterValues(parameterNames);
         return "0x" + Integer.toHexString(hashDbParams);
     }
 
