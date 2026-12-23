@@ -440,21 +440,21 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         List<TriggerHistory> listToReturn = new ArrayList<>();
         List<TriggerHistory> triggerHistories = getActiveTriggerHistories();
         if (triggerHistories != null && !triggerHistories.isEmpty()) {
+            boolean isIgnoreCaseEnabled = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE);
             for (TriggerHistory triggerHistory : triggerHistories) {
                 boolean matches = true;
                 if (StringUtils.isNotBlank(catalogName)) {
-                    matches = catalogName.equals(StringUtils.isNotBlank(triggerHistory.getSourceCatalogName()) ? triggerHistory.getSourceCatalogName()
-                            : platform.getDefaultCatalog());
+                    matches = isNameMatch(catalogName, StringUtils.isNotBlank(triggerHistory.getSourceCatalogName())
+                            ? triggerHistory.getSourceCatalogName()
+                            : platform.getDefaultCatalog(), isIgnoreCaseEnabled);
                 }
                 if (matches && StringUtils.isNotBlank(schemaName)) {
-                    matches = schemaName.equals(StringUtils.isNotBlank(triggerHistory.getSourceSchemaName()) ? triggerHistory.getSourceSchemaName()
-                            : platform.getDefaultSchema());
+                    matches = isNameMatch(schemaName, StringUtils.isNotBlank(triggerHistory.getSourceSchemaName())
+                            ? triggerHistory.getSourceSchemaName()
+                            : platform.getDefaultSchema(), isIgnoreCaseEnabled);
                 }
                 if (matches && StringUtils.isNotBlank(tableName)) {
-                    boolean ignoreCase = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE) &&
-                            !FormatUtils.isMixedCase(tableName);
-                    matches = ignoreCase ? triggerHistory.getSourceTableName().equalsIgnoreCase(tableName)
-                            : triggerHistory.getSourceTableName().equals(tableName);
+                    matches = isNameMatch(tableName, triggerHistory.getSourceTableName(), isIgnoreCaseEnabled);
                 }
                 if (matches) {
                     listToReturn.add(triggerHistory);
@@ -462,6 +462,13 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             }
         }
         return listToReturn;
+    }
+
+    private static boolean isNameMatch(String name, String historyName, boolean isIgnoreCaseEnabled) {
+        if (isIgnoreCaseEnabled && !FormatUtils.isMixedCase(name)) {
+            return name.equalsIgnoreCase(historyName);
+        }
+        return name.equals(historyName);
     }
 
     @Override
@@ -2060,10 +2067,12 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             if (catalogNames.isEmpty()) {
                 catalogNames.add(null);
             }
+        } else if (isBlank(trigger.getSourceCatalogName())) {
+            catalogNames.add(sourcePlatform.getDefaultCatalog());
+        } else if (ignoreCase && trigger.isSourceTableNameWildCarded()) {
+            catalogNames.add(findNameIgnoringCase(sourcePlatform.getDdlReader().getCatalogNames(), trigger.getSourceCatalogNameUnescaped()));
         } else {
-            catalogNames.add(isBlank(trigger.getSourceCatalogName())
-                    ? sourcePlatform.getDefaultCatalog()
-                    : trigger.getSourceCatalogNameUnescaped());
+            catalogNames.add(trigger.getSourceCatalogNameUnescaped());
         }
         return catalogNames;
     }
@@ -2079,12 +2088,25 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             if (schemaNames.isEmpty()) {
                 schemaNames.add(null);
             }
+        } else if (isBlank(trigger.getSourceSchemaName())) {
+            schemaNames.add(sourcePlatform.getDefaultSchema());
+        } else if (ignoreCase && trigger.isSourceTableNameWildCarded()) {
+            schemaNames.add(findNameIgnoringCase(sourcePlatform.getDdlReader().getSchemaNames(catalogName), trigger.getSourceSchemaNameUnescaped()));
         } else {
-            schemaNames.add(isBlank(trigger.getSourceSchemaName())
-                    ? sourcePlatform.getDefaultSchema()
-                    : trigger.getSourceSchemaNameUnescaped());
+            schemaNames.add(trigger.getSourceSchemaNameUnescaped());
         }
         return schemaNames;
+    }
+
+    static String findNameIgnoringCase(List<String> existingNames, String name) {
+        if (existingNames != null && !existingNames.contains(name)) {
+            for (String existingName : existingNames) {
+                if (name.equalsIgnoreCase(existingName)) {
+                    return existingName;
+                }
+            }
+        }
+        return name;
     }
 
     private Set<Relation> resolveRelationsForSchema(Trigger trigger, List<Trigger> triggers, IDatabasePlatform sourcePlatform,
