@@ -71,8 +71,8 @@ import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.DdlBuilderFactory;
+import org.jumpmind.db.platform.DdlException;
 import org.jumpmind.db.platform.IDatabasePlatform;
-import org.jumpmind.db.platform.IDdlBuilder;
 import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.db.sql.SqlUtils;
@@ -464,14 +464,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
             NodeChannels nodeChannels = configurationService.getSuspendIgnoreChannelLists(targetNode.getNodeId());
             List<OutgoingBatch> activeBatches = filterBatchesForExtraction(batches, nodeChannels, null, targetNode);
             if (activeBatches.size() > 0) {
-                IDdlBuilder builder = DdlBuilderFactory.getInstance().create(targetNode.getDatabaseType());
-                if (builder == null) {
-                    throw new IllegalStateException(
-                            "Could not find a ddl builder registered for the database type of "
-                                    + targetNode.getDatabaseType()
-                                    + ".  Please check the database type setting for node '"
-                                    + targetNode.getNodeId() + "'");
-                }
+                verifyDdlBuilderAvailable(targetNode);
                 StructureDataWriter writer = new StructureDataWriter(
                         symmetricDialect.getPlatform(), targetNode.getDatabaseType(), payloadType,
                         useDelimiterIdentifiers, symmetricDialect.getBinaryEncoding(),
@@ -490,6 +483,14 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
             }
         }
         return Collections.emptyList();
+    }
+
+    void verifyDdlBuilderAvailable(Node targetNode) {
+        try {
+            DdlBuilderFactory.getInstance().createRequired(targetNode.getDatabaseType());
+        } catch (DdlException e) {
+            throw new IllegalStateException(e.getMessage() + " Please check the database type setting for node '" + targetNode.getNodeId() + "'", e);
+        }
     }
 
     @Override
