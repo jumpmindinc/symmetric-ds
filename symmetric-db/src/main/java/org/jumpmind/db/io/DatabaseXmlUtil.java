@@ -154,16 +154,13 @@ public class DatabaseXmlUtil {
     public static Database read(Reader reader, boolean validate) {
         try {
             boolean done = false;
-            Database database = null;
+            Database database = new Database();
             boolean isElementFound = false;
             XmlPullParser parser = XmlPullParserFactory.newInstance().newPullParser();
             parser.setInput(reader);
             int eventType = parser.getEventType();
             while (eventType != XmlPullParser.END_DOCUMENT && !done) {
                 switch (eventType) {
-                    case XmlPullParser.START_DOCUMENT:
-                        database = new Database();
-                        break;
                     case XmlPullParser.START_TAG:
                         isElementFound = true;
                         String name = parser.getName();

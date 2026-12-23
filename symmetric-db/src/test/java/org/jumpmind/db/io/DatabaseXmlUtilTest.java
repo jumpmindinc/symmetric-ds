@@ -146,7 +146,8 @@ public class DatabaseXmlUtilTest {
                     "<database name=\"a\"><table name=t></table></database>", "<database name=\"a\"><table name=\"t\">",
                     "<database name=\"a\">", "<database name=\"a\"><table name=\"t\"></table>", "not xml", "" })
     void testReadRejectsInvalidDocument(String xml) {
-        assertThrows(DatabaseXmlParseException.class, () -> DatabaseXmlUtil.read(new StringReader(xml)));
+        StringReader reader = new StringReader(xml);
+        assertThrows(DatabaseXmlParseException.class, () -> DatabaseXmlUtil.read(reader));
     }
 
     @ParameterizedTest
