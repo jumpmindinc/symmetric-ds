@@ -24,6 +24,7 @@ import java.util.List;
 
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.model.View;
 import org.jumpmind.db.platform.IDatabasePlatform;
 
 public abstract class AbstractDbSchemaLoader implements IDbSchemaLoader {
@@ -39,14 +40,17 @@ public abstract class AbstractDbSchemaLoader implements IDbSchemaLoader {
     public Database load() {
         Database database = new Database();
         for (String resourceName : getSchemaResourceNames()) {
-            addTables(database, loadResource(resourceName));
+            addRelations(database, loadResource(resourceName));
         }
         return database;
     }
 
-    protected void addTables(Database database, Database source) {
+    protected void addRelations(Database database, Database source) {
         for (Table table : source.getTables()) {
             database.addTable(table);
+        }
+        for (View view : source.getViews()) {
+            database.addView(view);
         }
     }
 

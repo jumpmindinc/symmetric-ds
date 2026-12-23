@@ -30,6 +30,7 @@ import java.util.List;
 
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.model.View;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.common.ParameterConstants;
@@ -101,6 +102,19 @@ class SymmetricSchemaLoaderTest {
         Database database = databaseOf("a");
         new AddExtraTablesCustomizer(platform, parameterService).customize(database);
         assertEquals(List.of("a", "extra"), tableNames(database));
+    }
+
+    @Test
+    void testAddExtraViews() {
+        View view = new View();
+        view.setName("extra_view");
+        Database extraDatabase = new Database();
+        extraDatabase.addView(view);
+        when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(EXTRA_RESOURCE);
+        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenReturn(extraDatabase);
+        Database database = databaseOf("a");
+        new AddExtraTablesCustomizer(platform, parameterService).customize(database);
+        assertEquals("extra_view", database.getViews()[0].getName());
     }
 
     @ParameterizedTest
