@@ -21,6 +21,7 @@
 package org.jumpmind.symmetric.db.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.when;
 import java.util.Arrays;
 import java.util.List;
 
+import org.jumpmind.db.io.DatabaseXmlParseException;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.model.View;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SymmetricSchemaLoaderTest {
     private static final String EXTRA_RESOURCE = "/extra-tables.xml";
@@ -78,6 +81,13 @@ class SymmetricSchemaLoaderTest {
     void testLoadWithPlatformOnly() {
         Database database = new SymmetricSchemaLoader(platform).load();
         assertEquals(List.of("a", "b"), tableNames(database));
+    }
+
+    @Test
+    void testLoadFailsOnUnparsableConsoleSchema() {
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true))
+                .thenThrow(new DatabaseXmlParseException("bad xml"));
+        assertThrows(DatabaseXmlParseException.class, () -> new SymmetricSchemaLoader(platform).load());
     }
 
     @Test
@@ -126,10 +136,11 @@ class SymmetricSchemaLoaderTest {
         assertEquals(List.of("a"), tableNames(database));
     }
 
-    @Test
-    void testAddExtraTablesSkipsUnreadableResource() {
+    @ParameterizedTest
+    @ValueSource(classes = { IoException.class, DatabaseXmlParseException.class })
+    void testAddExtraTablesSkipsUnreadableResource(Class<? extends IoException> exceptionClass) {
         when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(EXTRA_RESOURCE);
-        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenThrow(new IllegalStateException("bad xml"));
+        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenThrow(mock(exceptionClass));
         Database database = databaseOf("a");
         new AddExtraTablesCustomizer(platform, parameterService).customize(database);
         assertEquals(List.of("a"), tableNames(database));

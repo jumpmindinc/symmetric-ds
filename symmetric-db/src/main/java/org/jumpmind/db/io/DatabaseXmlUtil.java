@@ -155,6 +155,7 @@ public class DatabaseXmlUtil {
         try {
             boolean done = false;
             Database database = null;
+            boolean isElementFound = false;
             XmlPullParser parser = XmlPullParserFactory.newInstance().newPullParser();
             parser.setInput(reader);
             int eventType = parser.getEventType();
@@ -164,6 +165,7 @@ public class DatabaseXmlUtil {
                         database = new Database();
                         break;
                     case XmlPullParser.START_TAG:
+                        isElementFound = true;
                         String name = parser.getName();
                         if (name.equalsIgnoreCase("database")) {
                             for (int i = 0; i < parser.getAttributeCount(); i++) {
@@ -200,15 +202,31 @@ public class DatabaseXmlUtil {
                 }
                 eventType = parser.next();
             }
+            if (!done) {
+                checkDocumentComplete(parser, isElementFound);
+            }
             if (validate) {
                 database.initialize();
             }
             return database;
         } catch (XmlPullParserException e) {
-            throw new IoException(e);
+            throw invalidXml(e);
         } catch (IOException e) {
             throw new IoException(e);
         }
+    }
+
+    private static void checkDocumentComplete(XmlPullParser parser, boolean isElementFound) {
+        if (!isElementFound) {
+            throw new DatabaseXmlParseException("Invalid database XML: the document has zero elements");
+        }
+        if (parser.getDepth() > 0) {
+            throw new DatabaseXmlParseException("Invalid database XML: the document ends with unclosed elements");
+        }
+    }
+
+    private static DatabaseXmlParseException invalidXml(XmlPullParserException e) {
+        return new DatabaseXmlParseException("Invalid database XML: " + e.getMessage(), e);
     }
 
     public static Table nextTable(XmlPullParser parser) {
@@ -236,7 +254,7 @@ public class DatabaseXmlUtil {
             }
             return context.table;
         } catch (XmlPullParserException e) {
-            throw new IoException(e);
+            throw invalidXml(e);
         } catch (IOException e) {
             throw new IoException(e);
         }
@@ -600,7 +618,9 @@ public class DatabaseXmlUtil {
                 eventType = parser.next();
             }
             return view;
-        } catch (XmlPullParserException | IOException e) {
+        } catch (XmlPullParserException e) {
+            throw invalidXml(e);
+        } catch (IOException e) {
             throw new IoException(e);
         }
     }

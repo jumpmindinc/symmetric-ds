@@ -28,6 +28,7 @@ import static org.mockito.Mockito.when;
 import java.util.Arrays;
 import java.util.List;
 
+import org.jumpmind.db.io.DatabaseXmlParseException;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.model.View;
@@ -86,6 +87,13 @@ class AbstractDbSchemaLoaderTest {
     void testLoadFailsOnMissingResource() {
         when(platform.readDatabaseFromXml("/first.xml", true)).thenThrow(new IoException("missing"));
         assertThrows(IoException.class, loader::load);
+    }
+
+    @Test
+    void testLoadReportsResourceNameOnParseError() {
+        when(platform.readDatabaseFromXml("/first.xml", true)).thenThrow(new DatabaseXmlParseException("bad tag"));
+        DatabaseXmlParseException ex = assertThrows(DatabaseXmlParseException.class, loader::load);
+        assertEquals("Unable to parse schema resource /first.xml. bad tag", ex.getMessage());
     }
 
     @Test
