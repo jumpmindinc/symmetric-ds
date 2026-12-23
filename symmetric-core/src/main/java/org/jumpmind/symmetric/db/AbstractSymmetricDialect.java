@@ -666,7 +666,7 @@ abstract public class AbstractSymmetricDialect implements ISymmetricDialect {
     }
 
     @Override
-    public Database readSymmetricSchemaFromXml() {
+    public final Database readSymmetricSchemaFromXml() {
         return new SymmetricSchemaLoader(platform, createSchemaPipeline()).load();
     }
 
