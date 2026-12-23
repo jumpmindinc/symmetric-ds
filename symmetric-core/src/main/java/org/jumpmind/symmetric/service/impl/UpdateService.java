@@ -234,9 +234,9 @@ public class UpdateService extends AbstractService implements IUpdateService {
         envSection.set("nodeId", node.getNodeId()).set("nodeGroupId", node.getNodeGroupId()).set("hostname", AppUtils.getHostName())
                 .set("ipAddress", AppUtils.getIpAddress()).set("osProcessors", osBean.getAvailableProcessors())
                 .set("osName", System.getProperty("os.name")).set("osArch", System.getProperty("os.arch"))
-                .set("osVersion", System.getProperty("os.version")).set("jvmTitle", Runtime.class.getPackage().getImplementationTitle())
-                .set("jvmVendor", Runtime.class.getPackage().getImplementationVendor())
-                .set("jvmVersion", Runtime.class.getPackage().getImplementationVersion()).set("jvmMemory", Runtime.getRuntime().maxMemory())
+                .set("osVersion", System.getProperty("os.version")).set("jvmTitle", System.getProperty("java.runtime.name"))
+                .set("jvmVendor", System.getProperty("java.vendor"))
+                .set("jvmVersion", System.getProperty("java.version")).set("jvmMemory", Runtime.getRuntime().maxMemory())
                 .set("nodes", engine.getNodeService().findAllNodeSecurity(true).size());
         addClusterFacts(envSection, node);
     }
