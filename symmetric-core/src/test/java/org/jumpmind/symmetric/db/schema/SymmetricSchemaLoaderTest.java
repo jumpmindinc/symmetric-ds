@@ -22,6 +22,7 @@ package org.jumpmind.symmetric.db.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,6 +35,7 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.jumpmind.db.io.DatabaseXmlParseException;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.IDatabasePlatform;
@@ -76,6 +78,22 @@ class SymmetricSchemaLoaderTest {
     }
 
     @Test
+    void testLoadFailsOnUnparsableConsoleSchema() {
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("a"));
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true))
+                .thenThrow(new DatabaseXmlParseException("bad xml"));
+        assertThrows(DatabaseXmlParseException.class, loader::load);
+    }
+
+    @Test
+    void testLoadSkipsMissingExtraTables() {
+        when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(EXTRA_RESOURCE);
+        when(platform.readDatabaseFromXml(anyString(), eq(true))).thenReturn(new Database());
+        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenThrow(new IoException("missing"));
+        assertEquals(0, loader.load().getTableCount());
+    }
+
+    @Test
     void testLoadSkipsExtraTablesWhenParameterBlank() {
         when(platform.readDatabaseFromXml(anyString(), eq(true))).thenReturn(new Database());
         when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(" ");
@@ -87,7 +105,7 @@ class SymmetricSchemaLoaderTest {
     void testLoadSkipsInvalidExtraTables() {
         when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(EXTRA_RESOURCE);
         when(platform.readDatabaseFromXml(anyString(), eq(true))).thenReturn(new Database());
-        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenThrow(new IllegalStateException("bad xml"));
+        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenThrow(new DatabaseXmlParseException("bad xml"));
         assertEquals(0, loader.load().getTableCount());
     }
 
