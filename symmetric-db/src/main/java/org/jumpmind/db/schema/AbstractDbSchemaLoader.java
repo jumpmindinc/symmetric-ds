@@ -22,6 +22,7 @@ package org.jumpmind.db.schema;
 
 import java.util.List;
 
+import org.jumpmind.db.io.DatabaseXmlParseException;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.model.View;
@@ -56,6 +57,10 @@ public abstract class AbstractDbSchemaLoader implements IDbSchemaLoader {
 
     /** Override to read from another kind of source or to tolerate a missing resource. */
     protected Database loadResource(String resourceName) {
-        return platform.readDatabaseFromXml(resourceName, true);
+        try {
+            return platform.readDatabaseFromXml(resourceName, true);
+        } catch (DatabaseXmlParseException ex) {
+            throw new DatabaseXmlParseException("Unable to parse schema resource " + resourceName + ". " + ex.getMessage(), ex);
+        }
     }
 }

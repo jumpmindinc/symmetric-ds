@@ -49,7 +49,7 @@ public class AddExtraTablesCustomizer implements IDbSchemaCustomizer {
             return;
         }
         try {
-            Database extraDatabase = new SymmetricSchemaLoader(platform).loadResource(extraTablesResource);
+            Database extraDatabase = platform.readDatabaseFromXml(extraTablesResource, true);
             for (Table table : extraDatabase.getTables()) {
                 database.addTable(table);
             }

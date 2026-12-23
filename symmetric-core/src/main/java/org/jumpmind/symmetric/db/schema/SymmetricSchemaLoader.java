@@ -22,6 +22,7 @@ package org.jumpmind.symmetric.db.schema;
 
 import java.util.List;
 
+import org.jumpmind.db.io.DatabaseXmlParseException;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.schema.AbstractDbSchemaLoader;
@@ -61,6 +62,8 @@ public class SymmetricSchemaLoader extends AbstractDbSchemaLoader {
     protected Database loadResource(String resourceName) {
         try {
             return super.loadResource(resourceName);
+        } catch (DatabaseXmlParseException ex) {
+            throw ex;
         } catch (IoException ex) {
             log.debug("Unable to read schema resource {}", resourceName, ex);
             return new Database();
