@@ -84,6 +84,14 @@ class SymmetricSchemaLoaderTest {
     }
 
     @Test
+    void testLoadFailsOnMissingSymmetricSchema() {
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true))
+                .thenThrow(new IoException("missing"));
+        SymmetricSchemaLoader schemaLoader = new SymmetricSchemaLoader(platform);
+        assertThrows(IoException.class, schemaLoader::load);
+    }
+
+    @Test
     void testLoadFailsOnUnparsableConsoleSchema() {
         when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true))
                 .thenThrow(new DatabaseXmlParseException("bad xml"));

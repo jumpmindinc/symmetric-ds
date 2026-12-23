@@ -65,7 +65,10 @@ public class SymmetricSchemaLoader extends AbstractDbSchemaLoader {
         } catch (DatabaseXmlParseException ex) {
             throw ex;
         } catch (IoException ex) {
-            log.debug("Unable to read schema resource {}", resourceName, ex);
+            if (!CONSOLE_SCHEMA_RESOURCE.equals(resourceName)) {
+                throw ex;
+            }
+            log.debug("Skipping optional schema resource {}", resourceName, ex);
             return new Database();
         }
     }
