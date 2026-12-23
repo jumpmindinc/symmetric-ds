@@ -39,6 +39,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.model.TypeMap;
 import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -173,7 +175,7 @@ public class LogSqlBuilder {
                     // Try Timestamp with time zone
                     date = FormatUtils.parseTimestampWithTimezone(object == null ? "" : object.toString());
                 } catch (Exception e) {
-                    log.debug("Failed to parse argument as a date " + object + " " + ex);
+                    log.debug("Failed to parse argument as a date {} {}", LogData.value(object), LogMasking.safeMessage(ex));
                     return "'" + object + "'";
                 }
             }
@@ -206,7 +208,7 @@ public class LogSqlBuilder {
             try {
                 bytes = IOUtils.toByteArray(((Blob) object).getBinaryStream());
             } catch (Exception ex) {
-                log.debug("Failed to convert to byte array " + object + " " + ex);
+                log.debug("Failed to convert to byte array {} {}", LogData.value(object), LogMasking.safeMessage(ex));
                 return "'" + object + "'";
             }
         } else {

@@ -46,6 +46,7 @@ import org.jumpmind.symmetric.io.data.transform.TransformColumnException;
 import org.jumpmind.symmetric.io.data.transform.TransformPoint;
 import org.jumpmind.symmetric.io.data.transform.TransformTable;
 import org.jumpmind.symmetric.io.data.transform.TransformedData;
+import org.jumpmind.util.LogData;
 import org.jumpmind.util.Statistics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -160,7 +161,7 @@ public class TransformWriter extends NestedDataWriter {
                 log.debug(
                         "{} transformation(s) started because of {} on {}.  The original row data was: {}",
                         new Object[] { activeTransforms.size(), eventType.toString(),
-                                this.sourceTable.getFullyQualifiedName(), sourceValues });
+                                this.sourceTable.getFullyQualifiedName(), LogData.row(sourceValues) });
             }
             List<TransformTable> transformTables = activeTransforms;
             if (eventType == DataEventType.DELETE) {
@@ -243,7 +244,7 @@ public class TransformWriter extends NestedDataWriter {
                                 new Object[] { targetData.getTargetDmlType().toString(),
                                         transformNumber,
                                         ArrayUtils.toString(targetData.getColumnNames()),
-                                        ArrayUtils.toString(targetData.getColumnValues()) });
+                                        LogData.text(ArrayUtils.toString(targetData.getColumnValues())) });
                     }
                     dataThatHasBeenTransformed.add(targetData);
                 } else {
@@ -334,7 +335,7 @@ public class TransformWriter extends NestedDataWriter {
             // ignore this row
             if (log.isDebugEnabled()) {
                 log.debug("Transform indicated that the target row should be ignored with a target key of: {}",
-                        ArrayUtils.toString(data.getKeyValues()));
+                        LogData.text(ArrayUtils.toString(data.getKeyValues())));
             }
         }
         return persistData;
@@ -459,7 +460,7 @@ public class TransformWriter extends NestedDataWriter {
                 }
             } catch (RuntimeException ex) {
                 log.warn("Column transform failed {}.{} ({}) for source values of {}", new Object[] { transformColumn.getTransformId(), transformColumn
-                        .getTargetColumnName(), transformColumn.getIncludeOn().name(), sourceValues.toString() });
+                        .getTargetColumnName(), transformColumn.getIncludeOn().name(), LogData.row(sourceValues) });
                 throw ex;
             }
         } else {

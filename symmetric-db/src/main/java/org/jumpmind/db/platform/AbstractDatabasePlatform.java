@@ -103,6 +103,7 @@ import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.exception.IoException;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -503,7 +504,7 @@ public abstract class AbstractDatabasePlatform implements IDatabasePlatform {
                     }
                 } catch (Exception ex) {
                     String valueTrimmed = FormatUtils.abbreviateForLogging(value);
-                    throw new RuntimeException("Could not convert a value of " + valueTrimmed + " for column " + column.getName()
+                    throw new RuntimeException("Could not convert a value of " + LogData.value(valueTrimmed) + " for column " + column.getName()
                             + " of mapped type " + column.getMappedType() + " jdbc type "
                             + column.getJdbcTypeName() + " (" + column.getJdbcTypeCode() + ")", ex);
                 }

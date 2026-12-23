@@ -28,11 +28,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.util.Map;
 
 import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.properties.TypedProperties;
+import org.jumpmind.security.ISecurityService;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.LogMaskingConfigurer;
 import org.jumpmind.util.LogData;
@@ -73,6 +75,53 @@ class AbstractParameterServiceTest {
         parameterService.getString("anything");
         assertTrue(LogMasking.isEnabled());
         assertNotEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testLogMaskKeyIsAnEncryptedParameter() {
+        assertTrue(ParameterConstants.getParameterMetaData().get(ParameterConstants.LOG_MASK_KEY).isEncryptedType());
+    }
+
+    @Test
+    void testEncryptedLogMaskKeyIsDecryptedBeforeItIsUsed() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "k");
+        parameterService.getString("anything");
+        String withPlainKey = LogData.value("secret").toString();
+        LogMaskingConfigurer.configure("test-engine", null);
+        parameterService = new TestParameterService(applicationParameters);
+        parameterService.setSecurityService(securityService(false));
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "enc:cipher-of-k");
+        parameterService.getString("anything");
+        assertEquals(withPlainKey, LogData.value("secret").toString());
+    }
+
+    @Test
+    void testEncryptedLogMaskKeyThatCannotBeDecryptedMasksEverything() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "enc:cipher-of-k");
+        parameterService.setSecurityService(securityService(true));
+        parameterService.getString("anything");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testEncryptedLogMaskKeyWithoutASecurityServiceMasksEverything() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "enc:cipher-of-k");
+        parameterService.getString("anything");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    /** Decrypts "cipher-of-k" to "k", or fails. */
+    private static ISecurityService securityService(boolean failing) {
+        return (ISecurityService) Proxy.newProxyInstance(ISecurityService.class.getClassLoader(), new Class<?>[] { ISecurityService.class },
+                (proxy, method, args) -> {
+                    if (failing) {
+                        throw new IllegalStateException("cannot decrypt");
+                    }
+                    return "cipher-of-k".equals(args[0]) ? "k" : null;
+                });
     }
 
     @Test

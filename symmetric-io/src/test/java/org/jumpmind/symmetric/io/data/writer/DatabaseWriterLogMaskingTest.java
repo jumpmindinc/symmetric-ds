@@ -69,6 +69,7 @@ public class DatabaseWriterLogMaskingTest extends AbstractWriterTest {
         loadRowTheDatabaseRejects();
         String output = log.text();
         assertTrue(output.contains("Failed to process insert event"), "the failure was not logged: " + output);
+        assertTrue(output.contains("Failed row data was: \""), "the row data line changed: " + output);
         // Proves the check below can see a leak: without masking the value is in the log
         assertTrue(output.contains(SECRET), "the test cannot detect a leak unless the value is logged when masking is off");
     }
@@ -81,6 +82,7 @@ public class DatabaseWriterLogMaskingTest extends AbstractWriterTest {
         assertTrue(output.contains("Failed to process insert event"), "the failure was not logged: " + output);
         assertFalse(output.contains("TOPSECRET"), "row data reached the log:\n" + output);
         // The part that is not row data is still there to diagnose with
+        assertTrue(output.contains("Failed row data was: "), output);
         assertTrue(output.contains("Failed raw sql was: insert into"), output);
         assertTrue(output.contains("Failed sql parameters types"), output);
     }

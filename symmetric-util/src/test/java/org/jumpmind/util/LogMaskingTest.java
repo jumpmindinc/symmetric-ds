@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -56,6 +57,47 @@ class LogMaskingTest {
             throw new IllegalStateException("boom " + csvRow);
         }
     };
+
+    @Test
+    void maskingStartTimeIsKnownOnlyWhileTheOwnerIsMasking() throws InterruptedException {
+        assertNull(LogMasking.maskingStartedAt("a"));
+        Instant before = Instant.now();
+        LogMasking.install("a", TestMaskers.STARS);
+        Instant started = LogMasking.maskingStartedAt("a");
+        assertNotNull(started);
+        assertFalse(started.isBefore(before));
+        assertNull(LogMasking.maskingStartedAt("b"));
+        LogMasking.disable("a");
+        assertNull(LogMasking.maskingStartedAt("a"));
+    }
+
+    @Test
+    void changingTheModeOfAnOwnerThatIsMaskingKeepsTheStartTime() throws InterruptedException {
+        LogMasking.install("a", "full", TestMaskers.STARS);
+        Instant started = LogMasking.maskingStartedAt("a");
+        Thread.sleep(5);
+        LogMasking.install("a", "last,2", TestMaskers.STARS);
+        assertEquals(started, LogMasking.maskingStartedAt("a"));
+    }
+
+    @Test
+    void turningMaskingOffAndOnAgainStartsANewTime() throws InterruptedException {
+        LogMasking.install("a", TestMaskers.STARS);
+        Instant first = LogMasking.maskingStartedAt("a");
+        LogMasking.disable("a");
+        Thread.sleep(5);
+        LogMasking.install("a", TestMaskers.STARS);
+        assertTrue(LogMasking.maskingStartedAt("a").isAfter(first));
+    }
+
+    @Test
+    void anInvalidUriIsNotQuotedInTheMessageWhenMaskingIsOn() {
+        Throwable error = new java.net.URISyntaxException("jdbc:duckdb:md:db?motherduck_token=TOPSECRETTOKEN", "bad");
+        assertTrue(LogMasking.safeMessage(error).contains("TOPSECRETTOKEN"));
+        LogMasking.install("a", TestMaskers.STARS);
+        assertFalse(LogMasking.safeMessage(error).contains("TOPSECRETTOKEN"));
+        assertFalse(LogMasking.safeThrowable(error).getMessage().contains("TOPSECRETTOKEN"));
+    }
 
     @AfterEach
     void reset() {

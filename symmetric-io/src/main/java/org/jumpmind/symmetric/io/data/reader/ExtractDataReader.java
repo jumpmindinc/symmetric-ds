@@ -49,6 +49,8 @@ import org.jumpmind.symmetric.io.data.IDataReader;
 import org.jumpmind.util.CollectionUtils;
 import org.jumpmind.util.FormatUtils;
 import org.jumpmind.util.Statistics;
+import org.jumpmind.util.LogData;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -345,7 +347,7 @@ public class ExtractDataReader implements IDataReader {
             return new String(utf16Str.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8);
         } catch (DecoderException e) {
             log.warn("Failed to decode UTF-16 to UTF-8 for column '{}' with value '{}' in table '{}': {}",
-                    uniColumn.getName(), value, fullyQualifiedRelationName, e.getMessage());
+                    uniColumn.getName(), LogData.value(value), fullyQualifiedRelationName, LogMasking.safeMessage(e));
             return value;
         }
     }

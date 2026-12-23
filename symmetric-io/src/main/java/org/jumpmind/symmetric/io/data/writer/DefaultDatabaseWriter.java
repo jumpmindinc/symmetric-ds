@@ -628,7 +628,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                 checkTargetTableHasColumns();
                 if (log.isDebugEnabled()) {
                     log.debug("Not running update for table {} with pk of {}.  There was no change to apply",
-                            targetTable.getFullyQualifiedName(), data.getCsvData(CsvData.PK_DATA));
+                            targetTable.getFullyQualifiedName(), LogData.csv(data.getCsvData(CsvData.PK_DATA)));
                 }
                 // There was no change to apply
                 return LoadStatus.SUCCESS;

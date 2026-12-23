@@ -117,6 +117,7 @@ import org.jumpmind.symmetric.transport.http.ResumeCacheEntry;
 import org.jumpmind.symmetric.web.WebConstants;
 import org.jumpmind.util.AppUtils;
 import org.jumpmind.util.ExceptionUtils;
+import org.jumpmind.util.LogMasking;
 
 import bsh.EvalError;
 import bsh.Interpreter;
@@ -289,7 +290,7 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
                 }
             }
         } catch (Exception ex) {
-            log.error("Failed to track changes", ex);
+            log.error("Failed to track changes", LogMasking.safeThrowable(ex));
         }
     }
 
@@ -708,7 +709,7 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
                             currentBatch, ExceptionUtils.getRootMessage(e));
                 }
             } else {
-                log.error("Failed to extract file sync batch " + currentBatch, e);
+                log.error("Failed to extract file sync batch " + currentBatch, LogMasking.safeThrowable(e));
             }
         } else {
             log.error("Could not log the outgoing batch status because the batch was null", e);
@@ -1524,7 +1525,7 @@ public class FileSyncService extends AbstractOfflineDetectorService implements I
                             log.error(ex.getMessage() + ".  Failed to process file sync batch "
                                     + nodeIdBatchId);
                         } else {
-                            log.error("Failed to process file sync for  batch " + nodeIdBatchId, ex);
+                            log.error("Failed to process file sync for  batch " + nodeIdBatchId, LogMasking.safeThrowable(ex));
                         }
                         incomingBatch.setErrorFlag(true);
                         incomingBatch.setStatus(IncomingBatch.Status.ER);

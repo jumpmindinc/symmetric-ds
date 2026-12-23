@@ -20,8 +20,10 @@
  */
 package org.jumpmind.util;
 
+import java.net.URISyntaxException;
 import java.sql.SQLException;
 import java.text.ParseException;
+import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -44,7 +46,7 @@ public final class LogMasking {
     private static final Map<String, Entry> owners = new LinkedHashMap<>();
     private static volatile ILogValueMasker active;
 
-    private record Entry(String mode, ILogValueMasker masker) {
+    private record Entry(String mode, ILogValueMasker masker, Instant since) {
     }
 
     private LogMasking() {
@@ -64,8 +66,9 @@ public final class LogMasking {
             throw new IllegalArgumentException("A masker is required");
         }
         String key = String.valueOf(owner);
-        owners.remove(key);
-        owners.put(key, new Entry(mode, masker));
+        Entry previous = owners.remove(key);
+        // changing the mode of an owner that is already masking does not restart the clock, because what matters is when masking began
+        owners.put(key, new Entry(mode, masker, previous == null ? Instant.now() : previous.since()));
         recompute();
     }
 
@@ -85,6 +88,15 @@ public final class LogMasking {
     public static synchronized String modeOf(String owner) {
         Entry entry = owners.get(String.valueOf(owner));
         return entry == null ? null : entry.mode();
+    }
+
+    /**
+     * @return when the owner started masking, or null when it is not masking. This is the time the owner went from off to on, so a log file or stored error
+     *         message written before it can hold values.
+     */
+    public static synchronized Instant maskingStartedAt(String owner) {
+        Entry entry = owners.get(String.valueOf(owner));
+        return entry == null ? null : entry.since();
     }
 
     /** Removes the owner's masker. Masking turns off when no owner is left. */
@@ -140,9 +152,10 @@ public final class LogMasking {
 
     /**
      * The message to log or store for an exception. When masking is on and the exception, or anything in its cause chain, is of a type that copies values into
-     * its message (a {@link SQLException}, {@link ParseException}, {@link NumberFormatException} or {@link DateTimeParseException}), only the class names are
-     * returned, plus the SQL state and vendor code for a SQL exception. A wrapper copies its cause's text into its own message, so it is reduced too. Any other
-     * exception keeps its message, since its text is built by code that wraps values in {@link LogData} itself.
+     * its message (a {@link SQLException}, {@link ParseException}, {@link NumberFormatException}, {@link DateTimeParseException} or
+     * {@link URISyntaxException}), only the class names are returned, plus the SQL state and vendor code for a SQL exception. A wrapper copies its cause's text
+     * into its own message, so it is reduced too. Any other exception keeps its message, since its text is built by code that wraps values in {@link LogData}
+     * itself.
      */
     public static String safeMessage(Throwable error) {
         if (error == null) {
@@ -162,7 +175,7 @@ public final class LogMasking {
     private static Throwable valueCarrier(Throwable error) {
         for (Throwable t : org.apache.commons.lang3.exception.ExceptionUtils.getThrowableList(error)) {
             if (t instanceof SQLException || t instanceof ParseException || t instanceof NumberFormatException
-                    || t instanceof DateTimeParseException) {
+                    || t instanceof DateTimeParseException || t instanceof URISyntaxException) {
                 return t;
             }
         }

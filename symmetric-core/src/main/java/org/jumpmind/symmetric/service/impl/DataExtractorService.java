@@ -179,6 +179,7 @@ import org.jumpmind.util.ExceptionUtils;
 import org.jumpmind.util.FormatUtils;
 import org.jumpmind.util.FutureImpl;
 import org.jumpmind.util.Statistics;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.MDC;
 
 /**
@@ -808,7 +809,8 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                                 resource.delete();
                             }
                         } else {
-                            log.error("Failed to extract batch " + currentBatch + " on channel '" + currentBatch.getChannelId() + "'", e);
+                            log.error("Failed to extract batch " + currentBatch + " on channel '" + currentBatch.getChannelId() + "'", LogMasking.safeThrowable(
+                                    e));
                         }
                     }
                     try {
@@ -839,7 +841,7 @@ public class DataExtractorService extends AbstractService implements IDataExtrac
                         }
                         outgoingBatchService.updateOutgoingBatch(currentBatch);
                     } catch (Exception ex) {
-                        log.error("Failed to update the outgoing batch status for failed batch {}", currentBatch, ex);
+                        log.error("Failed to update the outgoing batch status for failed batch {}", currentBatch, LogMasking.safeThrowable(ex));
                         extractInfo.setStatus(ProcessInfo.ProcessStatus.ERROR);
                     }
                 } else {

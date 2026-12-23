@@ -33,6 +33,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.properties.DefaultParameterParser.ParameterMetaData;
 import org.jumpmind.properties.TypedProperties;
+import org.jumpmind.security.ISecurityService;
+import org.jumpmind.security.SecurityConstants;
 import org.jumpmind.symmetric.common.LogMaskingConfigurer;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.service.IExtensionService;
@@ -44,6 +46,7 @@ import org.slf4j.LoggerFactory;
 abstract public class AbstractParameterService {
     protected final Logger log = LoggerFactory.getLogger(getClass());
     protected IExtensionService extensionService;
+    protected ISecurityService securityService;
     protected TypedProperties parameters;
     private long cacheTimeoutInMs = 0;
     private long lastTimeParameterWereCached;
@@ -152,6 +155,7 @@ abstract public class AbstractParameterService {
     public void removeLogMasking() {
         if (engineName != null) {
             LogMaskingConfigurer.configure(engineName, null);
+            LogMaskingConfigurer.forget(engineName);
         }
     }
 
@@ -168,11 +172,9 @@ abstract public class AbstractParameterService {
                 parameters = rereadApplicationParameters();
                 TypedPropertiesFactory.replaceSystemAndEnvironmentVariables(parameters);
                 if (databaseHasBeenInitialized) {
-                    LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), parameters.get(
-                            ParameterConstants.LOG_MASK_KEY));
+                    LogMaskingConfigurer.configure(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), getLogMaskKey());
                 } else {
-                    LogMaskingConfigurer.configureFromPropertiesOnly(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), parameters.get(
-                            ParameterConstants.LOG_MASK_KEY));
+                    LogMaskingConfigurer.configureFromPropertiesOnly(engineName, parameters.get(ParameterConstants.LOG_MASK_MODE), getLogMaskKey());
                 }
                 lastTimeParameterWereCached = System.currentTimeMillis();
                 cacheTimeoutInMs = getInt(ParameterConstants.PARAMETER_REFRESH_PERIOD_IN_MS);
@@ -323,5 +325,30 @@ abstract public class AbstractParameterService {
 
     public void setExtensionService(IExtensionService extensionService) {
         this.extensionService = extensionService;
+    }
+
+    /** Used to decrypt the log masking key, which the console saves encrypted. */
+    public void setSecurityService(ISecurityService securityService) {
+        this.securityService = securityService;
+    }
+
+    /**
+     * The key of the hash masking mode, decrypted when it was saved encrypted. When it cannot be decrypted there is no key, so the hash mode is invalid and
+     * masks everything completely, and the encrypted text is never used as a key.
+     */
+    private String getLogMaskKey() {
+        String key = parameters.get(ParameterConstants.LOG_MASK_KEY);
+        if (key == null || !key.startsWith(SecurityConstants.PREFIX_ENC)) {
+            return key;
+        }
+        if (securityService == null) {
+            return null;
+        }
+        try {
+            return securityService.decrypt(key.substring(SecurityConstants.PREFIX_ENC.length()));
+        } catch (RuntimeException e) {
+            log.warn("Could not decrypt {}", ParameterConstants.LOG_MASK_KEY);
+            return null;
+        }
     }
 }

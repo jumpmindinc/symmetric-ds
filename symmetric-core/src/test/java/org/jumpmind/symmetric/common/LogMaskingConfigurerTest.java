@@ -36,6 +36,8 @@ class LogMaskingConfigurerTest {
     void reset() {
         LogMaskingConfigurer.configure("engine-a", null);
         LogMaskingConfigurer.configure("engine-b", null);
+        LogMaskingConfigurer.forget("engine-a");
+        LogMaskingConfigurer.forget("engine-b");
     }
 
     @Test
@@ -228,5 +230,39 @@ class LogMaskingConfigurerTest {
             LogMaskingConfigurer.configure("engine-b", "hash,TOPSECRETKEY", "x");
             assertFalse(capture.text().contains("TOPSECRETKEY"), capture.text());
         }
+    }
+
+    @Test
+    void theStateAtStartupIsLoggedOnceEvenWhenMaskingIsOff() {
+        try (LogOutputCapture capture = LogOutputCapture.start()) {
+            LogMaskingConfigurer.configure("engine-a", "");
+            LogMaskingConfigurer.configure("engine-a", "");
+            LogMaskingConfigurer.configure("engine-a", null);
+            assertEquals(1, count(capture.text(), "Masking of values in log output is off"), capture.text());
+        }
+    }
+
+    @Test
+    void theStateIsLoggedAgainWhenAnEngineStartsAgain() {
+        try (LogOutputCapture capture = LogOutputCapture.start()) {
+            LogMaskingConfigurer.configure("engine-a", "");
+            LogMaskingConfigurer.forget("engine-a");
+            LogMaskingConfigurer.configure("engine-a", "");
+            assertEquals(2, count(capture.text(), "Masking of values in log output is off"), capture.text());
+        }
+    }
+
+    @Test
+    void turningMaskingOnLogsTheTimeItStartedAndTurningItOffLogsThat() {
+        try (LogOutputCapture capture = LogOutputCapture.start()) {
+            LogMaskingConfigurer.configure("engine-a", "full");
+            assertTrue(capture.text().contains("is on since " + LogMasking.maskingStartedAt("engine-a") + ", mode is full"), capture.text());
+            LogMaskingConfigurer.configure("engine-a", "");
+            assertEquals(1, count(capture.text(), "Masking of values in log output is off"), capture.text());
+        }
+    }
+
+    private static int count(String text, String what) {
+        return text.split(java.util.regex.Pattern.quote(what), -1).length - 1;
     }
 }

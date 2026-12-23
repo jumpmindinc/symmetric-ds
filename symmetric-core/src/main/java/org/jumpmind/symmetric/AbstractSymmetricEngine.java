@@ -302,6 +302,7 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     private void initEngineParametersFromDatabase(String engineName, TypedProperties engineProperties) {
         this.parameterService = new ParameterService(this.startupParameterService, engineName, this.platform, propertiesFactory,
                 engineProperties.get(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX, "sym"));
+        this.parameterService.setSecurityService(this.securityService);
         Relation paramTable = this.platform.readRelationFromDatabase(null, null,
                 TableConstants.getTableName(engineProperties.get(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX), TableConstants.SYM_PARAMETER));
         if (paramTable != null) {

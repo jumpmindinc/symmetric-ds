@@ -24,8 +24,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.jumpmind.symmetric.io.data.MaskOptions;
 import org.jumpmind.symmetric.io.data.SensitiveDataMasker;
@@ -39,8 +41,15 @@ import org.slf4j.LoggerFactory;
  */
 public final class LogMaskingConfigurer {
     private static final Logger log = LoggerFactory.getLogger(LogMaskingConfigurer.class);
+    /** The owners whose state has been written to the log, so that the state at startup is logged once even when masking is off. */
+    private static final Set<String> reported = new HashSet<>();
 
     private LogMaskingConfigurer() {
+    }
+
+    /** Forgets that the state of the owner was logged, so that an engine that starts again logs its state at startup. */
+    public static synchronized void forget(String owner) {
+        reported.remove(String.valueOf(owner));
     }
 
     /** Applies a mode that has no key, see {@link #configure(String, String, String)}. */
@@ -122,7 +131,8 @@ public final class LogMaskingConfigurer {
     private static void apply(String owner, String mode, String key) {
         String wanted = identity(mode, key);
         String current = LogMasking.modeOf(owner);
-        if (wanted.equals(current == null ? "" : current)) {
+        boolean firstTime = reported.add(String.valueOf(owner));
+        if (!firstTime && wanted.equals(current == null ? "" : current)) {
             return;
         }
         if (wanted.isEmpty()) {
@@ -144,6 +154,6 @@ public final class LogMaskingConfigurer {
             log.warn("The log masking mode of {} differs from the mode of {}. Masking is one setting for the whole JVM, so the strictest mode is used for all.",
                     owner, others);
         }
-        log.info("Masking of values in log output is on, mode is {}", options.getMode().getToken());
+        log.info("Masking of values in log output is on since {}, mode is {}", LogMasking.maskingStartedAt(owner), options.getMode().getToken());
     }
 }
