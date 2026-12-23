@@ -79,7 +79,7 @@ public class SymmetricSchemaLoader extends AbstractDbSchemaLoader {
             return;
         }
         try {
-            addTables(database, loadResource(extraTablesResource));
+            addRelations(database, loadResource(extraTablesResource));
         } catch (RuntimeException ex) {
             log.error("Failed to read extra tables from {}", extraTablesResource, ex);
         }
