@@ -145,7 +145,8 @@ public class UpdateService extends AbstractService implements IUpdateService {
     }
 
     protected CheckInRequest buildCheckIn() {
-        CheckInRequest checkIn = CheckInRequest.of(getInstanceId(), getLegacyGuid(), getEdition(), getRunningVersion(), AppUtils.getTimezoneOffset());
+        CheckInRequest checkIn = CheckInRequest.of(getVersionNo(), getInstanceId(), getLegacyGuid(), getEdition(), getRunningVersion(), AppUtils
+                .getTimezoneOffset());
         if (sendUsage) {
             CheckInEnvSection envSection = new CheckInEnvSection();
             addEnvSection(envSection);
@@ -204,6 +205,10 @@ public class UpdateService extends AbstractService implements IUpdateService {
             contextService.save(ContextConstants.GUID, guid);
         }
         return guid.replace("-", "");
+    }
+
+    protected int getVersionNo() {
+        return CheckInRequest.COMMUNITY_VERSION_NO;
     }
 
     protected String getEdition() {
