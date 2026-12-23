@@ -29,6 +29,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.util.LinkedCaseInsensitiveMap;
+import org.jumpmind.util.LogData;
 
 /**
  * Holder for references to both parsed and unparsed CSV data.
@@ -253,14 +254,14 @@ public class CsvData {
         String rowData = getCsvData(CsvData.PK_DATA);
         if (StringUtils.isNotBlank(rowData)) {
             message.append("Failed pk data was: ");
-            message.append(StringUtils.abbreviate(rowData, MAX_DATA_SIZE_TO_PRINT_TO_LOG));
+            message.append(StringUtils.abbreviate(LogData.csv(rowData).toString(), MAX_DATA_SIZE_TO_PRINT_TO_LOG));
             message.append("\n");
         }
         rowData = getCsvData(CsvData.ROW_DATA);
         if (StringUtils.isNotBlank(rowData)) {
             if (rowData.length() < MAX_DATA_SIZE_TO_PRINT_TO_LOG) {
                 message.append("Failed row data was: ");
-                message.append(rowData);
+                message.append(LogData.csv(rowData));
                 message.append("\n");
             } else {
                 message.append("Row data was bigger than ");
@@ -274,7 +275,7 @@ public class CsvData {
         if (StringUtils.isNotBlank(rowData)) {
             if (rowData.length() < MAX_DATA_SIZE_TO_PRINT_TO_LOG) {
                 message.append("Failed old data was: ");
-                message.append(rowData);
+                message.append(LogData.csv(rowData));
                 message.append("\n");
             } else {
                 message.append("Old data was bigger than ");

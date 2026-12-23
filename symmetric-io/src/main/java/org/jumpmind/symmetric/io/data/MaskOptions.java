@@ -34,31 +34,31 @@ public class MaskOptions {
     public static final String EXPECTED_SYNTAX = "full[,replacement] | first,N | last,N | hash,key | null";
 
     public enum Mode {
-        FULL("full") {
+        FULL("full", 3) {
             @Override
             MaskStrategy create(String argument) {
                 return new FullMask(argument);
             }
         },
-        FIRST("first") {
+        FIRST("first", 0) {
             @Override
             MaskStrategy create(String argument) {
                 return new PartialMask(true, parseCount(getToken(), argument));
             }
         },
-        LAST("last") {
+        LAST("last", 1) {
             @Override
             MaskStrategy create(String argument) {
                 return new PartialMask(false, parseCount(getToken(), argument));
             }
         },
-        HASH("hash") {
+        HASH("hash", 2) {
             @Override
             MaskStrategy create(String argument) {
                 return new HashMask(argument);
             }
         },
-        NULL("null") {
+        NULL("null", 3) {
             @Override
             MaskStrategy create(String argument) {
                 if (argument != null) {
@@ -69,9 +69,16 @@ public class MaskOptions {
         };
 
         private final String token;
+        private final int strictness;
 
-        Mode(String token) {
+        Mode(String token, int strictness) {
             this.token = token;
+            this.strictness = strictness;
+        }
+
+        /** How little the mode reveals, higher is stricter: full and null hide everything, hash reveals which values are equal, last and first reveal part. */
+        public int getStrictness() {
+            return strictness;
         }
 
         public String getToken() {

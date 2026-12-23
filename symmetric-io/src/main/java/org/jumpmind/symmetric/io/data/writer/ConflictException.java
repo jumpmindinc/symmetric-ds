@@ -25,6 +25,8 @@ import java.util.Map;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.symmetric.io.data.CsvData;
+import org.jumpmind.util.LogData;
+import org.jumpmind.util.LogMasking;
 
 public class ConflictException extends RuntimeException {
     private static final long serialVersionUID = 1L;
@@ -45,14 +47,14 @@ public class ConflictException extends RuntimeException {
         Map<String, String> pks = data.toKeyColumnValuePairs(table);
         String msg = String.format(
                 "Detected conflict while executing %s on %s.  The primary key data was: %s. %s",
-                data.getDataEventType().toString(), table.getFullyQualifiedName(), pks,
+                data.getDataEventType().toString(), table.getFullyQualifiedName(), LogData.row(pks),
                 fallbackOperationFailed ? "Failed to fallback.  " : "  ");
         if (originalCause != null) {
             Throwable originalRoot = ExceptionUtils.getRootCause(originalCause);
             if (originalRoot == null) {
                 originalRoot = originalCause;
             }
-            msg = msg + String.format("The original error message was: %s", originalRoot.getMessage());
+            msg = msg + String.format("The original error message was: %s", LogMasking.safeOwnMessage(originalRoot));
         }
         return msg;
     }

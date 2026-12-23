@@ -28,6 +28,7 @@ import java.util.List;
 import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.io.data.Batch;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 
 public class ProtocolDataWriter extends AbstractProtocolDataWriter {
     private BufferedWriter writer;
@@ -65,7 +66,7 @@ public class ProtocolDataWriter extends AbstractProtocolDataWriter {
         try {
             if (data != null) {
                 if (log.isDebugEnabled()) {
-                    log.debug("Writing data: {}", FormatUtils.abbreviateForLogging(data));
+                    log.debug("Writing data: {}", LogData.text(FormatUtils.abbreviateForLogging(data)));
                 }
                 writer.write(data);
             }

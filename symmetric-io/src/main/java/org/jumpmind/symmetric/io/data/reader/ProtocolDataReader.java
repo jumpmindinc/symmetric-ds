@@ -56,6 +56,7 @@ import org.jumpmind.symmetric.io.data.IDataReader;
 import org.jumpmind.symmetric.io.data.ProtocolException;
 import org.jumpmind.symmetric.io.stage.IStagedResource;
 import org.jumpmind.util.CollectionUtils;
+import org.jumpmind.util.LogData;
 import org.jumpmind.util.Statistics;
 
 public class ProtocolDataReader extends AbstractDataReader implements IDataReader {
@@ -193,7 +194,7 @@ public class ProtocolDataReader extends AbstractDataReader implements IDataReade
                                 "Invalid state while parsing csv data.  "
                                         + "The number of columns (%d) reported for table '%s' doesn't match up with the token count (%d) data: %s",
                                 columnCount, context.getLastParsedRelation().getFullyQualifiedName(), tokens.length,
-                                ArrayUtils.toString(tokens));
+                                LogData.text(ArrayUtils.toString(tokens)));
                         throw new ProtocolException(msg);
                     }
                     data.putParsedData(CsvData.ROW_DATA, CollectionUtils.copyOfRange(tokens, 1, columnCount + 1));
@@ -312,7 +313,7 @@ public class ProtocolDataReader extends AbstractDataReader implements IDataReade
                     baseTime = Long.parseLong(tokens[1]);
                     createTime = new Timestamp(baseTime);
                 } else {
-                    log.info("Unable to handle unknown csv values: " + Arrays.toString(tokens));
+                    log.info("Unable to handle unknown csv values: {}", LogData.text(Arrays.toString(tokens)));
                 }
                 tokens = null;
             }

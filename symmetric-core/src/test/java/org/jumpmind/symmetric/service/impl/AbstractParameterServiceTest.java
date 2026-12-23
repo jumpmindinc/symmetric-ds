@@ -21,18 +21,25 @@
 package org.jumpmind.symmetric.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.util.Map;
 
 import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.properties.TypedProperties;
+import org.jumpmind.security.ISecurityService;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.common.LogMaskingConfigurer;
+import org.jumpmind.util.LogData;
+import org.jumpmind.util.LogMasking;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -44,6 +51,139 @@ class AbstractParameterServiceTest {
     void setUp() {
         applicationParameters = new TypedProperties();
         parameterService = new TestParameterService(applicationParameters);
+    }
+
+    @AfterEach
+    void tearDown() {
+        LogMaskingConfigurer.configure(null, null);
+        LogMaskingConfigurer.configure("test-engine", null);
+    }
+
+    @Test
+    void testLogMaskModeTurnsLogMaskingOnWhenParametersAreRead() {
+        assertFalse(LogMasking.isEnabled());
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testLogMaskKeyIsReadWithTheHashMode() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "k");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        assertNotEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testLogMaskKeyIsAnEncryptedParameter() {
+        assertTrue(ParameterConstants.getParameterMetaData().get(ParameterConstants.LOG_MASK_KEY).isEncryptedType());
+    }
+
+    @Test
+    void testEncryptedLogMaskKeyIsDecryptedBeforeItIsUsed() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "k");
+        parameterService.getString("anything");
+        String withPlainKey = LogData.value("secret").toString();
+        LogMaskingConfigurer.configure("test-engine", null);
+        parameterService = new TestParameterService(applicationParameters);
+        parameterService.setSecurityService(securityService(false));
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "enc:cipher-of-k");
+        parameterService.getString("anything");
+        assertEquals(withPlainKey, LogData.value("secret").toString());
+    }
+
+    @Test
+    void testEncryptedLogMaskKeyThatCannotBeDecryptedMasksEverything() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "enc:cipher-of-k");
+        parameterService.setSecurityService(securityService(true));
+        parameterService.getString("anything");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testEncryptedLogMaskKeyWithoutASecurityServiceMasksEverything() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "hash");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_KEY, "enc:cipher-of-k");
+        parameterService.getString("anything");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    /** Decrypts "cipher-of-k" to "k", or fails. */
+    private static ISecurityService securityService(boolean failing) {
+        return (ISecurityService) Proxy.newProxyInstance(ISecurityService.class.getClassLoader(), new Class<?>[] { ISecurityService.class },
+                (proxy, method, args) -> {
+                    if (failing) {
+                        throw new IllegalStateException("cannot decrypt");
+                    }
+                    return "cipher-of-k".equals(args[0]) ? "k" : null;
+                });
+    }
+
+    @Test
+    void testLogMaskModeIsOffWhenNotSet() {
+        parameterService.getString("anything");
+        assertFalse(LogMasking.isEnabled());
+        assertEquals("secret", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testLogMaskModeChangeAppliesWhenParametersAreReread() {
+        parameterService.setDatabaseHasBeenInitialized(true);
+        applicationParameters.setProperty(ParameterConstants.PARAMETER_REFRESH_PERIOD_IN_MS, "60000");
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "");
+        parameterService.rereadParameters();
+        assertFalse(LogMasking.isEnabled());
+    }
+
+    @Test
+    void testLogMaskingStaysOnWhenTheDatabaseParametersAreNoLongerRead() {
+        parameterService.setDatabaseHasBeenInitialized(true);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        // what happens while an engine shuts down: the cache is cleared and the saved mode can no longer be read
+        parameterService.setDatabaseHasBeenInitialized(false);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testPropertiesFileModeCannotWeakenTheDatabaseModeDuringShutdown() {
+        parameterService.setDatabaseHasBeenInitialized(true);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        parameterService.setDatabaseHasBeenInitialized(false);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "last,2");
+        parameterService.getString("anything");
+        assertEquals("********", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testPropertiesFileModeAppliesAtStartupBeforeTheDatabaseIsRead() {
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "last,2");
+        parameterService.getString("anything");
+        assertEquals("****et", LogData.value("secret").toString());
+    }
+
+    @Test
+    void testRemoveLogMaskingTurnsMaskingOff() {
+        parameterService.engineName = "test-engine";
+        parameterService.setDatabaseHasBeenInitialized(true);
+        applicationParameters.setProperty(ParameterConstants.LOG_MASK_MODE, "full");
+        parameterService.getString("anything");
+        assertTrue(LogMasking.isEnabled());
+        parameterService.removeLogMasking();
+        assertFalse(LogMasking.isEnabled());
     }
 
     @Test

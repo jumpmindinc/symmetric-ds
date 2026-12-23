@@ -40,6 +40,7 @@ import org.jumpmind.symmetric.common.ServerConstants;
 import org.jumpmind.symmetric.service.IStartupParameterService;
 import org.jumpmind.util.AppUtils;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -682,7 +683,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
                 }
                 engine.getDataService().updateNodeHostForCurrentNode(true);
             } catch (Exception ex) {
-                log.warn("Failed to refresh heartbeat_time for engine=" + engineName, ex);
+                log.warn("Failed to refresh heartbeat_time for engine=" + engineName, LogMasking.safeThrowable(ex));
             }
         }
     }

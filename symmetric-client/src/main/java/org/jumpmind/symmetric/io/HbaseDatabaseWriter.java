@@ -38,6 +38,7 @@ import org.apache.hadoop.hbase.client.Table;
 import org.jumpmind.db.model.Column;
 import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.writer.AbstractDatabaseWriter;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -114,8 +115,7 @@ public class HbaseDatabaseWriter extends AbstractDatabaseWriter {
             try {
                 table.delete(delete);
             } catch (IOException e) {
-                log.error("Unable to delete data for table " + this.targetTable.getName() +
-                        ", for primary key " + pkData[0]);
+                log.error("Unable to delete data for table {}, for primary key {}", this.targetTable.getName(), LogData.value(pkData[0]));
                 throw new RuntimeException(e);
             }
         }

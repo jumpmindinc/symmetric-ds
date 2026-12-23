@@ -55,6 +55,7 @@ import org.jumpmind.symmetric.transport.ITransportManager;
 import org.jumpmind.symmetric.transport.TransportUtils;
 import org.jumpmind.symmetric.web.WebConstants;
 import org.jumpmind.util.AppUtils;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -521,7 +522,7 @@ public class HttpTransportManager extends AbstractTransportManager implements IT
         boolean forceParamSecurityToken = Version.isOlderMinorVersion(remote.getSymmetricVersion(), "3.11");
         String url = addNodeInfo((resolveURL(remote.getSyncUrl(), registrationUrl) + "/" + action), local.getNodeId(), securityToken,
                 forceParamSecurityToken);
-        log.debug("Building transport url: {}", url);
+        log.debug("Building transport url: {}", LogData.text(url));
         return url;
     }
 

@@ -41,7 +41,7 @@ public class ExceptionUtils {
         if (cause == null) {
             cause = ex;
         }
-        return cause.getMessage();
+        return LogMasking.safeMessage(cause);
     }
 
     public static Throwable getRootCause(Throwable ex) {
@@ -68,8 +68,9 @@ public class ExceptionUtils {
         StringBuilder sb = new StringBuilder();
         while (e != null) {
             sb.append(e.getClass().getSimpleName());
-            if (!StringUtils.isBlank(e.getMessage())) {
-                sb.append(": ").append(e.getMessage());
+            String message = LogMasking.safeOwnMessage(e);
+            if (!StringUtils.isBlank(message)) {
+                sb.append(": ").append(message);
             }
             e = e.getCause();
             if (e != null) {

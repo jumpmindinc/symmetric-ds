@@ -62,6 +62,7 @@ import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.db.util.TableRow;
 import org.jumpmind.util.AppUtils;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -568,7 +569,7 @@ public class DbFill {
             int rowNum = getRand().nextInt(rows.size());
             row = rows.get(rowNum);
             if (verbose) {
-                log.info("Row from " + table.getName() + ": " + row);
+                log.info("Row from {}: {}", table.getName(), LogData.row(row));
             }
         } else {
             if (cascading) {
@@ -783,8 +784,8 @@ public class DbFill {
                     log.info("Remove foreign row "
                             + "catalog '{}' schema '{}' foreign table name '{}' fk name '{}' where sql '{}' "
                             + "to correct table '{}' for column '{}'",
-                            foreignTable.getCatalog(), foreignTable.getSchema(), foreignTable.getName(), foreignTableRow.getFkName(), foreignTableRow
-                                    .getWhereSql(),
+                            foreignTable.getCatalog(), foreignTable.getSchema(), foreignTable.getName(), foreignTableRow.getFkName(),
+                            LogData.text(foreignTableRow.getWhereSql()),
                             table.getName(), foreignTableRow.getReferenceColumnName());
                     DatabaseInfo info = platform.getDatabaseInfo();
                     String tableName = SchemaObject.getFullyQualifiedName(foreignTable.getCatalog(), foreignTable.getSchema(), foreignTable.getName(),
@@ -839,7 +840,7 @@ public class DbFill {
                 Object value = row.get(columnName);
                 commonValue.add(value);
                 if (verbose) {
-                    log.info("Setting common value for {}={}", key, value);
+                    log.info("Setting common value for {}={}", key, LogData.value(value));
                 }
             }
         }
@@ -1227,7 +1228,7 @@ public class DbFill {
             }
         }
         if (verbose) {
-            log.info("Generated row for " + table.getName() + " " + row);
+            log.info("Generated row for {} {}", table.getName(), LogData.row(row));
         }
         currentRowValues.put(table.getName(), row);
         return row;
@@ -1258,12 +1259,7 @@ public class DbFill {
     }
 
     private void logRow(Row row) {
-        StringBuilder sb = null;
-        for (String name : row.keySet()) {
-            sb = (sb == null) ? new StringBuilder() : sb.append(",");
-            sb.append(name).append("=").append(row.get(name));
-        }
-        log.info("The row data was: {} ", sb);
+        log.info("The row data was: {}", LogData.row(row));
     }
 
     public void setPlatform(IDatabasePlatform platform) {

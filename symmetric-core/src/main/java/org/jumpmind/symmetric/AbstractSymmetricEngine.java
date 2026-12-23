@@ -302,6 +302,7 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
     private void initEngineParametersFromDatabase(String engineName, TypedProperties engineProperties) {
         this.parameterService = new ParameterService(this.startupParameterService, engineName, this.platform, propertiesFactory,
                 engineProperties.get(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX, "sym"));
+        this.parameterService.setSecurityService(this.securityService);
         Relation paramTable = this.platform.readRelationFromDatabase(null, null,
                 TableConstants.getTableName(engineProperties.get(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX), TableConstants.SYM_PARAMETER));
         if (paramTable != null) {
@@ -1237,9 +1238,17 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
                 registeredEnginesByUrl.remove(getSyncUrl());
             }
         }
-        stop();
-        if (jobManager != null) {
-            jobManager.destroy();
+        try {
+            stop();
+            if (jobManager != null) {
+                jobManager.destroy();
+            }
+        } finally {
+            // Removed last so the shutdown logging stays masked, and removed even if stop() fails. stop() waits at most 5 seconds for each thread, so
+            // one that is still running after that can log unmasked once this is done.
+            if (parameterService != null) {
+                parameterService.removeLogMasking();
+            }
         }
     }
 
