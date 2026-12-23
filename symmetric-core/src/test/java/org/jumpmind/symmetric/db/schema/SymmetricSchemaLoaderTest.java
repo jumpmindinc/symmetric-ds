@@ -22,13 +22,18 @@ package org.jumpmind.symmetric.db.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.IDatabasePlatform;
@@ -53,34 +58,37 @@ class SymmetricSchemaLoaderTest {
     }
 
     @Test
-    void testLoadBaseMergesSymmetricAndConsoleSchemas() {
+    void testLoadMergesSymmetricAndConsoleSchemas() {
         when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("a"));
         when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("b"));
-        Database database = loader.loadBase();
+        Database database = loader.load();
         assertEquals(2, database.getTableCount());
         assertNotNull(database.findTable("a"));
         assertNotNull(database.findTable("b"));
     }
 
     @Test
-    void testLoadBaseSkipsMissingConsoleSchema() {
+    void testLoadSkipsMissingConsoleSchema() {
         when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("a"));
         when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenThrow(new IoException("missing"));
-        Database database = loader.loadBase();
+        Database database = loader.load();
         assertEquals(1, database.getTableCount());
     }
 
     @Test
-    void testLoadExtraIsEmptyWhenParameterBlank() {
+    void testLoadSkipsExtraTablesWhenParameterBlank() {
+        when(platform.readDatabaseFromXml(anyString(), eq(true))).thenReturn(new Database());
         when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(" ");
-        assertEquals(0, loader.loadExtra().getTableCount());
+        assertEquals(0, loader.load().getTableCount());
+        verify(platform, never()).readDatabaseFromXml(" ", true);
     }
 
     @Test
-    void testLoadExtraIsEmptyWhenResourceIsInvalid() {
+    void testLoadSkipsInvalidExtraTables() {
         when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(EXTRA_RESOURCE);
-        when(platform.readDatabaseFromXml(anyString(), eq(true))).thenThrow(new IllegalStateException("bad xml"));
-        assertEquals(0, loader.loadExtra().getTableCount());
+        when(platform.readDatabaseFromXml(anyString(), eq(true))).thenReturn(new Database());
+        when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenThrow(new IllegalStateException("bad xml"));
+        assertEquals(0, loader.load().getTableCount());
     }
 
     @Test
@@ -89,15 +97,30 @@ class SymmetricSchemaLoaderTest {
         when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenReturn(new Database());
         when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn(EXTRA_RESOURCE);
         when(platform.readDatabaseFromXml(EXTRA_RESOURCE, true)).thenReturn(databaseOf("extra"));
+        List<String> prefixedTableNames = new ArrayList<>();
+        doAnswer(invocation -> {
+            Database database = invocation.getArgument(1);
+            Arrays.stream(database.getTables()).forEach(table -> prefixedTableNames.add(table.getName()));
+            return null;
+        }).when(platform).prefixDatabase(eq("sym"), any());
         Database database = loader.load();
         assertEquals(2, database.getTableCount());
         assertNotNull(database.findTable("extra"));
-        verify(platform).prefixDatabase(eq("sym"), argThat(base -> base.findTable("a") != null && base.findTable("extra") == null));
+        assertEquals(List.of("a"), prefixedTableNames);
     }
 
     private Database databaseOf(String tableName) {
         Database database = new Database();
         database.addTable(new Table(tableName));
         return database;
+    }
+
+    @Test
+    void testLoadWithoutParameterServiceLeavesTablesUnprefixed() {
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.SYMMETRIC_SCHEMA_RESOURCE, true)).thenReturn(databaseOf("a"));
+        when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true)).thenReturn(new Database());
+        Database database = new SymmetricSchemaLoader(platform).load();
+        assertEquals("a", database.getTable(0).getName());
+        verify(platform, never()).prefixDatabase(any(), any());
     }
 }

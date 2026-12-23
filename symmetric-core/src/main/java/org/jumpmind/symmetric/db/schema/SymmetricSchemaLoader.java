@@ -20,66 +20,68 @@
  */
 package org.jumpmind.symmetric.db.schema;
 
+import java.util.List;
+
 import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.model.Database;
-import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.db.schema.AbstractDbSchemaLoader;
 import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.service.IParameterService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class SymmetricSchemaLoader {
+public class SymmetricSchemaLoader extends AbstractDbSchemaLoader {
     public static final String SYMMETRIC_SCHEMA_RESOURCE = "/symmetric-schema.xml";
     public static final String CONSOLE_SCHEMA_RESOURCE = "/console-schema.xml";
     private static final Logger log = LoggerFactory.getLogger(SymmetricSchemaLoader.class);
-    private final IDatabasePlatform platform;
     private final IParameterService parameterService;
 
+    /** Loads the schema with unprefixed table names and without extra tables. */
+    public SymmetricSchemaLoader(IDatabasePlatform platform) {
+        this(platform, null);
+    }
+
     public SymmetricSchemaLoader(IDatabasePlatform platform, IParameterService parameterService) {
-        this.platform = platform;
+        super(platform);
         this.parameterService = parameterService;
     }
 
+    @Override
     public Database load() {
-        Database database = loadBase();
-        platform.prefixDatabase(parameterService.getTablePrefix(), database);
-        return merge(database, loadExtra());
+        Database database = super.load();
+        if (parameterService != null) {
+            platform.prefixDatabase(parameterService.getTablePrefix(), database);
+            addExtraTables(database);
+        }
+        return database;
     }
 
-    public Database loadBase() {
-        return merge(loadResource(SYMMETRIC_SCHEMA_RESOURCE), loadResource(CONSOLE_SCHEMA_RESOURCE));
+    @Override
+    protected List<String> getSchemaResourceNames() {
+        return List.of(SYMMETRIC_SCHEMA_RESOURCE, CONSOLE_SCHEMA_RESOURCE);
     }
 
-    public Database loadExtra() {
+    @Override
+    protected Database loadResource(String resourceName) {
+        try {
+            return super.loadResource(resourceName);
+        } catch (IoException ex) {
+            log.debug("Unable to read schema resource {}", resourceName, ex);
+            return new Database();
+        }
+    }
+
+    private void addExtraTables(Database database) {
         String extraTablesResource = parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES);
         if (StringUtils.isBlank(extraTablesResource)) {
-            return new Database();
+            return;
         }
         try {
-            return loadResource(extraTablesResource);
+            addTables(database, loadResource(extraTablesResource));
         } catch (RuntimeException ex) {
             log.error("Failed to read extra tables from {}", extraTablesResource, ex);
-            return new Database();
-        }
-    }
-
-    public static Database merge(Database... databases) {
-        Database merged = new Database();
-        for (Database database : databases) {
-            for (Table table : database.getTables()) {
-                merged.addTable(table);
-            }
-        }
-        return merged;
-    }
-
-    private Database loadResource(String resourceName) {
-        try {
-            return platform.readDatabaseFromXml(resourceName, true);
-        } catch (IoException ex) {
-            return new Database();
         }
     }
 }
