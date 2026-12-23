@@ -81,8 +81,8 @@ public class CheckInHealthSection implements ICheckInSection {
     @Override
     public JsonObject toJsonObject() {
         SortedMap<Long, JsonObject> hours = new TreeMap<>();
-        metricsByHour.forEach((hourStart, metrics) -> metrics.forEach((metric, value) -> addValue(hours, hourStart, metric.getFieldName(),
-                metric.isTotal() ? Math.round(value) : Math.round(value * UTILIZATION_PRECISION) / UTILIZATION_PRECISION)));
+        metricsByHour.forEach((hourStart, metrics) -> metrics
+                .forEach((metric, value) -> addValue(hours, hourStart, metric.getFieldName(), toFieldValue(metric, value))));
         outgoingBatchesByInterval.forEach((intervalStart, counts) -> {
             long hourStart = toHourStart(new Date(intervalStart));
             addMax(hours, hourStart, FIELD_BATCHES_PENDING_MAX, counts.pending);
@@ -95,6 +95,13 @@ public class CheckInHealthSection implements ICheckInSection {
             section.add(FIELD_HOURS, hourArray);
         }
         return section;
+    }
+
+    private static Number toFieldValue(CheckInHealthMetric metric, double value) {
+        if (metric.isTotal()) {
+            return Math.round(value);
+        }
+        return Math.round(value * UTILIZATION_PRECISION) / UTILIZATION_PRECISION;
     }
 
     private static void addValue(SortedMap<Long, JsonObject> hours, long hourStart, String fieldName, Number value) {
