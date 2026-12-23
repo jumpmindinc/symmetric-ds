@@ -74,6 +74,12 @@ class SymmetricSchemaLoaderTest {
     }
 
     @Test
+    void testLoadWithPlatformOnly() {
+        Database database = new SymmetricSchemaLoader(platform).load();
+        assertEquals(List.of("a", "b"), tableNames(database));
+    }
+
+    @Test
     void testLoadRunsCustomizersInOrder() {
         List<IDbSchemaCustomizer> customizers = List.of(database -> database.addTable(new Table("c")),
                 database -> database.addTable(new Table("d")));

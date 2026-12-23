@@ -23,41 +23,46 @@ package org.jumpmind.symmetric.db.schema;
 import java.util.List;
 
 import org.jumpmind.db.model.Database;
-import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.db.schema.AbstractDbSchemaLoader;
 import org.jumpmind.exception.IoException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-public class SymmetricSchemaLoader {
+public class SymmetricSchemaLoader extends AbstractDbSchemaLoader {
     public static final String SYMMETRIC_SCHEMA_RESOURCE = "/symmetric-schema.xml";
     public static final String CONSOLE_SCHEMA_RESOURCE = "/console-schema.xml";
-    private final IDatabasePlatform platform;
+    private static final Logger log = LoggerFactory.getLogger(SymmetricSchemaLoader.class);
     private final List<IDbSchemaCustomizer> customizers;
 
+    /** Loads the schema as written in the resources, with zero customizers. */
+    public SymmetricSchemaLoader(IDatabasePlatform platform) {
+        this(platform, List.of());
+    }
+
     public SymmetricSchemaLoader(IDatabasePlatform platform, List<IDbSchemaCustomizer> customizers) {
-        this.platform = platform;
+        super(platform);
         this.customizers = customizers;
     }
 
+    @Override
     public Database load() {
-        Database database = loadBase();
+        Database database = super.load();
         customizers.forEach(customizer -> customizer.customize(database));
         return database;
     }
 
-    private Database loadBase() {
-        Database database = new Database();
-        for (String resourceName : List.of(SYMMETRIC_SCHEMA_RESOURCE, CONSOLE_SCHEMA_RESOURCE)) {
-            for (Table table : loadResource(platform, resourceName).getTables()) {
-                database.addTable(table);
-            }
-        }
-        return database;
+    @Override
+    protected List<String> getSchemaResourceNames() {
+        return List.of(SYMMETRIC_SCHEMA_RESOURCE, CONSOLE_SCHEMA_RESOURCE);
     }
 
-    static Database loadResource(IDatabasePlatform platform, String resourceName) {
+    @Override
+    protected Database loadResource(String resourceName) {
         try {
-            return platform.readDatabaseFromXml(resourceName, true);
+            return super.loadResource(resourceName);
         } catch (IoException ex) {
+            log.debug("Unable to read schema resource {}", resourceName, ex);
             return new Database();
         }
     }
