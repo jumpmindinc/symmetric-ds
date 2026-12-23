@@ -30,6 +30,7 @@ import java.util.List;
 
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.model.View;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.exception.IoException;
 import org.junit.jupiter.api.Test;
@@ -53,12 +54,32 @@ class AbstractDbSchemaLoaderTest {
         return Arrays.stream(database.getTables()).map(Table::getName).toList();
     }
 
+    private static Database databaseWithView(String viewName) {
+        View view = new View();
+        view.setName(viewName);
+        Database database = new Database();
+        database.addView(view);
+        return database;
+    }
+
+    private static List<String> viewNames(Database database) {
+        return Arrays.stream(database.getViews()).map(View::getName).toList();
+    }
+
     @Test
     void testLoadMergesResourcesInOrder() {
         when(platform.readDatabaseFromXml("/first.xml", true)).thenReturn(databaseOf("a"));
         when(platform.readDatabaseFromXml("/second.xml", true)).thenReturn(databaseOf("b"));
         Database database = loader.load();
         assertEquals(List.of("a", "b"), tableNames(database));
+    }
+
+    @Test
+    void testLoadKeepsViewsFromAllResources() {
+        when(platform.readDatabaseFromXml("/first.xml", true)).thenReturn(databaseWithView("v1"));
+        when(platform.readDatabaseFromXml("/second.xml", true)).thenReturn(databaseWithView("v2"));
+        Database database = loader.load();
+        assertEquals(List.of("v1", "v2"), viewNames(database));
     }
 
     @Test

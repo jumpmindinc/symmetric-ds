@@ -25,6 +25,7 @@ import java.util.List;
 import org.apache.commons.lang3.StringUtils;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.db.model.View;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.service.IParameterService;
@@ -48,8 +49,12 @@ public class AddExtraTablesCustomizer implements IDbSchemaCustomizer {
             return;
         }
         try {
-            for (Table table : new SymmetricSchemaLoader(platform).loadResource(extraTablesResource).getTables()) {
+            Database extraDatabase = new SymmetricSchemaLoader(platform).loadResource(extraTablesResource);
+            for (Table table : extraDatabase.getTables()) {
                 database.addTable(table);
+            }
+            for (View view : extraDatabase.getViews()) {
+                database.addView(view);
             }
         } catch (RuntimeException ex) {
             log.error("Failed to read extra tables from {}", extraTablesResource, ex);
