@@ -26,7 +26,7 @@ apply from: symAssembleDir + '/common.gradle'
             exclude group: 'log4j'
             exclude group: 'org.slf4j'
         }
-        compileOnly ("io.confluent:kafka-avro-serializer:8.1.1") {
+        compileOnly ("io.confluent:kafka-avro-serializer:8.4.1") {
             exclude group: 'com.fasterxml.jackson.core'
             exclude group: 'com.fasterxml.jackson.dataformat'
             exclude group: 'com.fasterxml.jackson.databind'
@@ -48,7 +48,7 @@ apply from: symAssembleDir + '/common.gradle'
             exclude group: 'log4j'
             exclude group: 'org.slf4j'
         }
-        testImplementation ("io.confluent:kafka-avro-serializer:8.1.1") {
+        testImplementation ("io.confluent:kafka-avro-serializer:8.4.1") {
             exclude group: 'com.fasterxml.jackson.core'
             exclude group: 'com.fasterxml.jackson.dataformat'
             exclude group: 'com.fasterxml.jackson.databind'
