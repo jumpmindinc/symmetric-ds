@@ -22,7 +22,6 @@ package org.jumpmind.symmetric.db;
 
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
-import java.io.IOException;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,10 +52,10 @@ import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.db.sql.SqlScript;
 import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.db.util.BinaryEncoding;
-import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.Version;
 import org.jumpmind.symmetric.common.Constants;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.db.schema.SymmetricSchemaLoader;
 import org.jumpmind.symmetric.ext.IDatabaseInstallStatementListener;
 import org.jumpmind.symmetric.ext.IDatabaseUpgradeListener;
 import org.jumpmind.symmetric.io.data.CsvUtils;
@@ -595,10 +594,6 @@ abstract public class AbstractSymmetricDialect implements ISymmetricDialect {
         return builder.createTables(database, true);
     }
 
-    protected void prefixConfigDatabase(Database targetTables) {
-        platform.prefixDatabase(parameterService.getTablePrefix(), targetTables);
-    }
-
     /*
      * @return true if SQL was executed.
      */
@@ -669,48 +664,11 @@ abstract public class AbstractSymmetricDialect implements ISymmetricDialect {
 
     @Override
     public Database readSymmetricSchemaFromXml() {
-        try {
-            Database database = merge(readDatabaseFromXml("/symmetric-schema.xml"), readDatabaseFromXml("/console-schema.xml"));
-            prefixConfigDatabase(database);
-            String extraTablesXml = parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES);
-            if (StringUtils.isNotBlank(extraTablesXml)) {
-                try {
-                    database = merge(database, readDatabaseFromXml(extraTablesXml));
-                } catch (Exception ex) {
-                    log.error("", ex);
-                }
-            }
-            return database;
-        } catch (RuntimeException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new RuntimeException(ex);
-        }
+        return new SymmetricSchemaLoader(platform, parameterService).load();
     }
 
     public Database readSymmetricSchemaFromDatabase() {
         return platform.readFromDatabase(readSymmetricSchemaFromXml().getTables());
-    }
-
-    protected Database readDatabaseFromXml(String resourceName) throws IOException {
-        try {
-            return platform.readDatabaseFromXml(resourceName, true);
-        } catch (IoException ex) {
-            return new Database();
-        }
-    }
-
-    protected Database merge(Database... databases) {
-        Database database = new Database();
-        if (databases != null) {
-            for (Database db : databases) {
-                Table[] tables = db.getTables();
-                for (Table table : tables) {
-                    database.addTable(table);
-                }
-            }
-        }
-        return database;
     }
 
     @Override

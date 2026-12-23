@@ -23,6 +23,7 @@ package org.jumpmind.db.io;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.StringReader;
@@ -137,5 +138,27 @@ public class DatabaseXmlUtilTest {
         Table tableWithoutLogging = database.getTable(0);
         // System.out.println(String.format("testReadXml_ForTableWithoutLogging Logging=%b", tableWithoutLogging.getLogging()));
         assertTrue((tableLoggingMode == 1) == tableWithoutLogging.getLogging());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = { "<database name=\"a\"><table name=\"t\"><column name=\"c\"></table></database>",
+                    "<database name=\"a\"><table name=t></table></database>", "<database name=\"a\"><table name=\"t\">",
+                    "<database name=\"a\">", "<database name=\"a\"><table name=\"t\"></table>", "not xml", "" })
+    void testReadRejectsInvalidDocument(String xml) {
+        StringReader reader = new StringReader(xml);
+        assertThrows(DatabaseXmlParseException.class, () -> DatabaseXmlUtil.read(reader));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "<database name=\"a\"/>", "<database name=\"a\"></database>" })
+    void testReadAcceptsEmptyDatabase(String xml) {
+        assertEquals(0, DatabaseXmlUtil.read(new StringReader(xml)).getTableCount());
+    }
+
+    @Test
+    void testReadAcceptsCompleteTableFragment() {
+        Database database = DatabaseXmlUtil.read(new StringReader("<table name=\"t\"></table>"), false);
+        assertEquals(1, database.getTableCount());
     }
 }
