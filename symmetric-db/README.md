@@ -73,7 +73,8 @@ XML, and `SymmetricSchemaLoader` leaves them unprefixed.
 ## SymmetricDS schema
 
 `SymmetricSchemaLoader` in symmetric-core loads `/symmetric-schema.xml` and `/console-schema.xml`. It skips
-a missing resource, because the console schema is optional. An invalid resource fails the load.
+a missing `/console-schema.xml`, because the console schema is optional. A missing `/symmetric-schema.xml` or
+an invalid resource fails the load.
 
 A missing or invalid `auto.config.extra.tables` resource is logged as an error, and loading continues.
 
