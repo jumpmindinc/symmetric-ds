@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -64,10 +65,11 @@ public class UpdateService extends AbstractService implements IUpdateService {
     protected static final String UPDATE_URL_PREFIX = "https://status.jumpmind.com/api/public/v1/getlatest/symmetricds/";
     protected static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     protected static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+    protected static final Duration CHECK_INTERVAL = Duration.ofHours(24);
+    protected static final Duration MIN_FIRST_CHECK_DELAY = CHECK_INTERVAL.dividedBy(4);
     private static final Pattern TRAILING_UUID = Pattern.compile("\\p{XDigit}{8}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{12}$");
     private static final Set<String> SYSTEM_CHANNEL_IDS = Set.of(Constants.CHANNEL_CONFIG, Constants.CHANNEL_DYNAMIC, Constants.CHANNEL_FILESYNC,
             Constants.CHANNEL_FILESYNC_RELOAD, Constants.CHANNEL_HEARTBEAT, Constants.CHANNEL_RELOAD);
-    protected final long MILLIS_BETWEEN_CHECKS = 86400000l;
     protected final long MILLIS_AFTER_NODE_OFFLINE = 86400000l;
     protected ISymmetricEngine engine;
     protected boolean sendUsage;
@@ -88,25 +90,35 @@ public class UpdateService extends AbstractService implements IUpdateService {
         sendUsage = parameterService.is(ParameterConstants.SEND_USAGE_STATS, true);
         checkUpdates = parameterService.is(ParameterConstants.CHECK_SOFTWARE_UPDATES, true);
         if (sendUsage || checkUpdates) {
-            sleepThread = new Thread() {
-                public void run() {
-                    MDC.put("engineName", engine.getEngineName());
-                    log.debug("Starting thread to check for updates, running every {} millis", MILLIS_BETWEEN_CHECKS);
-                    while (!stopped) {
-                        try {
-                            Thread.sleep(MILLIS_BETWEEN_CHECKS);
-                            checkForUpdates();
-                        } catch (InterruptedException e) {
-                            log.debug("Stopping check update thread");
-                        } catch (Exception e) {
-                            log.debug("Failed to check updates", e);
-                        }
-                    }
-                }
-            };
+            sleepThread = new Thread(this::checkForUpdatesPeriodically);
             sleepThread.setDaemon(true);
             sleepThread.start();
         }
+    }
+
+    private void checkForUpdatesPeriodically() {
+        MDC.put("engineName", engine.getEngineName());
+        Duration delayNextCheck = randomDelayToSpreadCheckIns();
+        log.debug("Starting thread to check for updates, first in {}, then every {}", delayNextCheck, getCheckInterval());
+        while (!stopped) {
+            try {
+                Thread.sleep(delayNextCheck.toMillis());
+                delayNextCheck = getCheckInterval();
+                checkForUpdates();
+            } catch (InterruptedException e) {
+                log.debug("Stopping check update thread");
+            } catch (Exception e) {
+                log.debug("Failed to check updates", e);
+            }
+        }
+    }
+
+    protected Duration randomDelayToSpreadCheckIns() {
+        return Duration.ofMillis(ThreadLocalRandom.current().nextLong(MIN_FIRST_CHECK_DELAY.toMillis(), CHECK_INTERVAL.toMillis() + 1));
+    }
+
+    protected Duration getCheckInterval() {
+        return CHECK_INTERVAL;
     }
 
     public void checkForUpdates() {
