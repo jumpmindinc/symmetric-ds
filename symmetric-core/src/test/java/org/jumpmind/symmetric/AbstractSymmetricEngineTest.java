@@ -36,6 +36,7 @@ import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -44,6 +45,7 @@ import org.jumpmind.properties.DefaultParameterParser.ParameterMetaData;
 import org.jumpmind.symmetric.cache.IClusteredCacheManager;
 import org.jumpmind.symmetric.common.ContextConstants;
 import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.model.DbHealthCheckResult;
 import org.jumpmind.symmetric.model.StartupParameter.Source;
 import org.jumpmind.symmetric.service.IContextService;
@@ -54,6 +56,7 @@ import org.jumpmind.symmetric.util.TypedPropertiesFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 class AbstractSymmetricEngineTest {
@@ -141,10 +144,11 @@ class AbstractSymmetricEngineTest {
     void testDetectStartupDbParametersDifferentFromLastStart_hashMatchesReturnsFalseAndDoesNotSave() throws Exception {
         IContextService contextService = mock(IContextService.class);
         ParameterService parameterService = mock(ParameterService.class);
-        when(parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS)).thenReturn(0x9250fa82);
+        when(parameterService.hashParameterValues(any(String[].class))).thenReturn(0x9250fa82);
         when(contextService.getString(ContextConstants.STARTUP_DB_OBJECTS_SETUP_HASH)).thenReturn("0x9250fa82");
         setField("contextService", contextService);
         setField("parameterService", parameterService);
+        setField("symmetricDialect", mock(ISymmetricDialect.class));
         assertFalse(engine.detectStartupDbParametersDifferentFromLastStart());
         verify(contextService, never()).save(Mockito.anyString(), Mockito.anyString());
     }
@@ -153,10 +157,11 @@ class AbstractSymmetricEngineTest {
     void testDetectStartupDbParametersDifferentFromLastStart_hashDiffersReturnsTrueAndSaves() throws Exception {
         IContextService contextService = mock(IContextService.class);
         ParameterService parameterService = mock(ParameterService.class);
-        when(parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS)).thenReturn(0x9250fa82);
+        when(parameterService.hashParameterValues(any(String[].class))).thenReturn(0x9250fa82);
         when(contextService.getString(ContextConstants.STARTUP_DB_OBJECTS_SETUP_HASH)).thenReturn("0xdeadbeef");
         setField("contextService", contextService);
         setField("parameterService", parameterService);
+        setField("symmetricDialect", mock(ISymmetricDialect.class));
         assertTrue(engine.detectStartupDbParametersDifferentFromLastStart());
         verify(contextService).save(ContextConstants.STARTUP_DB_OBJECTS_SETUP_HASH, "0x9250fa82");
     }
@@ -165,10 +170,11 @@ class AbstractSymmetricEngineTest {
     void testDetectStartupDbParametersDifferentFromLastStart_hashMissingReturnsTrueAndSaves() throws Exception {
         IContextService contextService = mock(IContextService.class);
         ParameterService parameterService = mock(ParameterService.class);
-        when(parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS)).thenReturn(0x9250fa82);
+        when(parameterService.hashParameterValues(any(String[].class))).thenReturn(0x9250fa82);
         when(contextService.getString(ContextConstants.STARTUP_DB_OBJECTS_SETUP_HASH)).thenReturn(null);
         setField("contextService", contextService);
         setField("parameterService", parameterService);
+        setField("symmetricDialect", mock(ISymmetricDialect.class));
         assertTrue(engine.detectStartupDbParametersDifferentFromLastStart());
         verify(contextService).save(ContextConstants.STARTUP_DB_OBJECTS_SETUP_HASH, "0x9250fa82");
     }
@@ -177,11 +183,12 @@ class AbstractSymmetricEngineTest {
     void testDetectStartupDbParametersDifferentFromLastStart_sqlExceptionReturnsTrueAndDoesNotSave() throws Exception {
         IContextService contextService = mock(IContextService.class);
         ParameterService parameterService = mock(ParameterService.class);
-        when(parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS)).thenReturn(0x9250fa82);
+        when(parameterService.hashParameterValues(any(String[].class))).thenReturn(0x9250fa82);
         when(contextService.getString(ContextConstants.STARTUP_DB_OBJECTS_SETUP_HASH))
                 .thenThrow(new SqlException("relation does not exist"));
         setField("contextService", contextService);
         setField("parameterService", parameterService);
+        setField("symmetricDialect", mock(ISymmetricDialect.class));
         assertTrue(engine.detectStartupDbParametersDifferentFromLastStart());
         verify(contextService, never()).save(Mockito.anyString(), Mockito.anyString());
     }
@@ -189,8 +196,9 @@ class AbstractSymmetricEngineTest {
     @Test
     void testComputeCurrentDbParamsHash_returnsHexFormattedString() throws Exception {
         ParameterService parameterService = mock(ParameterService.class);
-        when(parameterService.hashParameterValues(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS)).thenReturn(0xec461721);
+        when(parameterService.hashParameterValues(any(String[].class))).thenReturn(0xec461721);
         setField("parameterService", parameterService);
+        setField("symmetricDialect", mock(ISymmetricDialect.class));
         assertEquals("0xec461721", engine.computeCurrentDbParamsHash());
     }
 
@@ -215,5 +223,19 @@ class AbstractSymmetricEngineTest {
         when(databaseHealthTracker.getLastResult()).thenReturn(result);
         setField("databaseHealthTracker", databaseHealthTracker);
         assertEquals(result, engine.getLastDbHealthCheckResult());
+    }
+
+    @Test
+    void testComputeCurrentDbParamsHash_includesEachSchemaParameterOnce() throws Exception {
+        ParameterService parameterService = mock(ParameterService.class);
+        ISymmetricDialect symmetricDialect = mock(ISymmetricDialect.class);
+        String listedName = ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS[0];
+        when(symmetricDialect.getSchemaParameterNames()).thenReturn(List.of("schema.parameter", listedName));
+        setField("parameterService", parameterService);
+        setField("symmetricDialect", symmetricDialect);
+        ArgumentCaptor<String[]> parameterNames = ArgumentCaptor.forClass(String[].class);
+        engine.computeCurrentDbParamsHash();
+        verify(parameterService).hashParameterValues(parameterNames.capture());
+        assertEquals(ParameterConstants.STARTUP_DB_OBJECTS_SETUP_PARAMS.length + 1, parameterNames.getValue().length);
     }
 }

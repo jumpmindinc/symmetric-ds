@@ -504,31 +504,6 @@ class DatabaseUpgradeListenerTest {
     }
 
     @Test
-    void testFixInformixTriggerLongVarcharColumns_NotInformix_LeavesColumnUnchanged() {
-        stubDatabasePlatform(DatabaseNamesConstants.H2);
-        Database desiredModel = new Database();
-        Table triggerTable = new Table("sym_trigger");
-        Column longVarcharColumn = new Column("source_table_name", false, Types.LONGVARCHAR, 100, 0);
-        triggerTable.addColumn(longVarcharColumn);
-        desiredModel.addTable(triggerTable);
-        listener.fixInformixTriggerLongVarcharColumns("sym", desiredModel);
-        assertEquals(Types.LONGVARCHAR, longVarcharColumn.getMappedTypeCode(), "A non-Informix platform should leave the column type unchanged");
-    }
-
-    @Test
-    void testFixInformixTriggerLongVarcharColumns_Informix_DowngradesLongVarcharColumnToVarchar255() {
-        stubDatabasePlatform(DatabaseNamesConstants.INFORMIX);
-        Database desiredModel = new Database();
-        Table triggerTable = new Table("sym_trigger");
-        Column longVarcharColumn = new Column("source_table_name", false, Types.LONGVARCHAR, 100, 0);
-        triggerTable.addColumn(longVarcharColumn);
-        desiredModel.addTable(triggerTable);
-        listener.fixInformixTriggerLongVarcharColumns("sym", desiredModel);
-        assertEquals(Types.VARCHAR, longVarcharColumn.getMappedTypeCode(), "Informix should downgrade a LONGVARCHAR column to VARCHAR");
-        assertEquals(255, longVarcharColumn.getSizeAsInt(), "Informix should size the downgraded column at 255");
-    }
-
-    @Test
     void testMigrateOracleTransactionViewParameters_LegacyTransactionViewFlagEnabled_SavesNewParameter() {
         IParameterService parameterService = stubParameterService();
         when(parameterService.is(ParameterConstants.DBDIALECT_ORACLE_USE_TRANSACTION_VIEW_LEGACY)).thenReturn(true);

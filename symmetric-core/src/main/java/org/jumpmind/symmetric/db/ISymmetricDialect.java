@@ -272,6 +272,8 @@ public interface ISymmetricDialect {
 
     public Database readSymmetricSchemaFromXml();
 
+    public List<String> getSchemaParameterNames();
+
     public String getSymmetricDdlChanges();
 
     public String getTemplateNumberPrecisionSpec();

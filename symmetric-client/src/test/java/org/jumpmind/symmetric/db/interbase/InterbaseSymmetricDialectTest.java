@@ -20,6 +20,10 @@
  */
 package org.jumpmind.symmetric.db.interbase;
 
+import org.jumpmind.symmetric.db.schema.InterbaseTriggerDescriptionCustomizer;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
+import java.util.List;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -67,5 +71,12 @@ class InterbaseSymmetricDialectTest {
     void testTruncateTable_stripsStatementCharacters() {
         new InterbaseSymmetricDialect(parameterService, platform).truncateTable("\"item\";drop table x'");
         verify(sqlTemplate).update("delete from \"item\"drop table x");
+    }
+
+    @Test
+    void testCreateSchemaCustomizers() {
+        List<IDbSchemaCustomizer> customizers = new InterbaseSymmetricDialect(parameterService, platform).createSchemaCustomizers();
+        assertEquals(List.<Class<?>> of(InterbaseTriggerDescriptionCustomizer.class),
+                customizers.stream().<Class<?>> map(Object::getClass).toList());
     }
 }

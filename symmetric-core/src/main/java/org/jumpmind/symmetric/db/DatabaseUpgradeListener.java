@@ -103,7 +103,6 @@ public class DatabaseUpgradeListener implements IDatabaseUpgradeListener, ISymme
             isUpgradeFromPre3125 = true;
         }
         isUpgradeFromPre314 = isUpgradeFromPre3_14(tablePrefix, currentModel);
-        fixInformixTriggerLongVarcharColumns(tablePrefix, desiredModel);
         if (isUpgradeFromPre3_15(tablePrefix, currentModel)) {
             isUpgradeFromPre315 = true;
             isSuccessful &= beforeUpgradeFromPre3_15(tablePrefix, currentModel, sqlTemplate, sqlScript);
@@ -655,24 +654,6 @@ public class DatabaseUpgradeListener implements IDatabaseUpgradeListener, ISymme
                     tablePrefix + "_fk_ftr_2_rtr", sqlTemplate, sqlScript);
         }
         return isSuccessful;
-    }
-
-    // Informix cannot create sym_trigger with LONGVARCHAR columns (ticket 0002748), so always downgrade
-    // them to VARCHAR(255) on this platform; unlike the other fixes here, this is not tied to any upgrade version.
-    protected void fixInformixTriggerLongVarcharColumns(String tablePrefix, Database desiredModel) {
-        if (engine.getDatabasePlatform().getName().equals(DatabaseNamesConstants.INFORMIX)) {
-            Table triggerTable = desiredModel.findTable(tablePrefix + "_" + TableConstants.SYM_TRIGGER);
-            if (triggerTable != null) {
-                for (Column column : triggerTable.getColumns()) {
-                    if (column.getMappedTypeCode() == Types.LONGVARCHAR) {
-                        column.setJdbcTypeCode(Types.VARCHAR);
-                        column.setMappedType("VARCHAR");
-                        column.setMappedTypeCode(Types.VARCHAR);
-                        column.setSize("255");
-                    }
-                }
-            }
-        }
     }
 
     protected boolean beforeUpgradeFromPre3_15(String tablePrefix, Database currentModel, ISqlTemplate sqlTemplate, StringBuilder sqlScript) {

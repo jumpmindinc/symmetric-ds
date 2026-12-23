@@ -24,11 +24,7 @@ import java.sql.Types;
 import java.util.List;
 
 import org.apache.commons.lang3.StringUtils;
-import org.jumpmind.db.model.Column;
-import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.SchemaObject;
-import org.jumpmind.db.model.Table;
-import org.jumpmind.db.model.TypeMap;
 import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.h2.H2DdlBuilder;
 import org.jumpmind.db.platform.IDatabasePlatform;
@@ -37,9 +33,10 @@ import org.jumpmind.db.sql.mapper.StringMapper;
 import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.symmetric.Version;
 import org.jumpmind.symmetric.common.ParameterConstants;
-import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.db.AbstractEmbeddedSymmetricDialect;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
+import org.jumpmind.symmetric.db.schema.H2MostRecentActiveTableCustomizer;
+import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.service.IParameterService;
 
@@ -180,15 +177,9 @@ public class H2SymmetricDialect extends AbstractEmbeddedSymmetricDialect impleme
     }
 
     @Override
-    public Database readSymmetricSchemaFromXml() {
-        Database db = super.readSymmetricSchemaFromXml();
-        Table table = db.findTable(TableConstants.getTableName(getTablePrefix(), TableConstants.SYM_NODE));
-        Column column = table.getColumnWithName("most_recent_active_table");
-        if ((column.getMappedType().equals(TypeMap.VARCHAR) || column.getMappedType().equals("CHARACTER VARYING"))
-                && column.getSize() == null) {
-            column.setMappedType(TypeMap.LONGVARCHAR);
-            column.setMappedTypeCode(Types.LONGVARCHAR);
-        }
-        return db;
+    protected List<IDbSchemaCustomizer> createSchemaCustomizers() {
+        List<IDbSchemaCustomizer> customizers = super.createSchemaCustomizers();
+        customizers.add(new H2MostRecentActiveTableCustomizer());
+        return customizers;
     }
 }
