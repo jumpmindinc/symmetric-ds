@@ -87,7 +87,8 @@ class SymmetricSchemaLoaderTest {
     void testLoadFailsOnUnparsableConsoleSchema() {
         when(platform.readDatabaseFromXml(SymmetricSchemaLoader.CONSOLE_SCHEMA_RESOURCE, true))
                 .thenThrow(new DatabaseXmlParseException("bad xml"));
-        assertThrows(DatabaseXmlParseException.class, () -> new SymmetricSchemaLoader(platform).load());
+        SymmetricSchemaLoader loader = new SymmetricSchemaLoader(platform);
+        assertThrows(DatabaseXmlParseException.class, loader::load);
     }
 
     @Test
