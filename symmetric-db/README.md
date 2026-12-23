@@ -31,6 +31,11 @@ converted to the default letter case of the database.
 
 A missing resource fails the load with an `IoException`.
 
+### Invalid XML
+
+A syntax error, an unclosed element or a document with zero elements throws `DatabaseXmlParseException`, a
+subclass of `IoException`. `AbstractDbSchemaLoader` adds the resource name to the message.
+
 ### Other sources
 
 Override `loadResource` to read from another kind of source, or to tolerate a missing resource. An override
@@ -68,7 +73,9 @@ XML, and `SymmetricSchemaLoader` leaves them unprefixed.
 ## SymmetricDS schema
 
 `SymmetricSchemaLoader` in symmetric-core loads `/symmetric-schema.xml` and `/console-schema.xml`. It skips
-a missing resource, because the console schema is optional.
+a missing resource, because the console schema is optional. An invalid resource fails the load.
+
+A missing or invalid `auto.config.extra.tables` resource is logged as an error, and loading continues.
 
 | Constructor | Result |
 |---|---|
