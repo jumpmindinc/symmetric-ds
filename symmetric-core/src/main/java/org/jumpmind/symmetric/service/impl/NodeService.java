@@ -260,25 +260,35 @@ public class NodeService extends AbstractService implements INodeService {
 
     @Override
     public void updateNodeHostForCurrentNode() {
-        if (nodeHostForCurrentNode == null) {
-            nodeHostForCurrentNode = new NodeHost(findIdentityNodeId(), engine.getClusterService().getInstanceId());
+        NodeHost nodeHost = refreshNodeHostForCurrentNode();
+        if (nodeHost != null) {
+            updateNodeHost(nodeHost);
+        }
+    }
+
+    @Override
+    public void updateNodeHostForCurrentNode(ISqlTransaction transaction) {
+        NodeHost nodeHost = refreshNodeHostForCurrentNode();
+        if (nodeHost != null) {
+            updateNodeHost(transaction, nodeHost);
+        }
+    }
+
+    private NodeHost refreshNodeHostForCurrentNode() {
+        String nodeId = findIdentityNodeId();
+        if (nodeId == null) {
+            log.debug("Skipping NodeHost update for current node because its identity is not set yet");
+            return null;
+        }
+        if (nodeHostForCurrentNode == null || !nodeId.equals(nodeHostForCurrentNode.getNodeId())) {
+            nodeHostForCurrentNode = new NodeHost(nodeId, engine.getClusterService().getInstanceId());
         }
         nodeHostForCurrentNode.refresh(platform, engine.getClusterService().getInstanceId(), engine.getClusterService().getServerId(),
                 engine.getClusteredCacheManager().getClusterPartitionId());
         log.debug("Updating NodeHost for current node: nodeId={}, hostname={}, ip={}, partition={}",
                 nodeHostForCurrentNode.getNodeId(), nodeHostForCurrentNode.getHostName(),
                 nodeHostForCurrentNode.getIpAddress(), nodeHostForCurrentNode.getClusterPartitionId());
-        updateNodeHost(nodeHostForCurrentNode);
-    }
-
-    @Override
-    public void updateNodeHostForCurrentNode(ISqlTransaction transaction) {
-        if (nodeHostForCurrentNode == null) {
-            nodeHostForCurrentNode = new NodeHost(findIdentityNodeId(), engine.getClusterService().getInstanceId());
-        }
-        nodeHostForCurrentNode.refresh(platform, engine.getClusterService().getInstanceId(), engine.getClusterService().getServerId(),
-                engine.getClusteredCacheManager().getClusterPartitionId());
-        updateNodeHost(transaction, nodeHostForCurrentNode);
+        return nodeHostForCurrentNode;
     }
 
     @Override
@@ -288,6 +298,9 @@ public class NodeService extends AbstractService implements INodeService {
             return;
         }
         String nodeId = findIdentityNodeId();
+        if (nodeId == null) {
+            return;
+        }
         ISqlTransaction transaction = null;
         try {
             transaction = sqlTemplate.startSqlTransaction();
