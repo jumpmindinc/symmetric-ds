@@ -666,7 +666,7 @@ abstract public class AbstractSymmetricDialect implements ISymmetricDialect {
     }
 
     @Override
-    public Database readSymmetricSchemaFromXml() {
+    public final Database readSymmetricSchemaFromXml() {
         return new SymmetricSchemaLoader(platform, createSchemaPipeline()).load();
     }
 
@@ -679,10 +679,16 @@ abstract public class AbstractSymmetricDialect implements ISymmetricDialect {
         return new ArrayList<>();
     }
 
+    /** These customizers also see extra tables, and table names carry the table prefix. */
+    protected List<IDbSchemaCustomizer> createFinalSchemaCustomizers() {
+        return new ArrayList<>();
+    }
+
     private List<IDbSchemaCustomizer> createSchemaPipeline() {
         List<IDbSchemaCustomizer> customizers = new ArrayList<>(createSchemaCustomizers());
         customizers.add(new TablePrefixCustomizer(platform, parameterService.getTablePrefix()));
         customizers.add(new AddExtraTablesCustomizer(platform, parameterService));
+        customizers.addAll(createFinalSchemaCustomizers());
         return customizers;
     }
 
