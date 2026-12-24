@@ -845,27 +845,35 @@ public class NodeService extends AbstractService implements INodeService {
     @Override
     public boolean isNodeAuthorized(String nodeId, String password) {
         int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
-        Map<String, NodeSecurity> nodeSecurities = findAllNodeSecurity(true);
-        NodeSecurity nodeSecurity = nodeSecurities.get(nodeId);
-        return nodeSecurity != null && !nodeId.equals(findIdentityNodeId()) && StringUtils.isNotBlank(nodeSecurity.getNodePassword())
-                && nodeSecurity.getNodePassword().equals(password)
-                && (maxFailedLogins <= 0 || nodeSecurity.getFailedLogins() < maxFailedLogins)
-                || nodeSecurity.isRegistrationEnabled();
+        NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
+        if (nodeSecurity == null) {
+            return false;
+        }
+        return nodeSecurity.isRegistrationEnabled()
+                || !nodeId.equals(findIdentityNodeId()) && StringUtils.isNotBlank(nodeSecurity.getNodePassword())
+                        && nodeSecurity.getNodePassword().equals(password)
+                        && (maxFailedLogins <= 0 || nodeSecurity.getFailedLogins() < maxFailedLogins);
+    }
+
+    /**
+     * A node registered through another cluster member is missing from this member's cache until the cache expires, so read its row from the database.
+     */
+    private NodeSecurity findNodeSecurityForAuthentication(String nodeId) {
+        NodeSecurity cachedNodeSecurity = findAllNodeSecurity(true).get(nodeId);
+        return cachedNodeSecurity != null ? cachedNodeSecurity : findNodeSecurity(nodeId);
     }
 
     protected boolean isNodeAuthorizationLocked(String nodeId) {
         int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
         if (maxFailedLogins > 0) {
-            Map<String, NodeSecurity> nodeSecurities = findAllNodeSecurity(true);
-            NodeSecurity nodeSecurity = nodeSecurities.get(nodeId);
+            NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
             return nodeSecurity != null && nodeSecurity.getFailedLogins() >= maxFailedLogins;
         }
         return false;
     }
 
     protected boolean isNodePasswordFailedDecrypt(String nodeId) {
-        Map<String, NodeSecurity> nodeSecurities = findAllNodeSecurity(true);
-        NodeSecurity nodeSecurity = nodeSecurities.get(nodeId);
+        NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
         return nodeSecurity != null && nodeSecurity.getNodePassword() == null;
     }
 
