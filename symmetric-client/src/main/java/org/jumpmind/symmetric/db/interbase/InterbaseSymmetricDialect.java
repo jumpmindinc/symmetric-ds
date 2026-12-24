@@ -23,7 +23,6 @@ package org.jumpmind.symmetric.db.interbase;
 import java.util.List;
 
 import org.apache.commons.lang3.Strings;
-import org.jumpmind.db.model.Database;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.db.sql.mapper.StringMapper;
