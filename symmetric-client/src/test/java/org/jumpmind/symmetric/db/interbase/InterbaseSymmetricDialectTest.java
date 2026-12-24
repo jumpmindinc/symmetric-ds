@@ -20,6 +20,14 @@
  */
 package org.jumpmind.symmetric.db.interbase;
 
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.jumpmind.symmetric.common.ParameterConstants;
+import org.jumpmind.db.model.Table;
+import org.jumpmind.db.model.Database;
+import java.util.Arrays;
+import java.util.ArrayList;
 import org.jumpmind.symmetric.db.schema.InterbaseTriggerDescriptionCustomizer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
@@ -78,5 +86,45 @@ class InterbaseSymmetricDialectTest {
         List<IDbSchemaCustomizer> customizers = new InterbaseSymmetricDialect(parameterService, platform).createSchemaCustomizers();
         assertEquals(List.<Class<?>> of(InterbaseTriggerDescriptionCustomizer.class),
                 customizers.stream().<Class<?>> map(Object::getClass).toList());
+    }
+
+    @Test
+    void testOnlyFinalSchemaCustomizersSeeExtraTables() {
+        when(platform.readDatabaseFromXml(anyString(), eq(true))).thenAnswer(invocation -> new Database());
+        Database extraDatabase = new Database();
+        extraDatabase.addTable(new Table("extra"));
+        when(platform.readDatabaseFromXml("/extra.xml", true)).thenReturn(extraDatabase);
+        when(parameterService.getString(ParameterConstants.AUTO_CONFIGURE_EXTRA_TABLES)).thenReturn("/extra.xml");
+        List<String> dialectTableNames = new ArrayList<>();
+        List<String> finalTableNames = new ArrayList<>();
+        InterbaseSymmetricDialect dialect = new InterbaseSymmetricDialect(parameterService, platform) {
+            @Override
+            protected List<IDbSchemaCustomizer> createSchemaCustomizers() {
+                return List.of(recordTableNames(dialectTableNames, "first.parameter"));
+            }
+
+            @Override
+            protected List<IDbSchemaCustomizer> createFinalSchemaCustomizers() {
+                return List.of(recordTableNames(finalTableNames, "final.parameter"));
+            }
+        };
+        dialect.readSymmetricSchemaFromXml();
+        assertEquals(List.of(), dialectTableNames);
+        assertEquals(List.of("extra"), finalTableNames);
+        assertTrue(dialect.getSchemaParameterNames().containsAll(List.of("first.parameter", "final.parameter")));
+    }
+
+    private static IDbSchemaCustomizer recordTableNames(List<String> tableNames, String parameterName) {
+        return new IDbSchemaCustomizer() {
+            @Override
+            public void customize(Database database) {
+                Arrays.stream(database.getTables()).map(Table::getName).forEach(tableNames::add);
+            }
+
+            @Override
+            public List<String> getParameterNames() {
+                return List.of(parameterName);
+            }
+        };
     }
 }

@@ -105,4 +105,7 @@ resource is merged. As a result:
 - A dialect customizer finds tables by their unprefixed names, such as `TableConstants.SYM_DATA`.
 - Extra tables keep their names and column types as written.
 
+A change that must also apply to extra tables goes in `createFinalSchemaCustomizers()`. Those customizers run
+after the extra tables are merged, so SymmetricDS tables carry the table prefix at that point.
+
 `readSymmetricSchemaFromXml()` is `final`. Use a customizer to change the SymmetricDS schema.
