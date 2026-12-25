@@ -260,25 +260,35 @@ public class NodeService extends AbstractService implements INodeService {
 
     @Override
     public void updateNodeHostForCurrentNode() {
-        if (nodeHostForCurrentNode == null) {
-            nodeHostForCurrentNode = new NodeHost(findIdentityNodeId(), engine.getClusterService().getInstanceId());
+        NodeHost nodeHost = refreshNodeHostForCurrentNode();
+        if (nodeHost != null) {
+            updateNodeHost(nodeHost);
+        }
+    }
+
+    @Override
+    public void updateNodeHostForCurrentNode(ISqlTransaction transaction) {
+        NodeHost nodeHost = refreshNodeHostForCurrentNode();
+        if (nodeHost != null) {
+            updateNodeHost(transaction, nodeHost);
+        }
+    }
+
+    private NodeHost refreshNodeHostForCurrentNode() {
+        String nodeId = findIdentityNodeId();
+        if (nodeId == null) {
+            log.debug("Skipping NodeHost update for current node because its identity is not set yet");
+            return null;
+        }
+        if (nodeHostForCurrentNode == null || !nodeId.equals(nodeHostForCurrentNode.getNodeId())) {
+            nodeHostForCurrentNode = new NodeHost(nodeId, engine.getClusterService().getInstanceId());
         }
         nodeHostForCurrentNode.refresh(platform, engine.getClusterService().getInstanceId(), engine.getClusterService().getServerId(),
                 engine.getClusteredCacheManager().getClusterPartitionId());
         log.debug("Updating NodeHost for current node: nodeId={}, hostname={}, ip={}, partition={}",
                 nodeHostForCurrentNode.getNodeId(), nodeHostForCurrentNode.getHostName(),
                 nodeHostForCurrentNode.getIpAddress(), nodeHostForCurrentNode.getClusterPartitionId());
-        updateNodeHost(nodeHostForCurrentNode);
-    }
-
-    @Override
-    public void updateNodeHostForCurrentNode(ISqlTransaction transaction) {
-        if (nodeHostForCurrentNode == null) {
-            nodeHostForCurrentNode = new NodeHost(findIdentityNodeId(), engine.getClusterService().getInstanceId());
-        }
-        nodeHostForCurrentNode.refresh(platform, engine.getClusterService().getInstanceId(), engine.getClusterService().getServerId(),
-                engine.getClusteredCacheManager().getClusterPartitionId());
-        updateNodeHost(transaction, nodeHostForCurrentNode);
+        return nodeHostForCurrentNode;
     }
 
     @Override
@@ -288,6 +298,9 @@ public class NodeService extends AbstractService implements INodeService {
             return;
         }
         String nodeId = findIdentityNodeId();
+        if (nodeId == null) {
+            return;
+        }
         ISqlTransaction transaction = null;
         try {
             transaction = sqlTemplate.startSqlTransaction();
@@ -831,28 +844,34 @@ public class NodeService extends AbstractService implements INodeService {
      */
     @Override
     public boolean isNodeAuthorized(String nodeId, String password) {
-        int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
-        Map<String, NodeSecurity> nodeSecurities = findAllNodeSecurity(true);
-        NodeSecurity nodeSecurity = nodeSecurities.get(nodeId);
-        return nodeSecurity != null && !nodeId.equals(findIdentityNodeId()) && StringUtils.isNotBlank(nodeSecurity.getNodePassword())
-                && nodeSecurity.getNodePassword().equals(password)
-                && (maxFailedLogins <= 0 || nodeSecurity.getFailedLogins() < maxFailedLogins)
-                || nodeSecurity.isRegistrationEnabled();
+        return isNodeAuthorized(nodeId, password, findNodeSecurityForAuthentication(nodeId));
     }
 
-    protected boolean isNodeAuthorizationLocked(String nodeId) {
-        int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
-        if (maxFailedLogins > 0) {
-            Map<String, NodeSecurity> nodeSecurities = findAllNodeSecurity(true);
-            NodeSecurity nodeSecurity = nodeSecurities.get(nodeId);
-            return nodeSecurity != null && nodeSecurity.getFailedLogins() >= maxFailedLogins;
+    private boolean isNodeAuthorized(String nodeId, String password, NodeSecurity nodeSecurity) {
+        if (nodeSecurity == null) {
+            return false;
         }
-        return false;
+        int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
+        return nodeSecurity.isRegistrationEnabled()
+                || !nodeId.equals(findIdentityNodeId()) && StringUtils.isNotBlank(nodeSecurity.getNodePassword())
+                        && nodeSecurity.getNodePassword().equals(password)
+                        && (maxFailedLogins <= 0 || nodeSecurity.getFailedLogins() < maxFailedLogins);
     }
 
-    protected boolean isNodePasswordFailedDecrypt(String nodeId) {
-        Map<String, NodeSecurity> nodeSecurities = findAllNodeSecurity(true);
-        NodeSecurity nodeSecurity = nodeSecurities.get(nodeId);
+    /**
+     * A node registered through another cluster member is missing from this member's cache until the cache expires, so read its row from the database.
+     */
+    private NodeSecurity findNodeSecurityForAuthentication(String nodeId) {
+        NodeSecurity cachedNodeSecurity = findAllNodeSecurity(true).get(nodeId);
+        return cachedNodeSecurity != null ? cachedNodeSecurity : findNodeSecurity(nodeId);
+    }
+
+    protected boolean isNodeAuthorizationLocked(NodeSecurity nodeSecurity) {
+        int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
+        return maxFailedLogins > 0 && nodeSecurity != null && nodeSecurity.getFailedLogins() >= maxFailedLogins;
+    }
+
+    protected boolean isNodePasswordFailedDecrypt(NodeSecurity nodeSecurity) {
         return nodeSecurity != null && nodeSecurity.getNodePassword() == null;
     }
 
@@ -1403,13 +1422,16 @@ public class NodeService extends AbstractService implements INodeService {
             } else {
                 retVal = AuthenticationStatus.SYNC_DISABLED;
             }
-        } else if (!isNodeAuthorized(nodeId, securityToken)) {
-            if (isNodePasswordFailedDecrypt(nodeId)) {
-                retVal = AuthenticationStatus.FAILED_DECRYPT;
-            } else if (isNodeAuthorizationLocked(nodeId)) {
-                retVal = AuthenticationStatus.LOCKED;
-            } else {
-                retVal = AuthenticationStatus.FORBIDDEN;
+        } else {
+            NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
+            if (!isNodeAuthorized(nodeId, securityToken, nodeSecurity)) {
+                if (isNodePasswordFailedDecrypt(nodeSecurity)) {
+                    retVal = AuthenticationStatus.FAILED_DECRYPT;
+                } else if (isNodeAuthorizationLocked(nodeSecurity)) {
+                    retVal = AuthenticationStatus.LOCKED;
+                } else {
+                    retVal = AuthenticationStatus.FORBIDDEN;
+                }
             }
         }
         return retVal;
