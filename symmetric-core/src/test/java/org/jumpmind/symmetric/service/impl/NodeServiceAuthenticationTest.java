@@ -25,6 +25,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -136,7 +137,7 @@ class NodeServiceAuthenticationTest {
         when(parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS)).thenReturn(0);
         givenCachedSecurity(createSecurityWithFailedLogins(MAX_FAILED_LOGINS));
         assertEquals(true, nodeService.isNodeAuthorized(CLIENT_NODE_ID, PASSWORD));
-        assertEquals(false, nodeService.isNodeAuthorizationLocked(CLIENT_NODE_ID));
+        assertStatus(AuthenticationStatus.FORBIDDEN, WRONG_PASSWORD);
     }
 
     @Test
@@ -198,6 +199,21 @@ class NodeServiceAuthenticationTest {
         assertStatus(AuthenticationStatus.FAILED_DECRYPT, PASSWORD);
         givenCachedSecurity(security);
         assertStatus(AuthenticationStatus.FAILED_DECRYPT, PASSWORD);
+    }
+
+    @Test
+    void getAuthenticationStatus_readsSecurityRowOnceWhenRefusingUncachedNode() {
+        doReturn(createSecurity(CLIENT_NODE_ID, PASSWORD)).when(nodeService).findNodeSecurity(CLIENT_NODE_ID);
+        assertStatus(AuthenticationStatus.FORBIDDEN, WRONG_PASSWORD);
+        verify(nodeService, times(1)).findNodeSecurity(CLIENT_NODE_ID);
+    }
+
+    @Test
+    void getAuthenticationStatus_skipsSecurityLookupForUnknownNode() {
+        doReturn(null).when(nodeService).findNode(CLIENT_NODE_ID, true);
+        doReturn(null).when(nodeService).findNode(CLIENT_NODE_ID, false);
+        assertStatus(AuthenticationStatus.REGISTRATION_REQUIRED, PASSWORD);
+        verify(nodeService, never()).findNodeSecurity(CLIENT_NODE_ID);
     }
 
     private void assertStatus(AuthenticationStatus expected, String password) {

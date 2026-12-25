@@ -844,11 +844,14 @@ public class NodeService extends AbstractService implements INodeService {
      */
     @Override
     public boolean isNodeAuthorized(String nodeId, String password) {
-        int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
-        NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
+        return isNodeAuthorized(nodeId, password, findNodeSecurityForAuthentication(nodeId));
+    }
+
+    private boolean isNodeAuthorized(String nodeId, String password, NodeSecurity nodeSecurity) {
         if (nodeSecurity == null) {
             return false;
         }
+        int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
         return nodeSecurity.isRegistrationEnabled()
                 || !nodeId.equals(findIdentityNodeId()) && StringUtils.isNotBlank(nodeSecurity.getNodePassword())
                         && nodeSecurity.getNodePassword().equals(password)
@@ -863,17 +866,12 @@ public class NodeService extends AbstractService implements INodeService {
         return cachedNodeSecurity != null ? cachedNodeSecurity : findNodeSecurity(nodeId);
     }
 
-    protected boolean isNodeAuthorizationLocked(String nodeId) {
+    protected boolean isNodeAuthorizationLocked(NodeSecurity nodeSecurity) {
         int maxFailedLogins = parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS);
-        if (maxFailedLogins > 0) {
-            NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
-            return nodeSecurity != null && nodeSecurity.getFailedLogins() >= maxFailedLogins;
-        }
-        return false;
+        return maxFailedLogins > 0 && nodeSecurity != null && nodeSecurity.getFailedLogins() >= maxFailedLogins;
     }
 
-    protected boolean isNodePasswordFailedDecrypt(String nodeId) {
-        NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
+    protected boolean isNodePasswordFailedDecrypt(NodeSecurity nodeSecurity) {
         return nodeSecurity != null && nodeSecurity.getNodePassword() == null;
     }
 
@@ -1424,13 +1422,16 @@ public class NodeService extends AbstractService implements INodeService {
             } else {
                 retVal = AuthenticationStatus.SYNC_DISABLED;
             }
-        } else if (!isNodeAuthorized(nodeId, securityToken)) {
-            if (isNodePasswordFailedDecrypt(nodeId)) {
-                retVal = AuthenticationStatus.FAILED_DECRYPT;
-            } else if (isNodeAuthorizationLocked(nodeId)) {
-                retVal = AuthenticationStatus.LOCKED;
-            } else {
-                retVal = AuthenticationStatus.FORBIDDEN;
+        } else {
+            NodeSecurity nodeSecurity = findNodeSecurityForAuthentication(nodeId);
+            if (!isNodeAuthorized(nodeId, securityToken, nodeSecurity)) {
+                if (isNodePasswordFailedDecrypt(nodeSecurity)) {
+                    retVal = AuthenticationStatus.FAILED_DECRYPT;
+                } else if (isNodeAuthorizationLocked(nodeSecurity)) {
+                    retVal = AuthenticationStatus.LOCKED;
+                } else {
+                    retVal = AuthenticationStatus.FORBIDDEN;
+                }
             }
         }
         return retVal;
