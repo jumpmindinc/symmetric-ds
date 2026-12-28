@@ -225,12 +225,54 @@ Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db
 
 - Disable `auto.registration` once all expected nodes have been provisioned. Leaving registration open in production lets any client that can reach the sync URL register as a node.
 - `cluster.jcs.port` carries plain serialized Java objects with no transport-level encryption or authentication, per its own parameter description. The `sym.secret`-based AES encryption described in <<Clustering>> protects the message payload, but the raw socket itself is unauthenticated, so the port must stay on a private, firewalled subnet exactly as <<Firewall and Network Requirements>> describes — the same applies to the UDP discovery port.
+- Firewall every port that SymmetricDS listens on, including the HTTP and HTTPS ports. See <<Restricting Network Access to Ports>>.
 - Never reuse example/default credentials from a lab or sample environment in Production!
 - Grant the SymmetricDS database user only the privileges it needs against the schemas it synchronizes; avoid handing it broader account privileges than the sync workload requires.
 - Enforce HTTPS end-to-end. If TLS terminates at the load balancer rather than at each node, confirm the load-balancer-to-node hop is also encrypted, or is on a network segment trusted to the same degree as the one required for `cluster.jcs.port`.
 
 ifdef::pro[]
 - Where nodes are reachable from networks that are not fully trusted, consider requiring a bearer token from an identity provider on every sync request, in addition to the node's own security token. See <<Bearer Token Authentication>> and <<Token-Based Authentication in Enterprise Deployments>>.
+
+endif::pro[]
+==== Restricting Network Access to Ports
+
+Block all inbound traffic to a production server by default, then allow each port only from the systems that need it. Use a host firewall, network firewall, or cloud security group. The ports below are the defaults. Check `conf/symmetric-server.properties` and `conf/sym_service.conf` for the ports in use.
+
+[cols="1,2,4"]
+|===
+|Port|Purpose|Allow from
+
+|TCP `31415`
+|HTTP (`http.port`)
+|Traffic is not encrypted. Set `http.enable=false` when HTTPS is used, or allow only the load balancer or reverse proxy that terminates TLS.
+
+|TCP `31417`
+|HTTPS (`https.port`)
+|Other nodes that sync with this server, the load balancer, and administrator networks.
+
+|TCP `31418`
+|JMX, when enabled
+|Administrator hosts only. The default configuration does not encrypt JMX, so never expose it to the Internet. Leave it disabled when it is not needed.
+
+|TCP `1101`
+|Cluster messages (`cluster.jcs.port`)
+|Members of the same cluster only.
+
+|UDP `6789`
+|Cluster discovery by multicast
+|Members of the same cluster only.
+
+|Database port
+|Connections from SymmetricDS to its databases
+|SymmetricDS servers and other systems that use the database. Never expose it to the Internet.
+|===
+
+- Finish the first-time setup before opening the HTTP or HTTPS port to other networks.
+- A node that only pushes to and pulls from another node makes outbound connections, so it usually needs no inbound access from the Internet.
+- To accept connections from the local host only, for example behind a reverse proxy on the same server, set `host.bind.name=127.0.0.1`.
+- Publish only the container ports that are needed. Docker can add its own firewall rules for published ports, which can bypass host firewall rules.
+ifdef::pro[]
+- The web console and REST API share the HTTP and HTTPS ports with data synchronization, so a port rule alone cannot separate them. When nodes connect over the Internet, use a reverse proxy or web application firewall that allows only the `/sync` path from outside, and allow the other paths only from administrator networks or a VPN.
 
 === Token-Based Authentication in Enterprise Deployments
 
