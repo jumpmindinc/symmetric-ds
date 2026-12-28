@@ -39,6 +39,8 @@ package org.jumpmind.db.platform.db2;
  * under the License.
  */
 
+import java.util.Locale;
+
 import javax.sql.DataSource;
 
 import org.apache.commons.lang3.StringUtils;
@@ -63,6 +65,7 @@ public class Db2DatabasePlatform extends AbstractJdbcDatabasePlatform {
     public static final String JDBC_SUBPROTOCOL = "db2";
     protected int majorVersion;
     protected int minorVersion;
+    private String captureSchema = "ASN";
 
     /*
      * Creates a new platform instance.
@@ -148,6 +151,53 @@ public class Db2DatabasePlatform extends AbstractJdbcDatabasePlatform {
     @Override
     public boolean supportsLimitOffset() {
         return true;
+    }
+
+    public void setCaptureSchema(String captureSchema) {
+        this.captureSchema = captureSchema.toUpperCase(Locale.ROOT);
+    }
+
+    @Override
+    public PermissionResult getLogMinePermission() {
+        PermissionResult result = new PermissionResult(PermissionType.LOG_MINE, "Use IBM SQL Replication (ASN) Capture");
+        try {
+            if (hasDbAdmAuthority()) {
+                result.setStatus(Status.PASS);
+                return result;
+            }
+            StringBuilder missingGrants = new StringBuilder();
+            for (String controlTable : new String[] { "IBMSNAP_REGISTER", "IBMSNAP_PRUNCNTL", "IBMSNAP_SIGNAL" }) {
+                if (!hasControlTablePrivileges(controlTable)) {
+                    if (missingGrants.length() > 0) {
+                        missingGrants.append(", ");
+                    }
+                    missingGrants.append("SELECT, INSERT, UPDATE, DELETE on ").append(captureSchema).append(".").append(controlTable);
+                }
+            }
+            if (missingGrants.length() == 0) {
+                result.setStatus(Status.PASS);
+            } else {
+                result.setStatus(Status.FAIL);
+                result.setTestDetails("Missing " + missingGrants);
+                result.setSolution("Grant DBADM to this user, or grant " + missingGrants);
+            }
+        } catch (SqlException e) {
+            result.setStatus(Status.FAIL);
+            result.setSolution("Error occurred checking user permissions");
+            result.setException(e);
+        }
+        return result;
+    }
+
+    private boolean hasDbAdmAuthority() {
+        return getSqlTemplate().queryForInt("select count(*) from table (sysproc.auth_list_authorities_for_authid(current user, 'U')) as t"
+                + " where authority = 'DBADM' and 'Y' in (d_user, d_group, d_public, role_user, role_group, role_public)") > 0;
+    }
+
+    private boolean hasControlTablePrivileges(String controlTable) {
+        return getSqlTemplate().queryForInt("select count(*) from syscat.tabauth where grantee in (current user, 'PUBLIC') and tabschema = ?"
+                + " and tabname = ? and selectauth <> 'N' and insertauth <> 'N' and updateauth <> 'N' and deleteauth <> 'N'",
+                captureSchema, controlTable) > 0;
     }
 
     @Override
