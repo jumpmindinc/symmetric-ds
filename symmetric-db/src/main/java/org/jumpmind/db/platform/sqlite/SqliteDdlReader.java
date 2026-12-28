@@ -188,18 +188,18 @@ public class SqliteDdlReader implements IDdlReader {
         }
     }
 
+    private ForeignKey addForeignKey(Table table, String foreignTableName) {
+        ForeignKey fk = new ForeignKey();
+        fk.setForeignTable(new Table(foreignTableName));
+        table.addForeignKey(fk);
+        return fk;
+    }
+
     private void readForeignKeysIntoTable(Table table, String relationName) {
         Map<Integer, ForeignKey> keys = new HashMap<Integer, ForeignKey>();
         List<Row> rows = platform.getSqlTemplate().query("pragma foreign_key_list(" + quote(relationName) + ")", new RowMapper());
         for (Row row : rows) {
-            Integer id = row.getInt("id");
-            ForeignKey fk = keys.get(id);
-            if (fk == null) {
-                fk = new ForeignKey();
-                fk.setForeignTable(new Table(row.getString("table")));
-                keys.put(id, fk);
-                table.addForeignKey(fk);
-            }
+            ForeignKey fk = keys.computeIfAbsent(row.getInt("id"), id -> addForeignKey(table, row.getString("table")));
             fk.addReference(new Reference(new Column(row.getString("from")), new Column(row.getString("to"))));
         }
     }
