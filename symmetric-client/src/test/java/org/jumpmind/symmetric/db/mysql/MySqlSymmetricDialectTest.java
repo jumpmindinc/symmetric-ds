@@ -20,6 +20,9 @@
  */
 package org.jumpmind.symmetric.db.mysql;
 
+import org.jumpmind.symmetric.db.schema.ShortFileNameColumnsCustomizer;
+import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -211,5 +214,12 @@ class MySqlSymmetricDialectTest {
         ISqlTransaction transaction = mock(ISqlTransaction.class);
         dialect.disableSyncTriggers(transaction, "a'b");
         verify(transaction).prepareAndExecute("set @sync_node_disabled=?", "a'b");
+    }
+
+    @Test
+    void testCreateSchemaCustomizers() {
+        List<IDbSchemaCustomizer> customizers = new MySqlSymmetricDialect(createParameterService(), createPlatform("8.0.30")).createSchemaCustomizers();
+        assertEquals(List.<Class<?>> of(ShortFileNameColumnsCustomizer.class),
+                customizers.stream().<Class<?>> map(Object::getClass).toList());
     }
 }

@@ -20,6 +20,11 @@
  */
 package org.jumpmind.symmetric.db.ase;
 
+import org.jumpmind.symmetric.db.schema.RemoveRegistrationRequestIndexCustomizer;
+import org.jumpmind.symmetric.db.schema.ShortFileNameColumnsCustomizer;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
+import java.util.List;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -60,5 +65,12 @@ class AseSymmetricDialectTest {
     void testDisableSyncTriggers_escapesNodeIdContainingQuote() {
         new AseSymmetricDialect(parameterService, platform).disableSyncTriggers(transaction, NODE_ID_WITH_QUOTE);
         verify(transaction).prepareAndExecute("set clientname " + ESCAPED_NODE_ID_LITERAL);
+    }
+
+    @Test
+    void testCreateSchemaCustomizers() {
+        List<IDbSchemaCustomizer> customizers = new AseSymmetricDialect(parameterService, platform).createSchemaCustomizers();
+        assertEquals(List.<Class<?>> of(ShortFileNameColumnsCustomizer.class, RemoveRegistrationRequestIndexCustomizer.class),
+                customizers.stream().<Class<?>> map(Object::getClass).toList());
     }
 }

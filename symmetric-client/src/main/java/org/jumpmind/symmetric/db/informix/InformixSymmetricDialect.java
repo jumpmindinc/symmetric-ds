@@ -20,15 +20,16 @@
  */
 package org.jumpmind.symmetric.db.informix;
 
-import org.jumpmind.db.model.Column;
-import org.jumpmind.db.model.Database;
-import org.jumpmind.db.model.Table;
+import java.util.List;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.db.util.BinaryEncoding;
-import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.db.AbstractSymmetricDialect;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
+import org.jumpmind.symmetric.db.schema.IDbSchemaCustomizer;
+import org.jumpmind.symmetric.db.schema.InformixTriggerVarcharCustomizer;
+import org.jumpmind.symmetric.db.schema.RemoveRegistrationRequestIndexCustomizer;
+import org.jumpmind.symmetric.db.schema.ShortFileNameColumnsCustomizer;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.service.IParameterService;
 
@@ -50,30 +51,12 @@ public class InformixSymmetricDialect extends AbstractSymmetricDialect implement
     }
 
     @Override
-    public Database readSymmetricSchemaFromXml() {
-        Database database = super.readSymmetricSchemaFromXml();
-        String prefix = parameterService.getTablePrefix() + "_";
-        if (pageSize == 2048) {
-            reconfigureTableColumn(database, prefix, TableConstants.SYM_FILE_SNAPSHOT, "relative_dir", "55");
-            reconfigureTableColumn(database, prefix, TableConstants.SYM_FILE_SNAPSHOT, "file_name", "55");
-            reconfigureTableColumn(database, prefix, TableConstants.SYM_FILE_INCOMING, "relative_dir", "55");
-            reconfigureTableColumn(database, prefix, TableConstants.SYM_FILE_INCOMING, "file_name", "55");
-            Table table = database.findTable(prefix + TableConstants.SYM_REGISTRATION_REQUEST);
-            if (table != null) {
-                table.removeIndex(0);
-            }
-        }
-        return database;
-    }
-
-    protected void reconfigureTableColumn(Database database, String prefix, String tableName, String columnName, String size) {
-        Table table = database.findTable(prefix + tableName);
-        if (table != null) {
-            Column column = table.findColumn(columnName);
-            if (column != null) {
-                column.setSize(size);
-            }
-        }
+    protected List<IDbSchemaCustomizer> createSchemaCustomizers() {
+        List<IDbSchemaCustomizer> customizers = super.createSchemaCustomizers();
+        customizers.add(new ShortFileNameColumnsCustomizer(() -> pageSize == 2048));
+        customizers.add(new RemoveRegistrationRequestIndexCustomizer(() -> pageSize == 2048));
+        customizers.add(new InformixTriggerVarcharCustomizer());
+        return customizers;
     }
 
     @Override
