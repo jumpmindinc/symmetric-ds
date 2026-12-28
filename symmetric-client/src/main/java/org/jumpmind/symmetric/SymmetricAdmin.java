@@ -981,26 +981,20 @@ public class SymmetricAdmin extends AbstractCommandLauncher {
         boolean excludeDefaults = line.hasOption(OPTION_EXCLUDE_DEFAULTS);
         Collection<Node> nodes = getNodes(line);
         if (args.size() == 0) {
-            List<TriggerHistory> activeTriggerHistories = engine.getTriggerRouterService().getActiveTriggerHistories();
-            for (TriggerHistory hist : activeTriggerHistories) {
+            List<TriggerHistory> triggerHistories = engine.getTriggerRouterService().findTriggerHistories(catalog, schema, null);
+            for (TriggerHistory hist : triggerHistories) {
                 for (Node node : nodes) {
-                    if ((catalog == null || catalog.equals(hist.getSourceCatalogName())) &&
-                            (schema == null || schema.equals(hist.getSourceSchemaName()))) {
-                        getSymmetricEngine().getDataService().sendSchema(node.getNodeId(), hist.getSourceCatalogName(),
-                                hist.getSourceSchemaName(), hist.getSourceTableName(), false,
-                                excludeIndices, true, excludeDefaults);
-                    }
+                    getSymmetricEngine().getDataService().sendSchema(node.getNodeId(), hist.getSourceCatalogName(),
+                            hist.getSourceSchemaName(), hist.getSourceTableName(), false,
+                            excludeIndices, true, excludeDefaults);
                 }
             }
             if (!excludeForeignKeys) {
-                for (TriggerHistory hist : activeTriggerHistories) {
+                for (TriggerHistory hist : triggerHistories) {
                     for (Node node : nodes) {
-                        if ((catalog == null || catalog.equals(hist.getSourceCatalogName())) &&
-                                (schema == null || schema.equals(hist.getSourceSchemaName()))) {
-                            getSymmetricEngine().getDataService().sendSchema(node.getNodeId(), hist.getSourceCatalogName(),
-                                    hist.getSourceSchemaName(), hist.getSourceTableName(), false,
-                                    excludeIndices, excludeForeignKeys, excludeDefaults);
-                        }
+                        getSymmetricEngine().getDataService().sendSchema(node.getNodeId(), hist.getSourceCatalogName(),
+                                hist.getSourceSchemaName(), hist.getSourceTableName(), false,
+                                excludeIndices, excludeForeignKeys, excludeDefaults);
                     }
                 }
             }

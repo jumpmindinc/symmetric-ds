@@ -788,6 +788,18 @@ public class Trigger implements IModelObject, Cloneable {
         return catalogMatch && schemaMatch && tableMatch;
     }
 
+    public String resolveSourceCatalogName(Relation relation, boolean isIgnoreCaseEnabled) {
+        return isSourceCatalogWildCarded || (isIgnoreCaseEnabled && Strings.CI.equals(sourceCatalogNameUnescaped, relation.getCatalog()))
+                ? relation.getCatalog()
+                : sourceCatalogNameUnescaped;
+    }
+
+    public String resolveSourceSchemaName(Relation relation, boolean isIgnoreCaseEnabled) {
+        return isSourceSchemaWildCarded || (isIgnoreCaseEnabled && Strings.CI.equals(sourceSchemaNameUnescaped, relation.getSchema()))
+                ? relation.getSchema()
+                : sourceSchemaNameUnescaped;
+    }
+
     private static boolean isNameEqual(String name, String relationName, boolean ignoreCase) {
         return ignoreCase ? Strings.CI.equals(name, relationName) : Strings.CS.equals(name, relationName);
     }

@@ -436,6 +436,36 @@ class TriggerTest {
         assertFalse(trigger.matches(newTable(null, "audit", "orders"), null, "public", true));
     }
 
+    @Test
+    void testResolveSourceNames_usesRelationNamesWhenOnlyCaseDiffers() {
+        Trigger trigger = new Trigger();
+        trigger.setSourceCatalogName("SALES");
+        trigger.setSourceSchemaName("SYMDS");
+        Table table = newTable("sales", "symds", "orders");
+        assertEquals("sales", trigger.resolveSourceCatalogName(table, true));
+        assertEquals("symds", trigger.resolveSourceSchemaName(table, true));
+        assertEquals("SALES", trigger.resolveSourceCatalogName(table, false));
+        assertEquals("SYMDS", trigger.resolveSourceSchemaName(table, false));
+    }
+
+    @Test
+    void testResolveSourceNames_keepsBlankNamesForDefaultCatalogAndSchema() {
+        Trigger trigger = new Trigger();
+        Table table = newTable("sales", "symds", "orders");
+        assertEquals(null, trigger.resolveSourceCatalogName(table, true));
+        assertEquals(null, trigger.resolveSourceSchemaName(table, true));
+    }
+
+    @Test
+    void testResolveSourceNames_usesRelationNamesForWildcards() {
+        Trigger trigger = new Trigger();
+        trigger.setSourceCatalogName("sal*");
+        trigger.setSourceSchemaName("sym*");
+        Table table = newTable("sales", "symds", "orders");
+        assertEquals("sales", trigger.resolveSourceCatalogName(table, false));
+        assertEquals("symds", trigger.resolveSourceSchemaName(table, false));
+    }
+
     private static Table newTable(String catalogName, String schemaName, String tableName) {
         Table table = new Table();
         table.setCatalog(catalogName);
