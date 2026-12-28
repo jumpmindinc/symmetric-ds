@@ -28,13 +28,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
 
+import org.jumpmind.db.util.DataSourceProperties;
 import org.jumpmind.symmetric.cache.ClusteredCacheManager;
 import org.jumpmind.symmetric.cache.IClusterCacheCoordinator;
 import org.jumpmind.symmetric.cache.JcsTcpCacheCoordinator;
+import org.jumpmind.symmetric.common.ParameterConstants;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ConfigImportHelperTest {
     private static Field isInitializationCompleteField;
@@ -152,5 +158,46 @@ class ConfigImportHelperTest {
                 // H2 throws on unknown tables, which is fine — the helper is still safely closeable
             }
         });
+    }
+
+    @Test
+    void temporaryEngineKeepsItsOwnDatabaseSettings() {
+        Map<String, String> overrides = Map.of(DataSourceProperties.DB_POOL_DRIVER, "org.example.MissingDriver",
+                DataSourceProperties.DB_POOL_URL, "jdbc:example://localhost/real", DataSourceProperties.DB_POOL_INIT_SQL, "select 1");
+        withSystemProperties(overrides, () -> {
+            try (ConfigImportHelper helper = new ConfigImportHelper("sym")) {
+                assertEquals("SET MODE LEGACY", helper.getEngine().getParameterService().getString(DataSourceProperties.DB_POOL_INIT_SQL));
+                assertTrue(helper.getEngine().getParameterService().getString(DataSourceProperties.DB_POOL_URL).startsWith("jdbc:h2:mem:"));
+            }
+        });
+    }
+
+    @Test
+    void temporaryEngineKeepsItsOwnEngineName() {
+        withSystemProperties(Map.of(ParameterConstants.ENGINE_NAME, "real-engine"), () -> {
+            try (ConfigImportHelper helper = new ConfigImportHelper("sym")) {
+                assertTrue(helper.getEngine().getEngineName().startsWith("import-"));
+            }
+        });
+    }
+
+    @Test
+    void temporaryEngineSkipsAutoConfigScript(@TempDir Path directory) throws IOException {
+        Path script = Files.writeString(directory.resolve("auto-config.sql"),
+                "insert into sym_node_group (node_group_id) values ('fromscript');\n");
+        withSystemProperties(Map.of(ParameterConstants.AUTO_CONFIGURE_REG_SVR_SQL_SCRIPT, script.toString()), () -> {
+            try (ConfigImportHelper helper = new ConfigImportHelper("sym")) {
+                assertFalse(helper.containsNodeGroup("fromscript"));
+            }
+        });
+    }
+
+    private static void withSystemProperties(Map<String, String> properties, Runnable assertions) {
+        properties.forEach(System::setProperty);
+        try {
+            assertions.run();
+        } finally {
+            properties.keySet().forEach(System::clearProperty);
+        }
     }
 }

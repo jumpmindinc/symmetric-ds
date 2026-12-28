@@ -34,6 +34,7 @@ import org.jumpmind.db.util.DataSourceProperties;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.ClientSymmetricEngine;
 import org.jumpmind.symmetric.ISymmetricEngine;
+import org.jumpmind.symmetric.ITypedPropertiesFactory;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.io.data.DbExportUtils;
@@ -67,7 +68,9 @@ public class ConfigImportHelper implements AutoCloseable {
         if (StringUtils.isNotBlank(tablePrefix)) {
             engineProperties.setProperty(ParameterConstants.RUNTIME_CONFIG_TABLE_PREFIX, tablePrefix);
         }
-        tempEngine = new ClientSymmetricEngine(engineProperties, false);
+        engineProperties.setProperty(ParameterConstants.AUTO_CONFIGURE_REG_SVR_SQL_SCRIPT, "");
+        engineProperties.setProperty(ParameterConstants.AUTO_CONFIGURE_REG_SVR_DDLUTIL_XML, "");
+        tempEngine = new IsolatedEngine(engineProperties);
         tempEngine.setup();
     }
 
@@ -126,6 +129,28 @@ public class ConfigImportHelper implements AutoCloseable {
     public void close() {
         if (tempEngine != null) {
             tempEngine.stop();
+        }
+    }
+
+    private static class IsolatedEngine extends ClientSymmetricEngine {
+        IsolatedEngine(TypedProperties engineProperties) {
+            super(engineProperties, false);
+        }
+
+        @Override
+        protected ITypedPropertiesFactory createTypedPropertiesFactory() {
+            ITypedPropertiesFactory factory = new IsolatedPropertiesFactory();
+            factory.init(null, properties);
+            return factory;
+        }
+    }
+
+    /**
+     * Skips JVM system properties and SYM_ environment variables, which describe the real engine and would override the temporary database.
+     */
+    private static class IsolatedPropertiesFactory extends TypedPropertiesFactory {
+        @Override
+        protected void applyOverrides(TypedProperties fileProperties) {
         }
     }
 }

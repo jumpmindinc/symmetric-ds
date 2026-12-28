@@ -69,8 +69,12 @@ public class TypedPropertiesFactory implements ITypedPropertiesFactory {
     @Override
     public TypedProperties reload() {
         TypedProperties fileProperties = loadPropertiesFromConfigLocations();
-        mergeAndOverrideWithJvmAndEnvironmentVariables(fileProperties, true);
+        applyOverrides(fileProperties);
         return fileProperties;
+    }
+
+    protected void applyOverrides(TypedProperties fileProperties) {
+        mergeAndOverrideWithJvmAndEnvironmentVariables(fileProperties, true);
     }
 
     public static TypedProperties getEnvironmentVariables() {
