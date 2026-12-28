@@ -279,6 +279,32 @@ class SqliteDdlReaderTest {
         assertFalse(column.isGenerated());
     }
 
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void testReadTable_groupsForeignKeyColumnsById() {
+        mockColumnQuery(TABLE_XINFO_SQL, Arrays.asList(new Column("a"), new Column("b"), new Column("c")));
+        when(sqlTemplate.query(eq("pragma foreign_key_list(\"item\")"), any(ISqlRowMapper.class)))
+                .thenReturn((List) Arrays.asList(foreignKeyRow(0, "parent", "a", "x"), foreignKeyRow(0, "parent", "b", "y"),
+                        foreignKeyRow(1, "other", "c", "z")));
+        Table table = (Table) reader.readTable(null, null, "item");
+        assertEquals(2, table.getForeignKeyCount());
+        assertEquals("parent", table.getForeignKey(0).getForeignTableName());
+        assertEquals(2, table.getForeignKey(0).getReferenceCount());
+        assertEquals("b", table.getForeignKey(0).getReference(1).getLocalColumnName());
+        assertEquals("y", table.getForeignKey(0).getReference(1).getForeignColumnName());
+        assertEquals("other", table.getForeignKey(1).getForeignTableName());
+        assertEquals(1, table.getForeignKey(1).getReferenceCount());
+    }
+
+    private Row foreignKeyRow(int id, String foreignTableName, String localColumnName, String foreignColumnName) {
+        Row row = new Row(4);
+        row.put("id", id);
+        row.put("table", foreignTableName);
+        row.put("from", localColumnName);
+        row.put("to", foreignColumnName);
+        return row;
+    }
+
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private void mockColumnQuery(String sql, List<Column> columns) {
         when(sqlTemplate.query(eq(sql), any(ISqlRowMapper.class))).thenReturn((List) columns);

@@ -60,7 +60,8 @@ class NodeServiceTest {
         IDatabasePlatform platform = mock(IDatabasePlatform.class);
         when(engine.getParameterService()).thenReturn(parameterService);
         when(engine.getSymmetricDialect()).thenReturn(symmetricDialect);
-        when(engine.getExtensionService()).thenReturn(mock(IExtensionService.class));
+        IExtensionService extensionService = mock(IExtensionService.class);
+        when(engine.getExtensionService()).thenReturn(extensionService);
         when(parameterService.getTablePrefix()).thenReturn("sym");
         when(symmetricDialect.getPlatform()).thenReturn(platform);
         when(platform.getDatabaseInfo()).thenReturn(new DatabaseInfo());
