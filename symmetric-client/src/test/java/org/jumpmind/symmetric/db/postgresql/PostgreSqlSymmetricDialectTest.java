@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -143,5 +145,29 @@ class PostgreSqlSymmetricDialectTest {
         verify(statement).execute("select set_config('symmetric.triggers_disabled', '1', false)");
         verify(nodeStatement).setString(1, "a'b");
         verify(nodeStatement).execute();
+    }
+
+    @Test
+    void createSharedTruncateCaptureFunctions_skipsInstallWhenSourceIsCurrent() {
+        when(sqlTemplate.queryForInt(eq(PostgreSqlSymmetricDialect.SQL_FUNCTION_INSTALLED_WITH_SOURCE), any(Object[].class))).thenReturn(1);
+        dialect.createSharedTruncateCaptureFunctions(null);
+        verify(sqlTemplate, never()).update(contains("CREATE OR REPLACE FUNCTION"));
+    }
+
+    @Test
+    void createSharedTruncateCaptureFunctions_replacesFunctionWhenSourceIsOutdated() {
+        when(sqlTemplate.queryForInt(eq(PostgreSqlSymmetricDialect.SQL_FUNCTION_INSTALLED_WITH_SOURCE), any(Object[].class))).thenReturn(0);
+        dialect.createSharedTruncateCaptureFunctions(null);
+        verify(sqlTemplate).update(contains("CREATE OR REPLACE FUNCTION"));
+    }
+
+    @Test
+    void truncateCaptureFunction_matchesTableByTriggerHistory() {
+        PostgreSqlTriggerTemplate template = (PostgreSqlTriggerTemplate) dialect.getTriggerTemplate();
+        String functionSql = template.getEntry(template.getTruncateSharedFunctionName());
+        assertTrue(functionSql.contains("lower(th.source_table_name) = lower(tableName)"));
+        assertTrue(functionSql.contains("lower(th.source_schema_name) = lower(tableSchema)"));
+        assertFalse(functionSql.contains("tr.source_"));
+        assertFalse(functionSql.contains("USING MESSAGE"));
     }
 }
