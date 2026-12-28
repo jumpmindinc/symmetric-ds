@@ -281,12 +281,12 @@ class SqliteDdlReaderTest {
 
     @Test
     @SuppressWarnings({ "unchecked", "rawtypes" })
-    void testReadTable_groupsForeignKeyColumnsById() {
+    void testReadRelation_groupsForeignKeyColumnsById() {
         mockColumnQuery(TABLE_XINFO_SQL, Arrays.asList(new Column("a"), new Column("b"), new Column("c")));
         when(sqlTemplate.query(eq("pragma foreign_key_list(\"item\")"), any(ISqlRowMapper.class)))
                 .thenReturn((List) Arrays.asList(foreignKeyRow(0, "parent", "a", "x"), foreignKeyRow(0, "parent", "b", "y"),
                         foreignKeyRow(1, "other", "c", "z")));
-        Table table = (Table) reader.readTable(null, null, "item");
+        Table table = (Table) reader.readRelation(null, null, "item");
         assertEquals(2, table.getForeignKeyCount());
         assertEquals("parent", table.getForeignKey(0).getForeignTableName());
         assertEquals(2, table.getForeignKey(0).getReferenceCount());
