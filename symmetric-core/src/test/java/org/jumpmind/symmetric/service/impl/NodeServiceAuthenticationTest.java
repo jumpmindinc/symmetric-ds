@@ -60,10 +60,11 @@ class NodeServiceAuthenticationTest {
         ISymmetricEngine engine = mock(ISymmetricEngine.class);
         parameterService = mock(IParameterService.class);
         ISymmetricDialect symmetricDialect = mock(ISymmetricDialect.class);
+        IExtensionService extensionService = mock(IExtensionService.class);
         IDatabasePlatform platform = mock(IDatabasePlatform.class);
         when(engine.getParameterService()).thenReturn(parameterService);
         when(engine.getSymmetricDialect()).thenReturn(symmetricDialect);
-        when(engine.getExtensionService()).thenReturn(mock(IExtensionService.class));
+        when(engine.getExtensionService()).thenReturn(extensionService);
         when(parameterService.getTablePrefix()).thenReturn("sym");
         when(parameterService.getInt(ParameterConstants.NODE_PASSWORD_FAILED_ATTEMPTS)).thenReturn(MAX_FAILED_LOGINS);
         when(symmetricDialect.getPlatform()).thenReturn(platform);

@@ -73,6 +73,7 @@ class NodeServiceNodeHostTest {
         ISymmetricEngine engine = mock(ISymmetricEngine.class);
         IParameterService parameterService = mock(IParameterService.class);
         symmetricDialect = mock(ISymmetricDialect.class);
+        IExtensionService extensionService = mock(IExtensionService.class);
         IDatabasePlatform platform = mock(IDatabasePlatform.class);
         sqlTemplate = mock(ISqlTemplate.class);
         transaction = mock(ISqlTransaction.class);
@@ -80,7 +81,7 @@ class NodeServiceNodeHostTest {
         clusteredCacheManager = mock(IClusteredCacheManager.class);
         when(engine.getParameterService()).thenReturn(parameterService);
         when(engine.getSymmetricDialect()).thenReturn(symmetricDialect);
-        when(engine.getExtensionService()).thenReturn(mock(IExtensionService.class));
+        when(engine.getExtensionService()).thenReturn(extensionService);
         when(engine.getClusterService()).thenReturn(clusterService);
         when(engine.getClusteredCacheManager()).thenReturn(clusteredCacheManager);
         when(clusterService.getInstanceId()).thenReturn("instance-1");
