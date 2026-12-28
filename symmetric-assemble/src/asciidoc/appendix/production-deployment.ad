@@ -268,6 +268,9 @@ Block all inbound traffic to a production server by default, then allow each por
 |===
 
 - Finish the first-time setup before opening the HTTP or HTTPS port to other networks.
+ifdef::pro[]
+- Keep `console.admin.first.setup.token.enabled=true`, or set a long, random `console.admin.user.pwd`. See <<First-Time Setup Token>>.
+endif::pro[]
 - A node that only pushes to and pulls from another node makes outbound connections, so it usually needs no inbound access from the Internet.
 - To accept connections from the local host only, for example behind a reverse proxy on the same server, set `host.bind.name=127.0.0.1`.
 - Publish only the container ports that are needed. Docker can add its own firewall rules for published ports, which can bypass host firewall rules.
