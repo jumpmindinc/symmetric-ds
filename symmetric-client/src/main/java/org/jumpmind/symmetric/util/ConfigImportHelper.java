@@ -71,7 +71,16 @@ public class ConfigImportHelper implements AutoCloseable {
         engineProperties.setProperty(ParameterConstants.AUTO_CONFIGURE_REG_SVR_SQL_SCRIPT, "");
         engineProperties.setProperty(ParameterConstants.AUTO_CONFIGURE_REG_SVR_DDLUTIL_XML, "");
         tempEngine = new IsolatedEngine(engineProperties);
-        tempEngine.setup();
+        setupOrDestroy(tempEngine);
+    }
+
+    static void setupOrDestroy(ISymmetricEngine engine) {
+        try {
+            engine.setup();
+        } catch (RuntimeException e) {
+            engine.destroy();
+            throw e;
+        }
     }
 
     public void loadContent(String content, boolean isCsv) throws IOException {
