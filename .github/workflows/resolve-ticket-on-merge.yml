@@ -9,6 +9,9 @@ on:
 jobs:
   resolve-jira-ticket:
     if: github.event.pull_request.merged == true
+    permissions:
+      contents: read
+      actions: read
     runs-on: runs-on=${{ github.run_id }}/runner=2cpu-linux-x64   
     steps:
       - uses: runs-on/action@v2.1.0
@@ -35,8 +38,41 @@ jobs:
             echo "Warning: No JIRA ticket found in commit message"
           fi
       
-      - name: Update JIRA ticket to resolved status
+      - name: Create App Token  # to allow runner machine to access symmetric-pro repository 
         if: steps.extract.outputs.jira_key != ''
+        id: app-token
+        uses: actions/create-github-app-token@v3.0.0
+        with:
+          owner: jumpmindinc
+          app-id: ${{ vars.JM_GITHUB_APP_COMMERCE_BOT_ID }}
+          private-key: ${{ secrets.JM_GITHUB_APP_COMMERCE_PK }}
+
+      - name: Wait For Cherry-Pick Workflow To Finish # addresses race condition, this should run before the check for open PRs
+        if: steps.extract.outputs.jira_key != ''
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          RUN_ID=$(gh run list --workflow cherry-pick-merged-pr.yml --commit "$MERGE_SHA" \
+            --limit 1 --json databaseId --jq '.[].databaseId')
+          if [ -n "$RUN_ID" ]; then gh run watch "$RUN_ID" > /dev/null; fi
+
+      - name: Check Open Pull Requests for Ticket
+        if: steps.extract.outputs.jira_key != ''
+        id: open-pull-requests
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          JIRA_KEY: ${{ steps.extract.outputs.jira_key }}
+        run: |
+          gh pr list --repo jumpmindinc/symmetric-ds  --limit 200 --json title --jq '.[].title' >  titles.txt
+          gh pr list --repo jumpmindinc/symmetric-pro --limit 200 --json title --jq '.[].title' >> titles.txt
+          OPEN=$(grep -c "^${JIRA_KEY}:" titles.txt || true)
+          echo "${OPEN} open PR(s) for ${JIRA_KEY}"
+          echo "open=${OPEN}" >> $GITHUB_OUTPUT
+      
+      - name: Update JIRA ticket to resolved status
+        if: steps.extract.outputs.jira_key != '' && steps.open-pull-requests.outputs.open == '0'
         env:
           JIRA_KEY: ${{ steps.extract.outputs.jira_key }}
         run: |
