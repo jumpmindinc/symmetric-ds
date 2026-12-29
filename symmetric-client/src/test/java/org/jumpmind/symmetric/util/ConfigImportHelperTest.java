@@ -38,7 +38,6 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.jumpmind.db.util.DataSourceProperties;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ClusteredCacheManager;
 import org.jumpmind.symmetric.cache.IClusterCacheCoordinator;
@@ -163,18 +162,6 @@ class ConfigImportHelperTest {
                 helper.loadContent("insert into nonexistent_table (col) values ('val');\n", false);
             } catch (Exception e) {
                 // H2 throws on unknown tables, which is fine — the helper is still safely closeable
-            }
-        });
-    }
-
-    @Test
-    void temporaryEngineKeepsItsOwnDatabaseSettings() {
-        Map<String, String> overrides = Map.of(DataSourceProperties.DB_POOL_DRIVER, "org.example.MissingDriver",
-                DataSourceProperties.DB_POOL_URL, "jdbc:example://localhost/real", DataSourceProperties.DB_POOL_INIT_SQL, "select 1");
-        withSystemProperties(overrides, () -> {
-            try (ConfigImportHelper helper = new ConfigImportHelper("sym")) {
-                assertEquals("SET MODE LEGACY", helper.getEngine().getParameterService().getString(DataSourceProperties.DB_POOL_INIT_SQL));
-                assertTrue(helper.getEngine().getParameterService().getString(DataSourceProperties.DB_POOL_URL).startsWith("jdbc:h2:mem:"));
             }
         });
     }

@@ -73,6 +73,9 @@ public class TypedPropertiesFactory implements ITypedPropertiesFactory {
         return fileProperties;
     }
 
+    /**
+     * Merges SYM_ environment variables and JVM system properties over the loaded properties. Subclasses override this to keep the loaded values.
+     */
     protected void applyOverrides(TypedProperties fileProperties) {
         mergeAndOverrideWithJvmAndEnvironmentVariables(fileProperties, true);
     }
