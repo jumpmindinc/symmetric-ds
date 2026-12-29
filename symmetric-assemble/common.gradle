@@ -335,7 +335,7 @@ subprojects { subproject ->
         jdomVersion = '2.0.6.1'
         jaxbVersion = '4.0.9'
         gsonVersion = '2.13.2'
-        jacksonVersion = '3.2.3'
+        jacksonVersion = '3.3.1'
         guavaVersion = '33.2.0-android'
         junitVersion = '5.13.3'
         junitPlatformVersion = '1.12.2'
