@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doThrow;
@@ -184,6 +185,68 @@ class Db2DatabasePlatformTest {
         PermissionResult result = platform.getCreateSymTriggerPermission();
         assertEquals(Status.FAIL, result.getStatus());
         assertNotNull(result.getSolution());
+        assertEquals(sqlException, result.getException());
+    }
+
+    @Test
+    void testGetLogMinePermission_withDbAdmAuthority_passes() {
+        Db2DatabasePlatform platform = mock(Db2DatabasePlatform.class, CALLS_REAL_METHODS);
+        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
+        when(sqlTemplate.queryForInt(contains("DBADM"))).thenReturn(1);
+        PermissionResult result = platform.getLogMinePermission();
+        assertEquals(Status.PASS, result.getStatus());
+    }
+
+    @Test
+    void testGetLogMinePermission_withControlTableGrants_passes() {
+        Db2DatabasePlatform platform = mock(Db2DatabasePlatform.class, CALLS_REAL_METHODS);
+        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
+        platform.setCaptureSchema("ASN");
+        when(sqlTemplate.queryForInt(contains("syscat.tabauth"), eq("ASN"), eq("IBMSNAP_REGISTER"))).thenReturn(1);
+        when(sqlTemplate.queryForInt(contains("syscat.tabauth"), eq("ASN"), eq("IBMSNAP_PRUNCNTL"))).thenReturn(1);
+        when(sqlTemplate.queryForInt(contains("syscat.tabauth"), eq("ASN"), eq("IBMSNAP_SIGNAL"))).thenReturn(1);
+        PermissionResult result = platform.getLogMinePermission();
+        assertEquals(Status.PASS, result.getStatus());
+    }
+
+    @Test
+    void testGetLogMinePermission_withMissingGrants_failsAndListsThem() {
+        Db2DatabasePlatform platform = mock(Db2DatabasePlatform.class, CALLS_REAL_METHODS);
+        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
+        platform.setCaptureSchema("ASN");
+        when(sqlTemplate.queryForInt(contains("syscat.tabauth"), eq("ASN"), eq("IBMSNAP_REGISTER"))).thenReturn(1);
+        PermissionResult result = platform.getLogMinePermission();
+        String missingGrants = "SELECT, INSERT, UPDATE, DELETE on ASN.IBMSNAP_PRUNCNTL, SELECT, INSERT, UPDATE, DELETE on ASN.IBMSNAP_SIGNAL";
+        assertEquals(Status.FAIL, result.getStatus());
+        assertEquals("Missing " + missingGrants, result.getTestDetails());
+        assertEquals("Grant DBADM to this user, or grant " + missingGrants, result.getSolution());
+    }
+
+    @Test
+    void testGetLogMinePermission_checksConfiguredCaptureSchema() {
+        Db2DatabasePlatform platform = mock(Db2DatabasePlatform.class, CALLS_REAL_METHODS);
+        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
+        platform.setCaptureSchema("myasn");
+        when(sqlTemplate.queryForInt(contains("syscat.tabauth"), eq("MYASN"), eq("IBMSNAP_REGISTER"))).thenReturn(1);
+        when(sqlTemplate.queryForInt(contains("syscat.tabauth"), eq("MYASN"), eq("IBMSNAP_PRUNCNTL"))).thenReturn(1);
+        PermissionResult result = platform.getLogMinePermission();
+        assertEquals(Status.FAIL, result.getStatus());
+        assertEquals("Missing SELECT, INSERT, UPDATE, DELETE on MYASN.IBMSNAP_SIGNAL", result.getTestDetails());
+    }
+
+    @Test
+    void testGetLogMinePermission_withSqlError_fails() {
+        Db2DatabasePlatform platform = mock(Db2DatabasePlatform.class, CALLS_REAL_METHODS);
+        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
+        SqlException sqlException = new SqlException("no permission");
+        when(sqlTemplate.queryForInt(contains("DBADM"))).thenThrow(sqlException);
+        PermissionResult result = platform.getLogMinePermission();
+        assertEquals(Status.FAIL, result.getStatus());
         assertEquals(sqlException, result.getException());
     }
 
