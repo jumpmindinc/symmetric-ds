@@ -154,7 +154,9 @@ public class Db2DatabasePlatform extends AbstractJdbcDatabasePlatform {
     }
 
     public void setCaptureSchema(String captureSchema) {
-        this.captureSchema = captureSchema.toUpperCase(Locale.ROOT);
+        if (captureSchema != null && !captureSchema.trim().isEmpty()) {
+            this.captureSchema = captureSchema.toUpperCase(Locale.ROOT);
+        }
     }
 
     @Override
@@ -196,7 +198,7 @@ public class Db2DatabasePlatform extends AbstractJdbcDatabasePlatform {
 
     private boolean hasControlTablePrivileges(String controlTable) {
         return getSqlTemplate().queryForInt("select count(*) from syscat.tabauth where grantee in (current user, 'PUBLIC') and tabschema = ?"
-                + " and tabname = ? and selectauth <> 'N' and insertauth <> 'N' and updateauth <> 'N' and deleteauth <> 'N'",
+                + " and tabname = ? and (controlauth <> 'N' or (selectauth <> 'N' and insertauth <> 'N' and updateauth <> 'N' and deleteauth <> 'N'))",
                 captureSchema, controlTable) > 0;
     }
 
