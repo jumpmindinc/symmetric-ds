@@ -154,13 +154,11 @@ public class ConfigImportHelper implements AutoCloseable {
         }
     }
 
-    /**
-     * Skips JVM system properties and SYM_ environment variables, which describe the real engine. DataSourceFactory still applies JVM system properties to the
-     * database connection.
-     */
     private static class IsolatedPropertiesFactory extends TypedPropertiesFactory {
         @Override
         protected void applyOverrides(TypedProperties fileProperties) {
+            // Intentionally empty: JVM system properties and SYM_ environment variables describe the real engine. DataSourceFactory still applies JVM system
+            // properties to the database connection.
         }
     }
 }
