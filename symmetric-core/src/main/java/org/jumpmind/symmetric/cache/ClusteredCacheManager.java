@@ -62,6 +62,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private volatile IClusterCacheCoordinator peerNetworkCoordinator;
     private volatile ClusterMessageConverter converter;
     private volatile ICachePeerServerDiscovery peerDiscovery;
+    private volatile ClusterPeerProbe peerProbe = new ClusterPeerProbe(DEFAULT_JCS_PORT, AppUtils.getIpAddress());
     private final Map<String, ISymmetricEngine> registeredEngines = new ConcurrentHashMap<>();
     private final EngineAndPeerStateMap engineAndPeerStateMap = new EngineAndPeerStateMap();
     private final Map<String, IClusteredCacheManager.PeerState> lastPeerStateMap = new ConcurrentHashMap<>();
@@ -73,6 +74,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private volatile String lastBroadcastEventType = ClusterServerStatusMessage.EVENT_PEER_HEARTBEAT;
     private static final String THREAD_ID_CLUSTER_HEARTBEAT = "sym-cluster-heartbeat";
     private static final String CLUSTERED_CACHE_LOG_CONTEXT = "sym_clustered_cache";
+    private static final int DEFAULT_JCS_PORT = 1101;
     private static final long HEARTBEAT_MIN_SLEEP_DELAY_MS = 20L; // Skip sleeping (Thread.sleep) and loop again when remaining delay is below this
     Runnable exitProcessAction = () -> new Thread(this::exitProcess, "sym-cluster-exit").start(); // Separate thread prevents deadlocks
 
@@ -173,8 +175,9 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     }
 
     @Override
-    public synchronized boolean announceDiscoveredPeer(String serverId, String address) {
-        if (!isPeerCommunicationStarted() || serverId == null || isOwnServerId(serverId)) {
+    public boolean announceDiscoveredPeer(String serverId, String address, Date heartbeatTime, long staleThresholdMs) {
+        if (!isPeerCommunicationStarted() || serverId == null || isOwnServerId(serverId)
+                || !peerProbe.isConnectable(serverId, address, heartbeatTime, staleThresholdMs)) {
             return false;
         }
         return peerNetworkCoordinator.announceDiscoveredPeer(serverId, address);
@@ -278,7 +281,8 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         if (peerNetworkCoordinator == null) {
             peerNetworkCoordinator = AppUtils.newInstance(IClusterCacheCoordinator.class, JcsTcpCacheCoordinator.class);
         }
-        int jcsPort = startupParameterService.getGlobalInt(ServerConstants.CLUSTER_JCS_PORT, 1101);
+        int jcsPort = startupParameterService.getGlobalInt(ServerConstants.CLUSTER_JCS_PORT, DEFAULT_JCS_PORT);
+        peerProbe = new ClusterPeerProbe(jcsPort, AppUtils.getIpAddress());
         String discoveryMode = startupParameterService.getGlobalString(ServerConstants.CLUSTER_PEER_DISCOVERY, ServerConstants.CLUSTER_PEER_DISCOVERY_DB);
         if (peerDiscovery == null) {
             ICachePeerServerDiscoveryFactory discoveryFactory = AppUtils.newInstance(ICachePeerServerDiscoveryFactory.class,

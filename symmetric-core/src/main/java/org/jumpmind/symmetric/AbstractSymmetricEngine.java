@@ -1777,7 +1777,9 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         if (clusteredCacheManager == null || !clusteredCacheManager.isClusterLockingEnabled() || nodeId == null) {
             return 0;
         }
-        long cutoff = System.currentTimeMillis() - ServerConstants.CLUSTER_PEER_OBSOLETE_DEFAULT_MS;
+        long cutoff = System.currentTimeMillis()
+                - parameterService.getLong(ParameterConstants.CLUSTER_PEER_OBSOLETE_MS, ServerConstants.CLUSTER_PEER_OBSOLETE_DEFAULT_MS);
+        long staleThresholdMs = parameterService.getLong(ParameterConstants.CLUSTER_PEER_STALE_MS, ServerConstants.CLUSTER_PEER_STALE_DEFAULT_MS);
         String myServerId = clusterService.getServerId();
         int newPeerCount = 0;
         for (NodeHost host : nodeService.findNodeHosts(nodeId)) {
@@ -1787,7 +1789,8 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
                     newPeerCount++;
                 }
                 if (StringUtils.isNotBlank(host.getIpAddress())) {
-                    clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress());
+                    clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress(), host.getHeartbeatTime(),
+                            staleThresholdMs);
                 }
             }
         }

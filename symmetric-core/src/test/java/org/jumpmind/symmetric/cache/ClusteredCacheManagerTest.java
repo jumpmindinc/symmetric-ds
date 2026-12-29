@@ -834,39 +834,39 @@ class ClusteredCacheManagerTest {
 
     @Test
     void announceDiscoveredPeer_nullServerId_returnsFalse() {
-        assertFalse(manager.announceDiscoveredPeer(null, "host:1101"));
+        assertFalse(manager.announceDiscoveredPeer(null, "host:1101", new Date(), STALE_THRESHOLD_MS));
         verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
     }
 
     @Test
     void announceDiscoveredPeer_startedWithClusterLockingDisabled_returnsFalse() throws Exception {
         setClusterLockingEnabled(false);
-        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101"));
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
         verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
     }
 
     @Test
     void announceDiscoveredPeer_withoutCoordinator_returnsFalse() throws Exception {
         setField("peerNetworkCoordinator", null);
-        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101"));
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
     }
 
     @Test
     void announceDiscoveredPeer_ownServerId_returnsFalse() {
-        assertFalse(manager.announceDiscoveredPeer(MY_SERVER_ID, "host:1101"));
+        assertFalse(manager.announceDiscoveredPeer(MY_SERVER_ID, "host:1101", new Date(), STALE_THRESHOLD_MS));
         verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
     }
 
     @Test
     void announceDiscoveredPeer_delegatesToCoordinator_returnsTrue() {
         when(mockCoordinator.announceDiscoveredPeer(PEER_1, "host:1101")).thenReturn(true);
-        assertTrue(manager.announceDiscoveredPeer(PEER_1, "host:1101"));
+        assertTrue(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
     }
 
     @Test
     void announceDiscoveredPeer_delegatesToCoordinator_returnsFalse() {
         when(mockCoordinator.announceDiscoveredPeer(PEER_1, "host:1101")).thenReturn(false);
-        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101"));
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
     }
 
     @Test

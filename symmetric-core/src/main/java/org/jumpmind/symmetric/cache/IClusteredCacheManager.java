@@ -53,9 +53,10 @@ public interface IClusteredCacheManager {
 
     /**
      * Registers a peer's network address for transport-level discovery, so the underlying transport can reach the peer without depending on its own
-     * broadcast/multicast discovery mechanism. Safe to call repeatedly as a peer's address changes. Returns true if this changed the registration.
+     * broadcast/multicast discovery mechanism. A peer whose heartbeat is older than the stale threshold is registered only if it accepts a connection. Safe to
+     * call repeatedly as a peer's address changes. Returns true if this changed the registration.
      */
-    boolean announceDiscoveredPeer(String serverId, String address);
+    boolean announceDiscoveredPeer(String serverId, String address, Date heartbeatTime, long staleThresholdMs);
 
     Set<String> getActiveServerIds();
 
