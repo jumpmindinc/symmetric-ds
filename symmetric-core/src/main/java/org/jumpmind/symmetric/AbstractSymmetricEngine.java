@@ -27,6 +27,7 @@ import java.lang.reflect.Method;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.time.Instant;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Date;
@@ -1785,11 +1786,12 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         for (NodeHost host : nodeService.findNodeHosts(nodeId)) {
             if (host.getHeartbeatTime() != null && host.getHeartbeatTime().getTime() > cutoff
                     && !myServerId.equals(host.getHostName())) {
-                if (clusteredCacheManager.addPeer(host.getHostName(), host.getHeartbeatTime(), host.getClusterPartitionId())) {
+                Instant heartbeatTime = Instant.ofEpochMilli(host.getHeartbeatTime().getTime());
+                if (clusteredCacheManager.addPeer(host.getHostName(), heartbeatTime, host.getClusterPartitionId())) {
                     newPeerCount++;
                 }
                 if (StringUtils.isNotBlank(host.getIpAddress())) {
-                    clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress(), host.getHeartbeatTime(),
+                    clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress(), heartbeatTime,
                             staleThresholdMs);
                 }
             }

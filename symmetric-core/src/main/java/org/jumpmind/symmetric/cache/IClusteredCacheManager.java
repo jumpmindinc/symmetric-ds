@@ -20,7 +20,7 @@
  */
 package org.jumpmind.symmetric.cache;
 
-import java.util.Date;
+import java.time.Instant;
 import java.util.Set;
 
 import org.jumpmind.security.ISecurityService;
@@ -44,7 +44,7 @@ public interface IClusteredCacheManager {
     /**
      * Add a remote server hostname to the list of cluster peer servers. Return true if the peer was not already known to the cluster.
      */
-    boolean addPeer(String serverId, Date heartbeatTime, String peerClusterPartitionId);
+    boolean addPeer(String serverId, Instant heartbeatTime, String peerClusterPartitionId);
 
     /**
      * Removes a peer that is no longer relevant (e.g. its SYM_NODE_HOST row was purged as obsolete). Returns true if the peer was known and has been removed.
@@ -56,7 +56,7 @@ public interface IClusteredCacheManager {
      * broadcast/multicast discovery mechanism. A peer whose heartbeat is older than the stale threshold is registered only if it accepts a connection. Safe to
      * call repeatedly as a peer's address changes. Returns true if this changed the registration.
      */
-    boolean announceDiscoveredPeer(String serverId, String address, Date heartbeatTime, long staleThresholdMs);
+    boolean announceDiscoveredPeer(String serverId, String address, Instant heartbeatTime, long staleThresholdMs);
 
     Set<String> getActiveServerIds();
 

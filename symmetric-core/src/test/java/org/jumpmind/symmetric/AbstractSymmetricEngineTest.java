@@ -114,8 +114,9 @@ class AbstractSymmetricEngineTest {
         setField("clusterService", clusterService);
         setField("parameterService", parameterService);
         engine.refreshClusterPeers("00000");
-        verify(clusteredCacheManager).announceDiscoveredPeer("recent", "10.0.0.2", recentHost.getHeartbeatTime(), 9_000L);
+        verify(clusteredCacheManager).announceDiscoveredPeer("recent", "10.0.0.2", Instant.ofEpochMilli(recentHost.getHeartbeatTime().getTime()), 9_000L);
         verify(clusteredCacheManager, never()).addPeer(Mockito.eq("obsolete"), any(), any());
+        verify(clusteredCacheManager, never()).announceDiscoveredPeer(Mockito.eq("obsolete"), any(), any(), Mockito.anyLong());
     }
 
     private static NodeHost nodeHost(String hostName, long heartbeatAgeMs) {

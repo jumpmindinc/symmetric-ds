@@ -42,9 +42,9 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -710,21 +710,21 @@ class ClusteredCacheManagerTest {
         setClusterLockingEnabled(false);
         setField("peerNetworkCoordinator", null);
         setConverter(null);
-        assertFalse(manager.addPeer(PEER_1, new Date(), PARTITION_ID));
+        assertFalse(manager.addPeer(PEER_1, Instant.now(), PARTITION_ID));
     }
 
     @Test
     void addPeer_clusterLockingEnabledWithoutCoordinator_returnsFalse() throws Exception {
         setField("peerNetworkCoordinator", null);
         setConverter(null);
-        assertFalse(manager.addPeer(PEER_1, new Date(), null));
+        assertFalse(manager.addPeer(PEER_1, Instant.now(), null));
     }
 
     @Test
     void addPeer_startedWithClusterLockingDisabled_skipsCoordinator() throws Exception {
         setClusterLockingEnabled(false);
         setConverter(mock(ClusterMessageConverter.class));
-        assertFalse(manager.addPeer(PEER_1, new Date(), null));
+        assertFalse(manager.addPeer(PEER_1, Instant.now(), null));
         verify(mockCoordinator, never()).addPeer(anyString());
     }
 
@@ -765,7 +765,7 @@ class ClusteredCacheManagerTest {
     void addPeer_newPeerFreshHeartbeat_returnsTrue() throws Exception {
         setConverter(mock(ClusterMessageConverter.class));
         when(mockCoordinator.addPeer(PEER_1)).thenReturn(true);
-        assertTrue(manager.addPeer(PEER_1, new Date(), null));
+        assertTrue(manager.addPeer(PEER_1, Instant.now(), null));
     }
 
     @Test
@@ -783,7 +783,7 @@ class ClusteredCacheManagerTest {
         when(mockCoordinator.addPeer(PEER_1)).thenReturn(true);
         boolean[] exitInvoked = { false };
         setField("exitProcessAction", (Runnable) () -> exitInvoked[0] = true);
-        assertTrue(manager.addPeer(PEER_1, new Date(), null));
+        assertTrue(manager.addPeer(PEER_1, Instant.now(), null));
         assertFalse(exitInvoked[0]);
     }
 
@@ -798,7 +798,7 @@ class ClusteredCacheManagerTest {
         setField("myStartTimeMs", System.currentTimeMillis() + 3_600_000L);
         boolean[] exitInvoked = { false };
         setField("exitProcessAction", (Runnable) () -> exitInvoked[0] = true);
-        assertTrue(manager.addPeer(PEER_1, new Date(), null));
+        assertTrue(manager.addPeer(PEER_1, Instant.now(), null));
         assertTrue(exitInvoked[0]);
     }
 
@@ -834,39 +834,39 @@ class ClusteredCacheManagerTest {
 
     @Test
     void announceDiscoveredPeer_nullServerId_returnsFalse() {
-        assertFalse(manager.announceDiscoveredPeer(null, "host:1101", new Date(), STALE_THRESHOLD_MS));
+        assertFalse(manager.announceDiscoveredPeer(null, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
         verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
     }
 
     @Test
     void announceDiscoveredPeer_startedWithClusterLockingDisabled_returnsFalse() throws Exception {
         setClusterLockingEnabled(false);
-        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
         verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
     }
 
     @Test
     void announceDiscoveredPeer_withoutCoordinator_returnsFalse() throws Exception {
         setField("peerNetworkCoordinator", null);
-        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
     }
 
     @Test
     void announceDiscoveredPeer_ownServerId_returnsFalse() {
-        assertFalse(manager.announceDiscoveredPeer(MY_SERVER_ID, "host:1101", new Date(), STALE_THRESHOLD_MS));
+        assertFalse(manager.announceDiscoveredPeer(MY_SERVER_ID, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
         verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
     }
 
     @Test
     void announceDiscoveredPeer_delegatesToCoordinator_returnsTrue() {
         when(mockCoordinator.announceDiscoveredPeer(PEER_1, "host:1101")).thenReturn(true);
-        assertTrue(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
+        assertTrue(manager.announceDiscoveredPeer(PEER_1, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
     }
 
     @Test
     void announceDiscoveredPeer_delegatesToCoordinator_returnsFalse() {
         when(mockCoordinator.announceDiscoveredPeer(PEER_1, "host:1101")).thenReturn(false);
-        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", new Date(), STALE_THRESHOLD_MS));
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
     }
 
     @Test
@@ -1537,7 +1537,7 @@ class ClusteredCacheManagerTest {
     void addPeer_freshHeartbeat_seedsPeerStateAlive() throws Exception {
         setConverter(new ClusterMessageConverter(mock(ISecurityService.class), PARTITION_ID));
         when(mockCoordinator.addPeer(PEER_1)).thenReturn(true);
-        manager.addPeer(PEER_1, new Date(), null);
+        manager.addPeer(PEER_1, Instant.now(), null);
         assertTrue(peerStatesMap.get(PEER_1).alive());
     }
 
@@ -1546,7 +1546,7 @@ class ClusteredCacheManagerTest {
         setConverter(new ClusterMessageConverter(mock(ISecurityService.class), PARTITION_ID));
         setField("currentStaleThresholdMs", 5_000L);
         when(mockCoordinator.addPeer(PEER_1)).thenReturn(true);
-        manager.addPeer(PEER_1, new Date(System.currentTimeMillis() - 10_000L), null);
+        manager.addPeer(PEER_1, Instant.now().minusMillis(10_000L), null);
         assertFalse(peerStatesMap.get(PEER_1).alive());
     }
 

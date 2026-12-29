@@ -20,8 +20,8 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import java.time.Instant;
 import java.util.Collections;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -62,7 +62,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private volatile IClusterCacheCoordinator peerNetworkCoordinator;
     private volatile ClusterMessageConverter converter;
     private volatile ICachePeerServerDiscovery peerDiscovery;
-    private volatile ClusterPeerProbe peerProbe = new ClusterPeerProbe(DEFAULT_JCS_PORT, AppUtils.getIpAddress());
+    private ClusterPeerProbe peerProbe = new ClusterPeerProbe(DEFAULT_JCS_PORT, AppUtils.getIpAddress());
     private final Map<String, ISymmetricEngine> registeredEngines = new ConcurrentHashMap<>();
     private final EngineAndPeerStateMap engineAndPeerStateMap = new EngineAndPeerStateMap();
     private final Map<String, IClusteredCacheManager.PeerState> lastPeerStateMap = new ConcurrentHashMap<>();
@@ -115,7 +115,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     }
 
     @Override
-    public synchronized boolean addPeer(String serverId, Date historicalHeartbeat, String peerClusterPartitionId) {
+    public synchronized boolean addPeer(String serverId, Instant historicalHeartbeat, String peerClusterPartitionId) {
         if (!isPeerCommunicationStarted() || serverId == null || isOwnServerId(serverId)) {
             return false;
         }
@@ -144,15 +144,15 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             return false;
         }
         boolean isHeartbeatStale = historicalHeartbeat != null
-                ? (System.currentTimeMillis() - historicalHeartbeat.getTime() > this.currentStaleThresholdMs)
+                ? (System.currentTimeMillis() - historicalHeartbeat.toEpochMilli() > this.currentStaleThresholdMs)
                 : peerNetworkCoordinator.detectIfPeerIsStale(serverId, this.currentStaleThresholdMs);
-        long observedHeartbeatMs = historicalHeartbeat != null ? historicalHeartbeat.getTime() : System.currentTimeMillis();
+        long observedHeartbeatMs = historicalHeartbeat != null ? historicalHeartbeat.toEpochMilli() : System.currentTimeMillis();
         lastPeerStateMap.put(serverId, new IClusteredCacheManager.PeerState(!isHeartbeatStale, observedHeartbeatMs));
         if (!isHeartbeatStale) {
             log.debug("Added cluster peer. ServerId={}, Last known heartbeat={}, ClusterPartitionId={}",
                     serverId, historicalHeartbeat, myClusterPartitionId);
-            historicalHeartbeat = historicalHeartbeat != null ? historicalHeartbeat : new Date();
-            long peerStartTimeMs = historicalHeartbeat.getTime();
+            historicalHeartbeat = historicalHeartbeat != null ? historicalHeartbeat : Instant.now();
+            long peerStartTimeMs = historicalHeartbeat.toEpochMilli();
             for (ISymmetricEngine engine : registeredEngines.values()) {
                 if (!engine.getClusterService().isClusteringEnabled()) {
                     enforceClusterLockingOrExit(serverId, peerStartTimeMs);
@@ -175,7 +175,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     }
 
     @Override
-    public boolean announceDiscoveredPeer(String serverId, String address, Date heartbeatTime, long staleThresholdMs) {
+    public synchronized boolean announceDiscoveredPeer(String serverId, String address, Instant heartbeatTime, long staleThresholdMs) {
         if (!isPeerCommunicationStarted() || serverId == null || isOwnServerId(serverId)
                 || !peerProbe.isConnectable(serverId, address, heartbeatTime, staleThresholdMs)) {
             return false;
@@ -697,7 +697,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private int discoverPeersIncomingHeartbeats() {
         int newPeersCount = 0;
         for (ClusterServerStatusMessage msg : peerNetworkCoordinator.getObservedPeers()) {
-            if (addPeer(msg.getServerId(), msg.getTimestampAsDate(), msg.getClusterPartitionId())) {
+            if (addPeer(msg.getServerId(), Instant.ofEpochMilli(msg.getTimestamp()), msg.getClusterPartitionId())) {
                 newPeersCount++;
             }
         }

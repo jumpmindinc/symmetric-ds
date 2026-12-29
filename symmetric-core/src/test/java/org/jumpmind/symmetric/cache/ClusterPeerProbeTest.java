@@ -26,8 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.util.Date;
 
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class ClusterPeerProbeTest {
@@ -39,7 +39,7 @@ class ClusterPeerProbeTest {
     @Test
     void freshPeerIsConnectableWithoutProbe() throws IOException {
         ClusterPeerProbe probe = new ClusterPeerProbe(closedPort(), OWN_ADDRESS);
-        assertTrue(probe.isConnectable(PEER, ADDRESS, new Date(), STALE_THRESHOLD_MS));
+        assertTrue(probe.isConnectable(PEER, ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
     }
 
     @Test
@@ -60,22 +60,22 @@ class ClusterPeerProbeTest {
     void skippedPeerIsProbedAgainOnlyAfterNewHeartbeat() throws IOException {
         int port = closedPort();
         ClusterPeerProbe probe = new ClusterPeerProbe(port, OWN_ADDRESS);
-        Date heartbeat = agedHeartbeat();
+        Instant heartbeat = agedHeartbeat();
         assertFalse(probe.isConnectable(PEER, ADDRESS, heartbeat, STALE_THRESHOLD_MS));
         try (ServerSocket server = new ServerSocket(port, 1, InetAddress.getByName(ADDRESS))) {
             assertFalse(probe.isConnectable(PEER, ADDRESS, heartbeat, STALE_THRESHOLD_MS));
-            assertTrue(probe.isConnectable(PEER, ADDRESS, new Date(heartbeat.getTime() + 1), STALE_THRESHOLD_MS));
+            assertTrue(probe.isConnectable(PEER, ADDRESS, heartbeat.plusMillis(1), STALE_THRESHOLD_MS));
         }
     }
 
     @Test
     void peerWithOwnAddressIsSkipped() throws IOException {
         ClusterPeerProbe probe = new ClusterPeerProbe(closedPort(), ADDRESS);
-        assertFalse(probe.isConnectable(PEER, ADDRESS, new Date(), STALE_THRESHOLD_MS));
+        assertFalse(probe.isConnectable(PEER, ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
     }
 
-    private static Date agedHeartbeat() {
-        return new Date(System.currentTimeMillis() - STALE_THRESHOLD_MS * 2);
+    private static Instant agedHeartbeat() {
+        return Instant.now().minusMillis(STALE_THRESHOLD_MS * 2);
     }
 
     private static ServerSocket openSocket() throws IOException {

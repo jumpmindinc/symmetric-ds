@@ -23,7 +23,7 @@ package org.jumpmind.symmetric.cache;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.util.Date;
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -39,18 +39,18 @@ class ClusterPeerProbe {
     private static final int CONNECT_TIMEOUT_MS = 500;
     private final int port;
     private final String ownAddress;
-    private final Map<String, Date> unreachableHeartbeats = new ConcurrentHashMap<>();
+    private final Map<String, Instant> unreachableHeartbeats = new ConcurrentHashMap<>();
 
     ClusterPeerProbe(int port, String ownAddress) {
         this.port = port;
         this.ownAddress = ownAddress;
     }
 
-    boolean isConnectable(String serverId, String address, Date heartbeatTime, long staleThresholdMs) {
+    boolean isConnectable(String serverId, String address, Instant heartbeatTime, long staleThresholdMs) {
         if (address.equals(ownAddress)) {
             return false;
         }
-        if (System.currentTimeMillis() - heartbeatTime.getTime() <= staleThresholdMs) {
+        if (System.currentTimeMillis() - heartbeatTime.toEpochMilli() <= staleThresholdMs) {
             return true;
         }
         if (heartbeatTime.equals(unreachableHeartbeats.get(serverId))) {
