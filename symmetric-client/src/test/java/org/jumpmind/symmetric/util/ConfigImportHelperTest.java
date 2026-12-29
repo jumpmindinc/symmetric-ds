@@ -23,10 +23,16 @@ package org.jumpmind.symmetric.util;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
 
+import org.jumpmind.symmetric.ISymmetricEngine;
 import org.junit.jupiter.api.Test;
 
 class ConfigImportHelperTest {
@@ -91,5 +97,15 @@ class ConfigImportHelperTest {
                 // H2 throws on unknown tables, which is fine — the helper is still safely closeable
             }
         });
+    }
+
+    @Test
+    void failedSetupDestroysTemporaryEngine() {
+        ISymmetricEngine engine = mock(ISymmetricEngine.class);
+        RuntimeException failure = new IllegalStateException("setup failed");
+        doThrow(failure).when(engine).setup();
+        RuntimeException thrown = assertThrows(RuntimeException.class, () -> ConfigImportHelper.setupOrDestroy(engine));
+        assertSame(failure, thrown);
+        verify(engine).destroy();
     }
 }
