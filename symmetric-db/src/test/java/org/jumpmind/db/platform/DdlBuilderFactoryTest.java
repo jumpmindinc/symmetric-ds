@@ -28,6 +28,12 @@ import org.jumpmind.db.platform.ingres.IngresDdlBuilder;
 import org.jumpmind.db.platform.mariadb.MariaDBDdlBuilder;
 import org.jumpmind.db.platform.mysql.MySqlDdlBuilder;
 import org.jumpmind.db.platform.raima.RaimaDdlBuilder;
+import org.jumpmind.db.platform.sqlanywhere.SqlAnywhereDdlBuilder;
+import org.jumpmind.db.platform.sqlanywhere.SqlAnywhereDmlStatement;
+import org.jumpmind.db.sql.DmlStatement.DmlType;
+import org.jumpmind.db.sql.DmlStatementOptions;
+import org.jumpmind.db.model.Column;
+import org.jumpmind.db.model.Table;
 import org.junit.jupiter.api.Test;
 
 class DdlBuilderFactoryTest {
@@ -61,6 +67,13 @@ class DdlBuilderFactoryTest {
     @Test
     void testCreateReturnsRaimaDdlBuilderForRaima() {
         assertEquals(RaimaDdlBuilder.class, factory.create(DatabaseNamesConstants.RAIMA).getClass());
+    }
+
+    @Test
+    void testSqlAnywhere12UsesSqlAnywhereBuilders() {
+        DmlStatementOptions options = new DmlStatementOptions(DmlType.INSERT, new Table("test", new Column("id", true)));
+        assertEquals(SqlAnywhereDdlBuilder.class, factory.create(DatabaseNamesConstants.SQLANYWHERE12).getClass());
+        assertEquals(SqlAnywhereDmlStatement.class, new DmlStatementFactory().create(DatabaseNamesConstants.SQLANYWHERE12, options).getClass());
     }
 
     @Test
