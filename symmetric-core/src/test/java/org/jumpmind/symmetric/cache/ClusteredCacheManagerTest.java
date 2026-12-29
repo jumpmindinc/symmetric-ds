@@ -49,6 +49,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiPredicate;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -69,6 +73,7 @@ import org.mockito.ArgumentCaptor;
 
 class ClusteredCacheManagerTest {
     private static final long STALE_THRESHOLD_MS = 9000L;
+    private static final String PEER_ADDRESS = "10.0.0.2";
     private static final String PEER_1 = "peer1";
     private static final String PEER_2 = "peer2";
     private static final String PARTITION_ID = "cluster1";
@@ -90,6 +95,7 @@ class ClusteredCacheManagerTest {
     private Map<String, ISymmetricEngine> registeredEnginesMap;
     private Map<String, IClusteredCacheManager.PeerState> peerStatesMap;
     private Map<String, Object> originalFieldValues;
+    private ClusterPeerProbe originalPeerProbe;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -126,6 +132,7 @@ class ClusteredCacheManagerTest {
         registeredEnginesMap = (Map<String, ISymmetricEngine>) getField("registeredEngines");
         peerStatesMap = (Map<String, IClusteredCacheManager.PeerState>) getField("lastPeerStateMap");
         originalFieldValues = new HashMap<>();
+        originalPeerProbe = ((AtomicReference<ClusterPeerProbe>) getField("peerProbe")).get();
         for (String fieldName : SNAPSHOT_FIELDS) {
             originalFieldValues.put(fieldName, getField(fieldName));
         }
@@ -157,6 +164,7 @@ class ClusteredCacheManagerTest {
         for (String fieldName : SNAPSHOT_FIELDS) {
             setField(fieldName, originalFieldValues.get(fieldName));
         }
+        ((AtomicReference<ClusterPeerProbe>) getField("peerProbe")).set(originalPeerProbe);
     }
 
     private Object getField(String fieldName) throws Exception {
@@ -858,15 +866,67 @@ class ClusteredCacheManagerTest {
     }
 
     @Test
-    void announceDiscoveredPeer_delegatesToCoordinator_returnsTrue() {
-        when(mockCoordinator.announceDiscoveredPeer(PEER_1, "host:1101")).thenReturn(true);
-        assertTrue(manager.announceDiscoveredPeer(PEER_1, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
+    void announceDiscoveredPeer_reachablePeer_returnsCoordinatorResult() throws Exception {
+        setPeerProbe((serverId, address) -> true);
+        when(mockCoordinator.announceDiscoveredPeer(PEER_1, PEER_ADDRESS)).thenReturn(true, false);
+        assertTrue(manager.announceDiscoveredPeer(PEER_1, PEER_ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, PEER_ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+        verify(mockCoordinator, never()).retractDiscoveredPeer(anyString());
     }
 
     @Test
-    void announceDiscoveredPeer_delegatesToCoordinator_returnsFalse() {
-        when(mockCoordinator.announceDiscoveredPeer(PEER_1, "host:1101")).thenReturn(false);
-        assertFalse(manager.announceDiscoveredPeer(PEER_1, "host:1101", Instant.now(), STALE_THRESHOLD_MS));
+    void announceDiscoveredPeer_unreachablePeer_isDisconnected() throws Exception {
+        setPeerProbe((serverId, address) -> false);
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, PEER_ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+        verify(mockCoordinator).retractDiscoveredPeer(PEER_1);
+        verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
+    }
+
+    @Test
+    void announceDiscoveredPeer_connectedPeer_skipsProbe() throws Exception {
+        AtomicInteger probeCount = new AtomicInteger();
+        setPeerProbe((serverId, address) -> probeCount.incrementAndGet() > 0);
+        when(mockCoordinator.isPeerConnected(PEER_1, PEER_ADDRESS)).thenReturn(true);
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, PEER_ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+        assertEquals(0, probeCount.get());
+        verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
+    }
+
+    @Test
+    void announceDiscoveredPeer_probesWithoutHoldingLock() throws Exception {
+        AtomicBoolean isLockHeld = new AtomicBoolean(true);
+        setPeerProbe((serverId, address) -> {
+            isLockHeld.set(Thread.holdsLock(manager));
+            return true;
+        });
+        manager.announceDiscoveredPeer(PEER_1, PEER_ADDRESS, Instant.now(), STALE_THRESHOLD_MS);
+        assertFalse(isLockHeld.get());
+    }
+
+    @Test
+    void announceDiscoveredPeer_shutdownDuringProbe_returnsFalse() throws Exception {
+        setPeerProbe((serverId, address) -> {
+            clearCoordinator();
+            return true;
+        });
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, PEER_ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+        verify(mockCoordinator, never()).announceDiscoveredPeer(anyString(), anyString());
+    }
+
+    private void clearCoordinator() {
+        try {
+            setField("peerNetworkCoordinator", null);
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void setPeerProbe(BiPredicate<String, String> probeResult) throws Exception {
+        ClusterPeerProbe mockProbe = mock(ClusterPeerProbe.class);
+        when(mockProbe.isReachable(anyString(), anyString(), any(), anyLong()))
+                .thenAnswer(invocation -> probeResult.test(invocation.getArgument(0), invocation.getArgument(1)));
+        ((AtomicReference<ClusterPeerProbe>) getField("peerProbe")).set(mockProbe);
     }
 
     @Test

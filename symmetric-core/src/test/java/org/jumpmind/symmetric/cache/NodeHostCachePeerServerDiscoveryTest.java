@@ -25,11 +25,20 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
+import org.apache.commons.jcs3.engine.CacheElement;
+import org.apache.commons.jcs3.engine.control.CompositeCache;
 import org.apache.commons.jcs3.engine.control.CompositeCacheManager;
+import org.jumpmind.symmetric.cache.IClusterCacheCoordinator.CacheCoordinatorNetworkSettings;
 import org.jumpmind.symmetric.common.ServerConstants;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 class NodeHostCachePeerServerDiscoveryTest {
     @Test
@@ -45,5 +54,67 @@ class NodeHostCachePeerServerDiscoveryTest {
         CompositeCacheManager jcsManager = mock(CompositeCacheManager.class);
         discovery.start(new DiscoveryContext(jcsManager, 4001, List.of("region1"), "server1"));
         assertTrue(discovery.announcePeer("server2", "10.0.0.2:4001"));
+    }
+
+    @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    void brokenConnection_isReportedAndReplacedAtSameAddress() throws Exception {
+        CompositeCacheManager jcsManager = CompositeCacheManager.getUnconfiguredInstance();
+        int peerPort = findFreePort();
+        String address = "127.0.0.1:" + peerPort;
+        NodeHostCachePeerServerDiscovery discovery = new NodeHostCachePeerServerDiscovery();
+        try {
+            int port = findFreePort();
+            jcsManager.configure(JcsPropertiesBuilder.build(new CacheCoordinatorNetworkSettings("server1", "inst1", port, "db", 3000L), Collections
+                    .emptySet()));
+            discovery.start(new DiscoveryContext(jcsManager, port, List.of(JcsPropertiesBuilder.PEER_REGION), "server1"));
+            assertFalse(discovery.isPeerConnected("server2", address));
+            try (ServerSocket peer = new ServerSocket(peerPort, 5, InetAddress.getLoopbackAddress())) {
+                assertTrue(discovery.announcePeer("server2", address));
+                assertTrue(discovery.isPeerConnected("server2", address));
+                assertFalse(discovery.isPeerConnected("server2", "127.0.0.2:" + peerPort));
+                peer.accept().close();
+            }
+            CompositeCache<String, String> cache = jcsManager.getCache(JcsPropertiesBuilder.PEER_REGION);
+            while (discovery.isPeerConnected("server2", address)) {
+                cache.update(new CacheElement<>(JcsPropertiesBuilder.PEER_REGION, "key", "value"));
+                Thread.sleep(50L);
+            }
+            try (ServerSocket peer = new ServerSocket(peerPort, 5, InetAddress.getLoopbackAddress())) {
+                assertTrue(discovery.announcePeer("server2", address));
+                assertTrue(discovery.isPeerConnected("server2", address));
+                assertTrue(peer.accept().isConnected());
+            }
+            assertTrue(discovery.retractPeer("server2"));
+            assertFalse(discovery.isPeerConnected("server2", address));
+        } finally {
+            discovery.stop();
+            jcsManager.shutDown();
+        }
+    }
+
+    @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    void refusedConnection_isReportedAsNotConnected() throws Exception {
+        CompositeCacheManager jcsManager = CompositeCacheManager.getUnconfiguredInstance();
+        NodeHostCachePeerServerDiscovery discovery = new NodeHostCachePeerServerDiscovery();
+        try {
+            int port = findFreePort();
+            jcsManager.configure(JcsPropertiesBuilder.build(new CacheCoordinatorNetworkSettings("server1", "inst1", port, "db", 3000L), Collections
+                    .emptySet()));
+            discovery.start(new DiscoveryContext(jcsManager, port, List.of(JcsPropertiesBuilder.PEER_REGION), "server1"));
+            String address = "127.0.0.1:" + findFreePort();
+            discovery.announcePeer("server2", address);
+            assertFalse(discovery.isPeerConnected("server2", address));
+        } finally {
+            discovery.stop();
+            jcsManager.shutDown();
+        }
+    }
+
+    private static int findFreePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        }
     }
 }

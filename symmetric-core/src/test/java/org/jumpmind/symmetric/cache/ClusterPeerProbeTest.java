@@ -32,28 +32,23 @@ import org.junit.jupiter.api.Test;
 
 class ClusterPeerProbeTest {
     private static final long STALE_THRESHOLD_MS = 9000L;
+    private static final long NO_RETRY_DELAY = 0L;
     private static final String PEER = "peer";
     private static final String ADDRESS = "127.0.0.1";
     private static final String OWN_ADDRESS = "10.0.0.1";
 
     @Test
-    void freshPeerIsConnectableWithoutProbe() throws IOException {
+    void freshSilentPeerIsSkipped() throws IOException {
         ClusterPeerProbe probe = new ClusterPeerProbe(closedPort(), OWN_ADDRESS);
-        assertTrue(probe.isConnectable(PEER, ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+        assertFalse(probe.isReachable(PEER, ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
     }
 
     @Test
-    void agedListeningPeerIsConnectable() throws IOException {
+    void agedListeningPeerIsReachable() throws IOException {
         try (ServerSocket server = openSocket()) {
             ClusterPeerProbe probe = new ClusterPeerProbe(server.getLocalPort(), OWN_ADDRESS);
-            assertTrue(probe.isConnectable(PEER, ADDRESS, agedHeartbeat(), STALE_THRESHOLD_MS));
+            assertTrue(probe.isReachable(PEER, ADDRESS, agedHeartbeat(), STALE_THRESHOLD_MS));
         }
-    }
-
-    @Test
-    void agedSilentPeerIsSkipped() throws IOException {
-        ClusterPeerProbe probe = new ClusterPeerProbe(closedPort(), OWN_ADDRESS);
-        assertFalse(probe.isConnectable(PEER, ADDRESS, agedHeartbeat(), STALE_THRESHOLD_MS));
     }
 
     @Test
@@ -61,17 +56,56 @@ class ClusterPeerProbeTest {
         int port = closedPort();
         ClusterPeerProbe probe = new ClusterPeerProbe(port, OWN_ADDRESS);
         Instant heartbeat = agedHeartbeat();
-        assertFalse(probe.isConnectable(PEER, ADDRESS, heartbeat, STALE_THRESHOLD_MS));
-        try (ServerSocket server = new ServerSocket(port, 1, InetAddress.getByName(ADDRESS))) {
-            assertFalse(probe.isConnectable(PEER, ADDRESS, heartbeat, STALE_THRESHOLD_MS));
-            assertTrue(probe.isConnectable(PEER, ADDRESS, heartbeat.plusMillis(1), STALE_THRESHOLD_MS));
+        assertFalse(probe.isReachable(PEER, ADDRESS, heartbeat, NO_RETRY_DELAY));
+        try (ServerSocket server = openSocket(port)) {
+            assertFalse(probe.isReachable(PEER, ADDRESS, heartbeat, NO_RETRY_DELAY));
+            assertTrue(probe.isReachable(PEER, ADDRESS, heartbeat.plusMillis(1), NO_RETRY_DELAY));
         }
     }
 
     @Test
-    void peerWithOwnAddressIsSkipped() throws IOException {
-        ClusterPeerProbe probe = new ClusterPeerProbe(closedPort(), ADDRESS);
-        assertFalse(probe.isConnectable(PEER, ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+    void skippedPeerWithNewHeartbeatWaitsForRetryInterval() throws IOException {
+        int port = closedPort();
+        ClusterPeerProbe probe = new ClusterPeerProbe(port, OWN_ADDRESS);
+        Instant heartbeat = agedHeartbeat();
+        assertFalse(probe.isReachable(PEER, ADDRESS, heartbeat, STALE_THRESHOLD_MS));
+        try (ServerSocket server = openSocket(port)) {
+            assertFalse(probe.isReachable(PEER, ADDRESS, heartbeat.plusMillis(1), STALE_THRESHOLD_MS));
+        }
+    }
+
+    @Test
+    void skippedPeerIsProbedOncePerEngineHeartbeat() throws IOException {
+        int port = closedPort();
+        ClusterPeerProbe probe = new ClusterPeerProbe(port, OWN_ADDRESS);
+        Instant firstEngineHeartbeat = agedHeartbeat();
+        Instant secondEngineHeartbeat = firstEngineHeartbeat.plusMillis(20);
+        assertFalse(probe.isReachable(PEER, ADDRESS, firstEngineHeartbeat, NO_RETRY_DELAY));
+        assertFalse(probe.isReachable(PEER, ADDRESS, secondEngineHeartbeat, NO_RETRY_DELAY));
+        try (ServerSocket server = openSocket(port)) {
+            assertFalse(probe.isReachable(PEER, ADDRESS, firstEngineHeartbeat, NO_RETRY_DELAY));
+            assertFalse(probe.isReachable(PEER, ADDRESS, secondEngineHeartbeat, NO_RETRY_DELAY));
+        }
+    }
+
+    @Test
+    void peerWithNewAddressIsProbedImmediately() throws IOException {
+        int port = closedPort();
+        ClusterPeerProbe probe = new ClusterPeerProbe(port, OWN_ADDRESS);
+        Instant heartbeat = agedHeartbeat();
+        assertFalse(probe.isReachable(PEER, "127.0.0.2", heartbeat, STALE_THRESHOLD_MS));
+        try (ServerSocket server = openSocket(port)) {
+            assertTrue(probe.isReachable(PEER, ADDRESS, heartbeat, STALE_THRESHOLD_MS));
+        }
+    }
+
+    @Test
+    void peerWithOwnOrMissingAddressIsSkipped() throws IOException {
+        try (ServerSocket server = openSocket()) {
+            ClusterPeerProbe probe = new ClusterPeerProbe(server.getLocalPort(), ADDRESS);
+            assertFalse(probe.isReachable(PEER, ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+            assertFalse(probe.isReachable(PEER, null, Instant.now(), STALE_THRESHOLD_MS));
+        }
     }
 
     private static Instant agedHeartbeat() {
@@ -79,7 +113,11 @@ class ClusterPeerProbeTest {
     }
 
     private static ServerSocket openSocket() throws IOException {
-        return new ServerSocket(0, 1, InetAddress.getByName(ADDRESS));
+        return openSocket(0);
+    }
+
+    private static ServerSocket openSocket(int port) throws IOException {
+        return new ServerSocket(port, 1, InetAddress.getByName(ADDRESS));
     }
 
     private static int closedPort() throws IOException {

@@ -39,29 +39,36 @@ class ClusterPeerProbe {
     private static final int CONNECT_TIMEOUT_MS = 500;
     private final int port;
     private final String ownAddress;
-    private final Map<String, Instant> unreachableHeartbeats = new ConcurrentHashMap<>();
+    private final Map<String, FailedProbe> failedProbes = new ConcurrentHashMap<>();
+
+    private record FailedProbe(String address, Instant heartbeatTime, long probedAtMs) {
+    }
 
     ClusterPeerProbe(int port, String ownAddress) {
         this.port = port;
         this.ownAddress = ownAddress;
     }
 
-    boolean isConnectable(String serverId, String address, Instant heartbeatTime, long staleThresholdMs) {
-        if (address.equals(ownAddress)) {
+    boolean isReachable(String serverId, String address, Instant heartbeatTime, long retryIntervalMs) {
+        if (address == null || address.equals(ownAddress)) {
             return false;
         }
-        if (System.currentTimeMillis() - heartbeatTime.toEpochMilli() <= staleThresholdMs) {
-            return true;
-        }
-        if (heartbeatTime.equals(unreachableHeartbeats.get(serverId))) {
+        FailedProbe lastFailure = failedProbes.get(serverId);
+        boolean isSameAddress = lastFailure != null && address.equals(lastFailure.address());
+        if (isSameAddress && (!heartbeatTime.isAfter(lastFailure.heartbeatTime())
+                || System.currentTimeMillis() - lastFailure.probedAtMs() < retryIntervalMs)) {
             return false;
         }
         if (isListening(address)) {
-            unreachableHeartbeats.remove(serverId);
+            failedProbes.remove(serverId);
             return true;
         }
-        unreachableHeartbeats.put(serverId, heartbeatTime);
-        log.info("Skipping unreachable cluster peer. serverId={}, address={}:{}, lastHeartbeat={}", serverId, address, port, heartbeatTime);
+        failedProbes.put(serverId, new FailedProbe(address, heartbeatTime, System.currentTimeMillis()));
+        if (isSameAddress) {
+            log.debug("Cluster peer is still unreachable. serverId={}, address={}:{}, lastHeartbeat={}", serverId, address, port, heartbeatTime);
+        } else {
+            log.info("Skipping unreachable cluster peer. serverId={}, address={}:{}, lastHeartbeat={}", serverId, address, port, heartbeatTime);
+        }
         return false;
     }
 

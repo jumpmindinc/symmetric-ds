@@ -20,6 +20,9 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
@@ -49,6 +52,7 @@ import org.slf4j.LoggerFactory;
 public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
     protected final Logger log = LoggerFactory.getLogger(getClass());
     protected final Map<String, String> knownPeerAddresses = new ConcurrentHashMap<>();
+    private final Map<String, List<PeerConnection>> peerConnections = new ConcurrentHashMap<>();
     protected volatile DiscoveryContext context;
     private volatile UDPDiscoveryService discoveryService;
 
@@ -71,16 +75,22 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
             log.debug("Skipping peer discovery announcement because JCS discovery is not started. serverId={}, address={}", serverId, address);
             return false;
         }
-        String previousAddress = knownPeerAddresses.put(serverId, address);
-        if (address.equals(previousAddress)) {
+        if (isPeerConnected(serverId, address)) {
             return false;
         }
+        String previousAddress = knownPeerAddresses.put(serverId, address);
         if (previousAddress != null) {
-            removePeerConnection(ctx, previousAddress);
+            removePeerConnection(ctx, serverId, previousAddress);
         }
-        addPeerConnection(ctx, address);
+        addPeerConnection(ctx, serverId, address);
         log.info("Announced discovered peer for JCS lateral cache discovery. serverId={}, address={}, previousAddress={}", serverId, address, previousAddress);
         return true;
+    }
+
+    @Override
+    public boolean isPeerConnected(String serverId, String address) {
+        return address != null && address.equals(knownPeerAddresses.get(serverId))
+                && peerConnections.getOrDefault(serverId, List.of()).stream().noneMatch(PeerConnection::isBroken);
     }
 
     @Override
@@ -91,7 +101,7 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
         }
         DiscoveryContext ctx = context;
         if (ctx != null) {
-            removePeerConnection(ctx, address);
+            removePeerConnection(ctx, serverId, address);
         }
         return true;
     }
@@ -101,6 +111,7 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
         discoveryService = null;
         context = null;
         knownPeerAddresses.clear();
+        peerConnections.clear();
     }
 
     public UDPDiscoveryService getUdpDiscoveryService() {
@@ -122,22 +133,28 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
 
     /**
      * Adds a new outbound lateral TCP connection to {@code address} for every configured region, unless one already exists. Clones the region's currently
-     * configured {@link ITCPLateralCacheAttributes}, points the clone at the peer's address, builds a {@link LateralCacheNoWait} from it via the region's
-     * registered {@link LateralTCPCacheFactory}, and adds it directly to the running {@link LateralCacheNoWaitFacade} — exactly what
-     * {@code LateralTCPDiscoveryListener.addDiscoveredService} does internally when UDP discovery is enabled, done here ourselves instead.
+     * configured {@link ITCPLateralCacheAttributes}, points the clone at the peer's address, builds a {@link LateralCacheNoWait} from it via {@link #connect},
+     * and adds it directly to the running {@link LateralCacheNoWaitFacade} — what {@code LateralTCPDiscoveryListener.addDiscoveredService} does internally when
+     * UDP discovery is enabled, done here ourselves instead.
      */
-    private void addPeerConnection(DiscoveryContext ctx, String address) {
+    private void addPeerConnection(DiscoveryContext ctx, String serverId, String address) {
         String tcpServer = toTcpServer(ctx, address);
+        List<PeerConnection> connections = new ArrayList<>();
         for (String regionName : ctx.regionNames()) {
             try {
-                addPeerConnectionForRegion(ctx.jcsManager(), regionName, tcpServer);
+                PeerConnection connection = addPeerConnectionForRegion(ctx.jcsManager(), regionName, tcpServer);
+                if (connection != null) {
+                    connections.add(connection);
+                }
             } catch (Exception ex) {
                 log.warn("Failed to add lateral TCP peer connection. region=" + regionName + ", address=" + address, ex);
+                connections.add(PeerConnection.FAILED);
             }
         }
+        peerConnections.put(serverId, connections);
     }
 
-    private void removePeerConnection(DiscoveryContext ctx, String address) {
+    private void removePeerConnection(DiscoveryContext ctx, String serverId, String address) {
         String tcpServer = toTcpServer(ctx, address);
         for (String regionName : ctx.regionNames()) {
             try {
@@ -145,6 +162,10 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
             } catch (Exception ex) {
                 log.warn("Failed to remove lateral TCP peer connection. region=" + regionName + ", address=" + address, ex);
             }
+        }
+        List<PeerConnection> connections = peerConnections.remove(serverId);
+        if (connections != null) {
+            connections.forEach(PeerConnection::closeIfBroken);
         }
     }
 
@@ -157,19 +178,25 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
         return address.indexOf(':') >= 0 ? address : address + ":" + ctx.port();
     }
 
-    @SuppressWarnings("unchecked")
-    private <K, V> void addPeerConnectionForRegion(CompositeCacheManager jcsManager, String regionName, String tcpServer) throws Exception {
+    private <K, V> PeerConnection addPeerConnectionForRegion(CompositeCacheManager jcsManager, String regionName, String tcpServer) throws Exception {
         CompositeCache<K, V> cache = jcsManager.getCache(regionName);
         LateralCacheNoWaitFacade<K, V> facade = getLateralFacade(cache);
         if (facade == null || facade.containsNoWait(tcpServer)) {
-            return;
+            return null;
         }
         ITCPLateralCacheAttributes lca = (ITCPLateralCacheAttributes) facade.getAuxiliaryCacheAttributes().clone();
         lca.setTcpServer(tcpServer);
         LateralTCPCacheFactory factory = (LateralTCPCacheFactory) jcsManager.registryFacGet(JcsPropertiesBuilder.LATERAL_TCP_AUX_NAME);
+        return connect(facade, factory, lca);
+    }
+
+    /** Opens a connection that JCS monitors and repairs. Returns null because its state needs no tracking here. */
+    protected <K, V> PeerConnection connect(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca)
+            throws IOException {
         LateralCacheNoWait<K, V> noWait = factory.createCacheNoWait(lca, null, new StandardSerializer());
         factory.monitorCache(noWait);
         facade.addNoWait(noWait);
+        return null;
     }
 
     private <K, V> void removePeerConnectionForRegion(CompositeCacheManager jcsManager, String regionName, String tcpServer) {

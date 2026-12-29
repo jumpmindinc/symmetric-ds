@@ -20,8 +20,35 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import java.io.IOException;
+
+import org.apache.commons.jcs3.auxiliary.lateral.LateralCache;
+import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheMonitor;
+import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheNoWait;
+import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheNoWaitFacade;
+import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.LateralTCPCacheFactory;
+import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.LateralTCPService;
+import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.behavior.ITCPLateralCacheAttributes;
+import org.apache.commons.jcs3.utils.serialization.StandardSerializer;
+
 /**
  * Database-based discovery: mode "db". Populated by AbstractSymmetricEngine.refreshClusterPeers from SYM_NODE_HOST.
  */
 public class NodeHostCachePeerServerDiscovery extends BaseCachePeerServerDiscovery {
+    /**
+     * Opens a new connection outside of the JCS factory, which keeps reusing a broken connection to the same address and keeps retrying connections that were
+     * already removed. A broken connection is repaired by announcing the peer again, which happens on every cluster heartbeat.
+     */
+    @Override
+    protected <K, V> PeerConnection connect(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca)
+            throws IOException {
+        StandardSerializer serializer = new StandardSerializer();
+        LateralTCPService<K, V> service = new LateralTCPService<>(lca, serializer);
+        LateralCache<K, V> lateralCache = new LateralCache<>(lca, service, new LateralCacheMonitor(factory));
+        lateralCache.setElementSerializer(serializer);
+        LateralCacheNoWait<K, V> noWait = new LateralCacheNoWait<>(lateralCache);
+        noWait.setIdentityKey(lca.getTcpServer());
+        facade.addNoWait(noWait);
+        return new PeerConnection(noWait, service);
+    }
 }
