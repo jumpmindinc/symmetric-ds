@@ -144,6 +144,9 @@ HTTPS and HTTPS/2 protocols are recommended for protecting data security.
 For testing without security or encryption, the HTTP protocol can be enabled.
 Choose an available port number to listen on, which will be validated.
 
+Keep _Protect first-time setup with a one-time token_ selected for any server that other computers can reach.
+It can be cleared for a local trial. See <<First-Time Setup Token>>.
+
 Java Management eXtension (JMX) is an optional way to manage the server
 from third party tools like JConsole.
 Most installations leave it disabled and use the web console for management.
@@ -447,6 +450,8 @@ The installer has the option to save the user inputs as a script for automatic i
 ----
 java -jar symmetric-pro-X.Y.Z-setup.jar auto-install.xml
 ----
+
+For a new installation, the entry `select.install.firstSetupTokenEnabled` in the script controls the <<First-Time Setup Token>>. A script saved by an earlier version has no such entry, and the token is then enabled.
 
 The uninstall program is found in the SymmetricDS installation directory as `Uninstaller/uninstaller.jar`.  Similar to the install program, it can be run as a graphical user interface (GUI) or command line.  From the command line, it can run with the following options:
 
