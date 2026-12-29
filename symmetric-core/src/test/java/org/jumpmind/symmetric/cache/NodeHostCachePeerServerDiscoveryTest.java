@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -32,7 +34,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheNoWait;
+import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheNoWaitFacade;
+import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.LateralTCPCacheFactory;
+import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.LateralTCPService;
+import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.behavior.ITCPLateralCacheAttributes;
 import org.apache.commons.jcs3.engine.CacheElement;
+import org.apache.commons.jcs3.engine.CacheStatus;
 import org.apache.commons.jcs3.engine.control.CompositeCache;
 import org.apache.commons.jcs3.engine.control.CompositeCacheManager;
 import org.jumpmind.symmetric.cache.IClusterCacheCoordinator.CacheCoordinatorNetworkSettings;
@@ -108,6 +116,32 @@ class NodeHostCachePeerServerDiscoveryTest {
             assertFalse(discovery.isPeerConnected("server2", address));
         } finally {
             discovery.stop();
+            jcsManager.shutDown();
+        }
+    }
+
+    @Test
+    void stop_closesBrokenConnection() throws Exception {
+        CompositeCacheManager jcsManager = CompositeCacheManager.getUnconfiguredInstance();
+        LateralCacheNoWait<?, ?> noWait = mock(LateralCacheNoWait.class);
+        LateralTCPService<?, ?> service = mock(LateralTCPService.class);
+        when(noWait.getStatus()).thenReturn(CacheStatus.ERROR);
+        when(noWait.getCacheName()).thenReturn(JcsPropertiesBuilder.PEER_REGION);
+        NodeHostCachePeerServerDiscovery discovery = new NodeHostCachePeerServerDiscovery() {
+            @Override
+            protected <K, V> PeerConnection connect(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca) {
+                return new PeerConnection(noWait, service);
+            }
+        };
+        try {
+            int port = findFreePort();
+            jcsManager.configure(JcsPropertiesBuilder.build(new CacheCoordinatorNetworkSettings("server1", "inst1", port, "db", 3000L), Collections
+                    .emptySet()));
+            discovery.start(new DiscoveryContext(jcsManager, port, List.of(JcsPropertiesBuilder.PEER_REGION), "server1"));
+            discovery.announcePeer("server2", "127.0.0.1");
+            discovery.stop();
+            verify(service).dispose(JcsPropertiesBuilder.PEER_REGION);
+        } finally {
             jcsManager.shutDown();
         }
     }

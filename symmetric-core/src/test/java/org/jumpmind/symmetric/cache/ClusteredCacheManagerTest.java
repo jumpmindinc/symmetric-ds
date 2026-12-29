@@ -893,6 +893,16 @@ class ClusteredCacheManagerTest {
     }
 
     @Test
+    void announceDiscoveredPeer_peerConnectedDuringFailedProbe_staysConnected() throws Exception {
+        setPeerProbe((serverId, address) -> {
+            when(mockCoordinator.isPeerConnected(PEER_1, PEER_ADDRESS)).thenReturn(true);
+            return false;
+        });
+        assertFalse(manager.announceDiscoveredPeer(PEER_1, PEER_ADDRESS, Instant.now(), STALE_THRESHOLD_MS));
+        verify(mockCoordinator, never()).retractDiscoveredPeer(anyString());
+    }
+
+    @Test
     void announceDiscoveredPeer_probesWithoutHoldingLock() throws Exception {
         AtomicBoolean isLockHeld = new AtomicBoolean(true);
         setPeerProbe((serverId, address) -> {

@@ -111,6 +111,7 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
         discoveryService = null;
         context = null;
         knownPeerAddresses.clear();
+        peerConnections.values().forEach(connections -> connections.forEach(PeerConnection::closeIfBroken));
         peerConnections.clear();
     }
 

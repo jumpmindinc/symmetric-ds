@@ -184,8 +184,8 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         }
         boolean isReachable = peerProbe.get().isReachable(serverId, address, heartbeatTime, staleThresholdMs);
         synchronized (this) {
-            // shutdown() can run during the probe, which stays outside the lock because it blocks on the network
-            if (!isPeerCommunicationStarted()) {
+            // shutdown() or another engine's probe can finish during this probe, which stays outside the lock because it blocks on the network
+            if (!isPeerCommunicationStarted() || peerNetworkCoordinator.isPeerConnected(serverId, address)) {
                 return false;
             }
             if (isReachable) {
