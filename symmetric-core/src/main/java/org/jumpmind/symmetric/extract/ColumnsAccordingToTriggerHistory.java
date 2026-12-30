@@ -217,8 +217,13 @@ public class ColumnsAccordingToTriggerHistory {
                 targetNode.getNodeGroupId(), table.getName(), table.getSchema(), table.getCatalog());
         if (transforms != null) {
             for (TransformTableNodeGroupLink transform : transforms) {
+<<<<<<< HEAD
                 if (Strings.CS.equals(transform.getSourceCatalogName(), table.getCatalog())
                         && Strings.CS.equals(transform.getSourceSchemaName(), table.getSchema())
+=======
+                if (Strings.CI.equals(transform.getSourceCatalogName(), relation.getCatalog())
+                        && Strings.CI.equals(transform.getSourceSchemaName(), relation.getSchema())
+>>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
                         && transform.getTransformPoint().equals(transformPoint) && transform.getTransformOrder() >= order) {
                     return transform;
                 }
