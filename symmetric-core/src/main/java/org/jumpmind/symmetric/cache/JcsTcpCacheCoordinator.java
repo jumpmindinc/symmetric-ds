@@ -157,6 +157,17 @@ public class JcsTcpCacheCoordinator implements IClusterCacheCoordinator {
     }
 
     @Override
+    public boolean isPeerConnected(String serverId, String address) {
+        ICachePeerServerDiscovery peerDiscovery = discovery;
+        return peerDiscovery != null && peerDiscovery.isPeerConnected(serverId, address);
+    }
+
+    @Override
+    public synchronized boolean retractDiscoveredPeer(String serverId) {
+        return discovery != null && discovery.retractPeer(serverId);
+    }
+
+    @Override
     public synchronized boolean addPeer(String serverId) {
         boolean isNewPeer = !knownPeers.contains(serverId);
         if (isNewPeer && converter.getRejectedServers().containsKey(serverId)) {
