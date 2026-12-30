@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -300,14 +301,19 @@ class NodeServiceTest {
     @Test
     void updateNodeHostForCurrentNode_refreshesHostDataOnEveryHeartbeat() {
         doReturn(NODE_ID).when(nodeService).findIdentityNodeId();
-        doNothing().when(nodeService).updateNodeHost(any(NodeHost.class));
+        List<String> writtenPartitionIds = new ArrayList<>();
+        doAnswer(invocation -> {
+            NodeHost written = invocation.getArgument(0);
+            writtenPartitionIds.add(written.getClusterPartitionId());
+            return null;
+        }).when(nodeService).updateNodeHost(any(NodeHost.class));
         when(clusteredCacheManager.getClusterPartitionId()).thenReturn("partition-1", "partition-2");
         nodeService.updateNodeHostForCurrentNode();
         nodeService.updateNodeHostForCurrentNode();
+        assertEquals(List.of("partition-1", "partition-2"), writtenPartitionIds);
         ArgumentCaptor<NodeHost> captor = ArgumentCaptor.forClass(NodeHost.class);
         verify(nodeService, times(2)).updateNodeHost(captor.capture());
         NodeHost lastWritten = captor.getValue();
-        assertEquals("partition-2", lastWritten.getClusterPartitionId());
         assertEquals("instance-1", lastWritten.getInstanceId());
         assertEquals("server-1", lastWritten.getHostName());
         assertNotNull(lastWritten.getHeartbeatTime());
