@@ -21,19 +21,25 @@
 package org.jumpmind.symmetric.io.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Field;
 import java.sql.Types;
 
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.io.data.DbExport.Compatible;
 import org.jumpmind.symmetric.io.data.DbExport.Format;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DbExportTest {
     @Test
@@ -96,6 +102,66 @@ class DbExportTest {
         export.setCompatible(Compatible.MARIADB);
         String output = exportTableDefinition(export).toLowerCase();
         assertTrue(output.contains("create table"), output);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "aurorapostgres,AURORAPOSTGRES", "azurepostgres,AZUREPOSTGRES", "cloudsqlpostgres,CLOUDSQLPOSTGRES", "auroramysql,AURORAMYSQL",
+            "cloudsqlmysql,CLOUDSQLMYSQL", "mssqlazure,MSSQLAZURE", "sqlanywhere12,SQLANYWHERE12" })
+    void testPlatformVariantKeepsItsOwnName(String platformName, Compatible expected) {
+        DbExport export = newDbExport(platformName);
+        assertEquals(expected, export.getCompatible());
+        assertEquals(platformName, export.getDatabaseName());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { DatabaseNamesConstants.BIGQUERY, DatabaseNamesConstants.FILESYNC_LOCAL, DatabaseNamesConstants.S3 })
+    void testPlatformWithoutCompatibleValueFallsBackToGeneric(String platformName) {
+        assertEquals(Compatible.GENERIC, newDbExport(platformName).getCompatible());
+    }
+
+    @Test
+    void testEveryDatabaseNameWritesXmlAndCsv() throws Exception {
+        for (Field field : DatabaseNamesConstants.class.getFields()) {
+            String platformName = (String) field.get(null);
+            for (Format format : new Format[] { Format.XML, Format.CSV }) {
+                DbExport export = newDbExport(platformName);
+                export.setFormat(format);
+                export.setNoCreateInfo(format == Format.CSV);
+                export.setNoData(true);
+                String output = export.exportTables(new Table[] { newTable() });
+                assertTrue(output.contains("name"), platformName + " " + format + ": " + output);
+            }
+        }
+    }
+
+    @Test
+    void testSqlExportFromSqlAnywhere12PlatformWritesDdl() throws Exception {
+        String output = exportTableDefinition(newDbExport(DatabaseNamesConstants.SQLANYWHERE12)).toLowerCase();
+        assertTrue(output.contains("create table"), output);
+    }
+
+    @Test
+    void testSqlExportWithoutDdlBuilderFailsWithClearMessage() {
+        DbExport export = newDbExport(DatabaseNamesConstants.BIGQUERY);
+        IoException exception = assertThrows(IoException.class, () -> exportTableDefinition(export));
+        assertTrue(exception.getMessage().contains("'generic'"), exception.getMessage());
+    }
+
+    @Test
+    void testSqlDropTableWithoutDdlBuilderFailsWithClearMessage() {
+        DbExport export = newDbExport(DatabaseNamesConstants.BIGQUERY);
+        export.setNoCreateInfo(true);
+        export.setAddDropTable(true);
+        export.setNoData(true);
+        Table[] tables = { newTable() };
+        IoException exception = assertThrows(IoException.class, () -> export.exportTables(tables));
+        assertTrue(exception.getMessage().contains("'generic'"), exception.getMessage());
+    }
+
+    private DbExport newDbExport(String platformName) {
+        IDatabasePlatform platform = mock(IDatabasePlatform.class);
+        when(platform.getName()).thenReturn(platformName);
+        return new DbExport(platform);
     }
 
     private String exportTableDefinition(DbExport export) throws Exception {

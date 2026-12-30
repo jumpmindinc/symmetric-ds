@@ -26,7 +26,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Date;
 
 /**
  * Encrypted envelope for cluster peer messages transmitted via JCS lateral TCP cache. A simple value object — all encryption/decryption and salt generation is
@@ -101,10 +100,6 @@ public final class ClusterPeerSecureMessage implements Serializable {
 
     public long getTimestamp() {
         return timestamp;
-    }
-
-    public Date getTimestampAsDate() {
-        return new Date(timestamp);
     }
 
     public String getTimestampAsString() {
