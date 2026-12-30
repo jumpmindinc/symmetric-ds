@@ -27,6 +27,7 @@ import java.util.Set;
 import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.symmetric.ISymmetricEngine;
+import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.model.TriggerHistory;
@@ -72,9 +73,9 @@ public final class TriggerUtils {
     public static TriggerHistory createNewTriggerHistory(Trigger trigger, Relation relation,
             int triggerHistId, boolean isExistingTriggerHist, long dataId,
             List<TriggerHistory> activeTriggerHistories, ISymmetricEngine engine) {
-        TriggerHistory triggerHistory = new TriggerHistory(relation, trigger, engine.getSymmetricDialect().getTriggerTemplate());
+        TriggerHistory triggerHistory = new TriggerHistory(relation, trigger, engine.getSymmetricDialect().getTriggerTemplate(),
+                TriggerReBuildReason.TRIGGER_HIST_MISSING, engine.getParameterService().is(ParameterConstants.DB_METADATA_IGNORE_CASE));
         triggerHistory.setTriggerHistoryId(isExistingTriggerHist ? 0 : triggerHistId);
-        triggerHistory.setLastTriggerBuildReason(TriggerReBuildReason.TRIGGER_HIST_MISSING);
         List<String> triggerNamesGeneratedThisSession = new ArrayList<>();
         triggerHistory.setNameForInsertTrigger(engine.getTriggerRouterService().getTriggerName(DataEventType.INSERT,
                 engine.getSymmetricDialect().getMaxTriggerNameLength(), trigger, relation, activeTriggerHistories, null, triggerNamesGeneratedThisSession));
