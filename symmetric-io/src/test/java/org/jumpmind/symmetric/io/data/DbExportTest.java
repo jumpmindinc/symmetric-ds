@@ -34,7 +34,6 @@ import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.platform.DdlException;
 import org.jumpmind.db.platform.IDatabasePlatform;
-import org.jumpmind.exception.IoException;
 import org.jumpmind.symmetric.io.data.DbExport.Compatible;
 import org.jumpmind.symmetric.io.data.DbExport.Format;
 import org.junit.jupiter.api.Test;
@@ -135,7 +134,7 @@ class DbExportTest {
     @Test
     void testSqlExportWithoutDdlBuilderFailsWithClearMessage() {
         DbExport export = newDbExport(DatabaseNamesConstants.BIGQUERY);
-        IoException exception = assertThrows(IoException.class, () -> exportTableDefinition(export));
+        DdlException exception = assertThrows(DdlException.class, () -> exportTableDefinition(export));
         assertTrue(exception.getMessage().contains("'generic'"), exception.getMessage());
     }
 
@@ -146,7 +145,7 @@ class DbExportTest {
         export.setAddDropTable(true);
         export.setNoData(true);
         Table[] tables = { newTable() };
-        IoException exception = assertThrows(IoException.class, () -> export.exportTables(tables));
+        DdlException exception = assertThrows(DdlException.class, () -> export.exportTables(tables));
         assertTrue(exception.getMessage().contains("'generic'"), exception.getMessage());
     }
 
