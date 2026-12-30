@@ -456,7 +456,8 @@ class NodeServiceTest {
 
     @Test
     void getAuthenticationStatus_acceptsNodeRegisteredThroughAnotherClusterMember() {
-        Node node = nodeService.findNode(CLIENT_NODE_ID, true);
+        Node node = new Node(CLIENT_NODE_ID, "client");
+        node.setSyncEnabled(true);
         doReturn(null).when(nodeService).findNode(CLIENT_NODE_ID, true);
         doReturn(node).when(nodeService).findNode(CLIENT_NODE_ID, false);
         doReturn(createSecurity(CLIENT_NODE_ID, PASSWORD)).when(nodeService).findNodeSecurity(CLIENT_NODE_ID);
