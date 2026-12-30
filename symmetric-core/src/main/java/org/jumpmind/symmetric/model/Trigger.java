@@ -766,15 +766,15 @@ public class Trigger implements IModelObject, Cloneable {
         if (isSourceCatalogWildCarded) {
             catalogMatch = matches(sourceCatalogName, relation.getCatalog(), ignoreCase);
         } else {
-            catalogMatch = (Strings.CS.equals(sourceCatalogNameUnescaped, relation.getCatalog()) ||
-                    (StringUtils.isBlank(sourceCatalogName) && Strings.CS.equals(defaultCatalog, relation.getCatalog())));
+            catalogMatch = (isNameEqual(sourceCatalogNameUnescaped, relation.getCatalog(), ignoreCase) ||
+                    (StringUtils.isBlank(sourceCatalogName) && isNameEqual(defaultCatalog, relation.getCatalog(), ignoreCase)));
         }
         boolean schemaMatch = false;
         if (isSourceSchemaWildCarded) {
             schemaMatch = matches(sourceSchemaName, relation.getSchema(), ignoreCase);
         } else {
-            schemaMatch = (Strings.CS.equals(sourceSchemaNameUnescaped, relation.getSchema()) ||
-                    (StringUtils.isBlank(sourceSchemaName) && Strings.CS.equals(defaultSchema, relation.getSchema())));
+            schemaMatch = (isNameEqual(sourceSchemaNameUnescaped, relation.getSchema(), ignoreCase) ||
+                    (StringUtils.isBlank(sourceSchemaName) && isNameEqual(defaultSchema, relation.getSchema(), ignoreCase)));
         }
         boolean tableMatch = false;
         if (isSourceTableNameWildCarded) {
@@ -786,6 +786,22 @@ public class Trigger implements IModelObject, Cloneable {
                     : relation.getName().equals(sourceTableNameUnescaped);
         }
         return catalogMatch && schemaMatch && tableMatch;
+    }
+
+    public String resolveSourceCatalogName(Relation relation, boolean isIgnoreCaseEnabled) {
+        return isSourceCatalogWildCarded || (isIgnoreCaseEnabled && Strings.CI.equals(sourceCatalogNameUnescaped, relation.getCatalog()))
+                ? relation.getCatalog()
+                : sourceCatalogNameUnescaped;
+    }
+
+    public String resolveSourceSchemaName(Relation relation, boolean isIgnoreCaseEnabled) {
+        return isSourceSchemaWildCarded || (isIgnoreCaseEnabled && Strings.CI.equals(sourceSchemaNameUnescaped, relation.getSchema()))
+                ? relation.getSchema()
+                : sourceSchemaNameUnescaped;
+    }
+
+    private static boolean isNameEqual(String name, String relationName, boolean ignoreCase) {
+        return ignoreCase ? Strings.CI.equals(name, relationName) : Strings.CS.equals(name, relationName);
     }
 
     public boolean matches(Trigger trigger) {

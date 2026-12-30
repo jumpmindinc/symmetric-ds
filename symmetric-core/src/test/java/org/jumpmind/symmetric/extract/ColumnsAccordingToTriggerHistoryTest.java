@@ -379,6 +379,21 @@ class ColumnsAccordingToTriggerHistoryTest {
     }
 
     @Test
+    void testGetTransform_matchesCatalogAndSchemaIgnoringCase() {
+        ColumnsAccordingToTriggerHistory columns = new ColumnsAccordingToTriggerHistory(engine, sourceNode, targetNode);
+        Table relation = buildTable("test_table", "id", "name");
+        relation.setCatalog("sales");
+        relation.setSchema("symds");
+        TransformTableNodeGroupLink transform = new TransformTableNodeGroupLink();
+        transform.setSourceCatalogName("SALES");
+        transform.setSourceSchemaName("SYMDS");
+        transform.setTransformPoint(TransformPoint.EXTRACT);
+        when(transformService.findTransformsFor(sourceNode.getNodeGroupId(), targetNode.getNodeGroupId(), "test_table", "symds", "sales"))
+                .thenReturn(Collections.singletonList(transform));
+        assertSame(transform, columns.getTransform(relation, TransformPoint.EXTRACT, 0));
+    }
+
+    @Test
     void testGetTransform_returnsNullWhenNoMatch() {
         ColumnsAccordingToTriggerHistory columns = new ColumnsAccordingToTriggerHistory(engine, sourceNode, targetNode);
         Table relation = buildTable("test_table", "id", "name");
