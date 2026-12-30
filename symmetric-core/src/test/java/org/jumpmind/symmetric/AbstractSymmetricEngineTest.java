@@ -36,9 +36,14 @@ import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.List;
+import java.util.Date;
 import java.util.Map;
 import java.util.Properties;
 
+import org.jumpmind.symmetric.service.IClusterService;
+import org.jumpmind.symmetric.model.NodeHost;
+import org.jumpmind.symmetric.common.ServerConstants;
 import org.jumpmind.db.sql.SqlException;
 import org.jumpmind.properties.DefaultParameterParser.ParameterMetaData;
 import org.jumpmind.symmetric.cache.IClusteredCacheManager;
@@ -87,6 +92,39 @@ class AbstractSymmetricEngineTest {
         assertEquals(0, engine.refreshClusterPeers("00000"));
         verify(nodeService, never()).findNodeHosts(anyString());
         verify(clusteredCacheManager, never()).addPeer(anyString(), any(), any());
+    }
+
+    @Test
+    void testRefreshClusterPeers_ignoresHostsOlderThanObsoleteParameter() throws Exception {
+        IClusteredCacheManager clusteredCacheManager = mock(IClusteredCacheManager.class);
+        INodeService nodeService = mock(INodeService.class);
+        IClusterService clusterService = mock(IClusterService.class);
+        ParameterService parameterService = mock(ParameterService.class);
+        NodeHost recentHost = nodeHost("recent", 30_000L);
+        NodeHost obsoleteHost = nodeHost("obsolete", 120_000L);
+        when(clusteredCacheManager.isClusterLockingEnabled()).thenReturn(true);
+        when(clusterService.getServerId()).thenReturn("self");
+        when(nodeService.findNodeHosts("00000")).thenReturn(List.of(recentHost, obsoleteHost));
+        when(parameterService.getLong(ParameterConstants.CLUSTER_PEER_OBSOLETE_MS, ServerConstants.CLUSTER_PEER_OBSOLETE_DEFAULT_MS))
+                .thenReturn(60_000L);
+        when(parameterService.getLong(ParameterConstants.CLUSTER_PEER_STALE_MS, ServerConstants.CLUSTER_PEER_STALE_DEFAULT_MS))
+                .thenReturn(9_000L);
+        setField("clusteredCacheManager", clusteredCacheManager);
+        setField("nodeService", nodeService);
+        setField("clusterService", clusterService);
+        setField("parameterService", parameterService);
+        engine.refreshClusterPeers("00000");
+        verify(clusteredCacheManager).announceDiscoveredPeer("recent", "10.0.0.2", Instant.ofEpochMilli(recentHost.getHeartbeatTime().getTime()), 9_000L);
+        verify(clusteredCacheManager, never()).addPeer(Mockito.eq("obsolete"), any(), any());
+        verify(clusteredCacheManager, never()).announceDiscoveredPeer(Mockito.eq("obsolete"), any(), any(), Mockito.anyLong());
+    }
+
+    private static NodeHost nodeHost(String hostName, long heartbeatAgeMs) {
+        NodeHost host = new NodeHost();
+        host.setHostName(hostName);
+        host.setIpAddress("10.0.0.2");
+        host.setHeartbeatTime(new Date(System.currentTimeMillis() - heartbeatAgeMs));
+        return host;
     }
 
     @Test

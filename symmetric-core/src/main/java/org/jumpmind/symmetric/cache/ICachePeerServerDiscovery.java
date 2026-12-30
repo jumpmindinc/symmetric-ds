@@ -44,6 +44,9 @@ public interface ICachePeerServerDiscovery {
     /** Registers/refreshes a peer's address for lateral discovery. Returns true if this changed the registration (new peer or changed address). */
     boolean announcePeer(String serverId, String address);
 
+    /** Returns true while the peer is registered at this address and its outbound connections work. */
+    boolean isPeerConnected(String serverId, String address);
+
     /** Retracts any registration previously made for this serverId. Returns true if something was retracted. */
     boolean retractPeer(String serverId);
 

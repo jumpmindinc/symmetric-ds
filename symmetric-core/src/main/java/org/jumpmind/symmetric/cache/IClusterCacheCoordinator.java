@@ -113,6 +113,12 @@ public interface IClusterCacheCoordinator {
      */
     boolean announceDiscoveredPeer(String serverId, String address);
 
+    /** Returns true while the peer is registered at this address and its outbound connections work. */
+    boolean isPeerConnected(String serverId, String address);
+
+    /** Closes the peer's outbound connections while keeping it a known peer. Returns true if the peer was registered. */
+    boolean retractDiscoveredPeer(String serverId);
+
     void sendServerStatus(ClusterServerStatusMessage message);
 
     /** Returns the latest peer status message (heartbeat/join/leave) for the given peer server ID. */

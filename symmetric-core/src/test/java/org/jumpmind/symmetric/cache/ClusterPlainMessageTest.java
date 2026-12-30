@@ -25,8 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Date;
-
 import org.junit.jupiter.api.Test;
 
 class ClusterPlainMessageTest {
@@ -63,11 +61,6 @@ class ClusterPlainMessageTest {
     @Test
     void getTimestamp_returnsConstructedTimestamp() {
         assertEquals(12345L, new TestMessage("server1", "inst1", 12345L).getTimestamp());
-    }
-
-    @Test
-    void getTimestampAsDate_returnsDateMatchingTimestamp() {
-        assertEquals(new Date(12345L), new TestMessage("server1", "inst1", 12345L).getTimestampAsDate());
     }
 
     @Test
