@@ -162,11 +162,18 @@ class PostgreSqlSymmetricDialectTest {
     }
 
     @Test
+    void createSharedTruncateCaptureFunctions_treatsBlankHistorySchemaAsDefaultSchema() {
+        when(platform.getDefaultSchema()).thenReturn("o'brien");
+        dialect.createSharedTruncateCaptureFunctions(null);
+        verify(sqlTemplate).update(contains("lower(coalesce(nullif(th.source_schema_name, ''), 'o''brien')) = lower(tableSchema)"));
+    }
+
+    @Test
     void truncateCaptureFunction_matchesTableByTriggerHistory() {
         PostgreSqlTriggerTemplate template = (PostgreSqlTriggerTemplate) dialect.getTriggerTemplate();
         String functionSql = template.getEntry(template.getTruncateSharedFunctionName());
         assertTrue(functionSql.contains("lower(th.source_table_name) = lower(tableName)"));
-        assertTrue(functionSql.contains("lower(th.source_schema_name) = lower(tableSchema)"));
+        assertTrue(functionSql.contains("lower(coalesce(nullif(th.source_schema_name, ''), '$(defaultSchemaName)')) = lower(tableSchema)"));
         assertFalse(functionSql.contains("tr.source_"));
         assertFalse(functionSql.contains("USING MESSAGE"));
     }

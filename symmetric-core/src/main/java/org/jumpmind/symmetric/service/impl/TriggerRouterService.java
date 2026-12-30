@@ -753,11 +753,20 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             String catalogName, String schemaName, String tableName, boolean refreshCache) {
         TriggerRouterRoutersCache cache = getTriggerRoutersCacheForCurrentNode(refreshCache);
         Collection<List<TriggerRouter>> triggerRouters = cache.triggerRoutersByTriggerId.values();
-        HashSet<TriggerRouter> returnList = new HashSet<>();
+        Set<TriggerRouter> matches = findTriggerRoutersForTable(triggerRouters, link, catalogName, schemaName, tableName, false);
+        if (matches.isEmpty() && parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)) {
+            matches = findTriggerRoutersForTable(triggerRouters, link, catalogName, schemaName, tableName, true);
+        }
+        return matches;
+    }
+
+    private Set<TriggerRouter> findTriggerRoutersForTable(Collection<List<TriggerRouter>> triggerRouters, NodeGroupLink link,
+            String catalogName, String schemaName, String tableName, boolean isIgnoreCaseEnabled) {
+        Set<TriggerRouter> returnList = new HashSet<>();
         for (List<TriggerRouter> list : triggerRouters) {
             for (TriggerRouter triggerRouter : list) {
                 if (isMatch(link, triggerRouter)
-                        && isMatch(catalogName, schemaName, tableName, triggerRouter.getTrigger())) {
+                        && isMatch(catalogName, schemaName, tableName, triggerRouter.getTrigger(), isIgnoreCaseEnabled)) {
                     returnList.add(triggerRouter);
                 }
             }
@@ -777,9 +786,8 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
     }
 
     protected boolean isMatch(String catalogName, String schemaName, String tableName,
-            Trigger trigger) {
-        boolean isIgnoreCaseEnabled = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE);
-        if (!StringUtils.isBlank(tableName) && !tableName.equals(trigger.getSourceTableName())) {
+            Trigger trigger, boolean isIgnoreCaseEnabled) {
+        if (!StringUtils.isBlank(tableName) && !isEqual(tableName, trigger.getSourceTableName(), isIgnoreCaseEnabled)) {
             return false;
         } else if (StringUtils.isBlank(tableName)
                 && !StringUtils.isBlank(trigger.getSourceTableName())) {

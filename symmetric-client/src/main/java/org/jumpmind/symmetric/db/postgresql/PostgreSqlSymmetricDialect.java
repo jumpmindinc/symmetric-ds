@@ -194,6 +194,7 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
         String sharedTruncateEventFunction = templatesMap.getTruncateSharedFunctionName();
         String sql = templatesMap.getEntry(sharedTruncateEventFunction);
         String defaultSchema = platform.getDefaultSchema();
+        sql = FormatUtils.replace("defaultSchemaName", StringUtils.defaultString(defaultSchema).replace("'", "''"), sql);
         if (!StringUtils.isBlank(defaultSchema)) {
             defaultSchema += ".";
         }

@@ -39,7 +39,9 @@ import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.IIndex;
@@ -61,6 +63,7 @@ import org.jumpmind.symmetric.db.AbstractTriggerTemplate;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.model.Router;
+import org.jumpmind.symmetric.cache.TriggerRouterRoutersCache;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.model.TriggerReBuildReason;
@@ -857,16 +860,47 @@ class TriggerRouterServiceTest {
     }
 
     @Test
-    void testIsMatch_catalogAndSchemaIgnoreCaseOnlyWhenEnabled() {
+    void testIsMatch_ignoresCaseOnlyWhenEnabled() {
         TriggerRouterService service = buildService();
-        Trigger trigger = newTrigger("orders", "orders");
+        Trigger trigger = newTrigger("orders", "ORDERS");
         trigger.setSourceCatalogName("SALES");
         trigger.setSourceSchemaName("DBO");
-        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(true);
-        assertTrue(service.isMatch("sales", "dbo", "orders", trigger));
-        assertFalse(service.isMatch("sales", "audit", "orders", trigger));
-        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(false);
-        assertFalse(service.isMatch("sales", "dbo", "orders", trigger));
+        assertTrue(service.isMatch("sales", "dbo", "orders", trigger, true));
+        assertFalse(service.isMatch("sales", "audit", "orders", trigger, true));
+        assertFalse(service.isMatch("sales", "dbo", "items", trigger, true));
+        assertFalse(service.isMatch("SALES", "DBO", "orders", trigger, false));
+        assertTrue(service.isMatch("SALES", "DBO", "ORDERS", trigger, false));
+    }
+
+    @Test
+    void testGetTriggerRouterForTable_findsTableNameIgnoringCase() {
+        TriggerRouter upperCase = new TriggerRouter(newTrigger("upper", "T_ITEM"), new Router());
+        assertEquals(Set.of(upperCase), findTriggerRoutersForTable(true, "t_item", upperCase));
+    }
+
+    @Test
+    void testGetTriggerRouterForTable_prefersExactTableName() {
+        TriggerRouter mixedCase = new TriggerRouter(newTrigger("mixed", "Item"), new Router());
+        TriggerRouter lowerCase = new TriggerRouter(newTrigger("lower", "item"), new Router());
+        assertEquals(Set.of(lowerCase), findTriggerRoutersForTable(true, "item", mixedCase, lowerCase));
+    }
+
+    @Test
+    void testGetTriggerRouterForTable_isCaseSensitiveWhenIgnoreCaseDisabled() {
+        TriggerRouter upperCase = new TriggerRouter(newTrigger("upper", "T_ITEM"), new Router());
+        assertTrue(findTriggerRoutersForTable(false, "t_item", upperCase).isEmpty());
+    }
+
+    private Set<TriggerRouter> findTriggerRoutersForTable(boolean isIgnoreCaseEnabled, String tableName, TriggerRouter... triggerRouters) {
+        TriggerRouterService service = spy(buildService());
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
+        Map<String, List<TriggerRouter>> triggerRoutersByTriggerId = new HashMap<>();
+        for (TriggerRouter triggerRouter : triggerRouters) {
+            triggerRoutersByTriggerId.put(triggerRouter.getTrigger().getTriggerId(), List.of(triggerRouter));
+        }
+        doReturn(new TriggerRouterRoutersCache(triggerRoutersByTriggerId, new HashMap<>())).when(service)
+                .getTriggerRoutersCacheForCurrentNode(false);
+        return service.getTriggerRouterForTableForCurrentNode(null, null, tableName, false);
     }
 
     private Trigger newWildcardTableTrigger(String schemaName, String tableName) {
