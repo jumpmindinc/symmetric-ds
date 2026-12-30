@@ -52,6 +52,8 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
     static final String SYNC_TRIGGERS_DISABLED_VARIABLE = "symmetric.triggers_disabled";
     static final String SYNC_NODE_DISABLED_VARIABLE = "symmetric.node_disabled";
     static final String SQL_DROP_FUNCTION = "drop function $(functionName)";
+    static final String SQL_FUNCTION_INSTALLED_WITH_SOURCE = "select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+            + "where p.proname = ? and n.nspname = ? and p.prosrc = ?";
     static final String SQL_FUNCTION_INSTALLED = " select count(*) from information_schema.routines " +
             " where routine_name = '$(functionName)' and specific_schema = '$(defaultSchema)'";
     static final String SQL_SELECT_TRANSACTIONS = "select min(a.xact_start) from pg_stat_activity a join pg_catalog.pg_locks l on l.pid = a.pid  where l.mode = 'RowExclusiveLock'";
@@ -166,20 +168,25 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
     public void createSharedTruncateCaptureFunctions(StringBuilder ddl) {
         PostgreSqlTriggerTemplate templatesMap = (PostgreSqlTriggerTemplate) this.triggerTemplate;
         String sharedTruncateEventFunction = templatesMap.getTruncateSharedFunctionName();
-        if (isFunctionInstalled(sharedTruncateEventFunction)) {
-            log.info("Detected shared function {} for capturing table truncate events.", sharedTruncateEventFunction);
-            return;
-        }
         String sql = templatesMap.getEntry(sharedTruncateEventFunction);
         String defaultSchema = platform.getDefaultSchema();
+        sql = FormatUtils.replace("defaultSchemaName", StringUtils.defaultString(defaultSchema).replace("'", "''"), sql);
         if (!StringUtils.isBlank(defaultSchema)) {
             defaultSchema += ".";
         }
         sql = FormatUtils.replace("prefixName", this.parameterService.getTablePrefix(), sql);
         sql = FormatUtils.replace("replicationEnabledCondition", getSyncTriggersExpression(), sql);
         sql = FormatUtils.replace("defaultSchema", defaultSchema, sql);
-        install(sql, sharedReadLargeObjectFunction, ddl);
+        if (isFunctionInstalledWithSource(sharedTruncateEventFunction, StringUtils.substringBetween(sql, "$$"))) {
+            log.info("Detected shared function {} for capturing table truncate events.", sharedTruncateEventFunction);
+            return;
+        }
+        install(sql, sharedTruncateEventFunction, ddl);
         log.info("Created shared function {} for capturing table truncate events.", sharedTruncateEventFunction);
+    }
+
+    private boolean isFunctionInstalledWithSource(String functionName, String functionSource) {
+        return platform.getSqlTemplate().queryForInt(SQL_FUNCTION_INSTALLED_WITH_SOURCE, functionName, platform.getDefaultSchema(), functionSource) > 0;
     }
 
     @Override

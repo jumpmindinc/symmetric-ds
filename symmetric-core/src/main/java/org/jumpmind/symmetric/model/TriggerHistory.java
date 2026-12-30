@@ -94,7 +94,16 @@ public class TriggerHistory implements Serializable {
         this(table, trigger, triggerTemplate, null);
     }
 
+<<<<<<< HEAD
     public TriggerHistory(Table table, Trigger trigger, AbstractTriggerTemplate triggerTemplate, TriggerReBuildReason reason) {
+=======
+    public TriggerHistory(Relation relation, Trigger trigger, AbstractTriggerTemplate triggerTemplate, TriggerReBuildReason reason) {
+        this(relation, trigger, triggerTemplate, reason, false);
+    }
+
+    public TriggerHistory(Relation relation, Trigger trigger, AbstractTriggerTemplate triggerTemplate, TriggerReBuildReason reason,
+            boolean isIgnoreCaseEnabled) {
+>>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
         this();
         if (triggerTemplate == null) {
             throw new SymmetricException("triggerTemplate cannot be null. Does the current dialect have a TriggerTemplate?");
@@ -102,9 +111,15 @@ public class TriggerHistory implements Serializable {
         this.lastTriggerBuildReason = reason;
         this.sourceTableName = (trigger.isSourceTableNameWildCarded() || trigger.isSourceTableNameExpanded()) ? table.getName()
                 : trigger.getSourceTableNameUnescaped();
+<<<<<<< HEAD
         this.columnNames = Table.getCommaDeliminatedColumns(trigger.orderColumnsForTable(table));
         this.sourceSchemaName = trigger.isSourceSchemaNameWildCarded() ? table.getSchema() : trigger.getSourceSchemaNameUnescaped();
         this.sourceCatalogName = trigger.isSourceCatalogNameWildCarded() ? table.getCatalog() : trigger.getSourceCatalogNameUnescaped();
+=======
+        this.columnNames = Relation.getCommaDeliminatedColumns(trigger.orderColumnsForTable(relation));
+        this.sourceSchemaName = trigger.resolveSourceSchemaName(relation, isIgnoreCaseEnabled);
+        this.sourceCatalogName = trigger.resolveSourceCatalogName(relation, isIgnoreCaseEnabled);
+>>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
         this.triggerId = trigger.getTriggerId();
         this.pkColumnNames = Table.getCommaDeliminatedColumns(trigger.filterExcludedAndIncludedColumns(trigger
                 .getSyncKeysColumnsForTable(table)));
