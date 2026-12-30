@@ -37,10 +37,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.List;
-<<<<<<< HEAD
-=======
 import java.util.Date;
->>>>>>> 98941067ef (SYM-8454: Probe aged cluster peers before adding them to JCS communication pool (#1506))
 import java.util.Map;
 import java.util.Properties;
 
