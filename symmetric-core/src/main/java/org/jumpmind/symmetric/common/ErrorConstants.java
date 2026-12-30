@@ -34,4 +34,8 @@ final public class ErrorConstants {
     public static final int PROTOCOL_VIOLATION_CODE = -888;
     public static final String STAGE_ERROR_STATE = "STAGE";
     public static final int STAGE_ERROR_CODE = -808;
+
+    public static boolean isForeignKeyViolation(int sqlCode) {
+        return sqlCode == FK_VIOLATION_CODE;
+    }
 }

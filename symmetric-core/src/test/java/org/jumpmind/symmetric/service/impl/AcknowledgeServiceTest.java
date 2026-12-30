@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -318,6 +319,92 @@ class AcknowledgeServiceTest {
     }
 
     @Test
+    void fkResolveDefinitiveKeepsFailedRow() {
+        BatchAck batch = fkViolationAck();
+        OutgoingBatch ob = fkViolationOutgoingBatch();
+        IDataService dataService = mockFkResolution(ob, true);
+        service.ack(batch);
+        verify(dataService).reloadMissingForeignKeyRows(NORMAL_BATCH_ID, NODE_ID, 55L, 1L);
+        assertEquals(1L, ob.getFailedLineNumber());
+        assertEquals(55L, ob.getFailedDataId());
+        assertEquals(Status.LD, ob.getStatus());
+    }
+
+    @Test
+    void fkResolveDefinitiveIsResentAndShownAsErrorWhenTheSameRowFailsAgain() {
+        OutgoingBatch ob = fkViolationOutgoingBatch();
+        IDataService dataService = mockFkResolution(ob, true);
+        service.ack(fkViolationAck());
+        service.ack(fkViolationAck());
+        service.ack(fkViolationAck());
+        verify(dataService, times(3)).reloadMissingForeignKeyRows(NORMAL_BATCH_ID, NODE_ID, 55L, 1L);
+        verify(statisticManager).incrementDataLoadedOutgoingErrors(any(), anyLong());
+        assertEquals(Status.ER, ob.getStatus());
+        assertTrue(ob.isErrorFlag());
+    }
+
+    @Test
+    void fkResolveIsSentForBatchThatAlreadyHasTheFailedRow() {
+        OutgoingBatch ob = fkViolationOutgoingBatch();
+        ob.setFailedLineNumber(1);
+        ob.setFailedDataId(55L);
+        IDataService dataService = mockFkResolution(ob, true);
+        service.ack(fkViolationAck());
+        verify(dataService).reloadMissingForeignKeyRows(NORMAL_BATCH_ID, NODE_ID, 55L, 1L);
+        assertEquals(Status.ER, ob.getStatus());
+    }
+
+    @Test
+    void fkResolveNotDefinitiveForRepeatedRowClearsErrorTrackingAndShowsError() {
+        OutgoingBatch ob = fkViolationOutgoingBatch();
+        ob.setFailedLineNumber(1);
+        ob.setFailedDataId(55L);
+        mockFkResolution(ob, false);
+        service.ack(fkViolationAck());
+        assertEquals(0L, ob.getFailedLineNumber());
+        assertEquals(0L, ob.getFailedDataId());
+        assertEquals(Status.ER, ob.getStatus());
+    }
+
+    @Test
+    void repeatedRowWithOtherErrorSkipsFkResolution() {
+        OutgoingBatch ob = fkViolationOutgoingBatch();
+        ob.setFailedLineNumber(1);
+        ob.setFailedDataId(55L);
+        IDataService dataService = mockFkResolution(ob, true);
+        BatchAck batch = fkViolationAck();
+        batch.setSqlCode(ErrorConstants.DEADLOCK_CODE);
+        service.ack(batch);
+        verify(dataService, never()).reloadMissingForeignKeyRows(anyLong(), anyString(), anyLong(), anyLong());
+        assertEquals(Status.ER, ob.getStatus());
+    }
+
+    private BatchAck fkViolationAck() {
+        BatchAck batch = normalBatch(NORMAL_BATCH_ID, false);
+        batch.setErrorLine(1);
+        batch.setSqlCode(ErrorConstants.FK_VIOLATION_CODE);
+        return batch;
+    }
+
+    private OutgoingBatch fkViolationOutgoingBatch() {
+        OutgoingBatch ob = outgoingBatch(Status.SE);
+        ob.setSqlCode(ErrorConstants.FK_VIOLATION_CODE);
+        ob.setFailedLineNumber(0);
+        return ob;
+    }
+
+    private IDataService mockFkResolution(OutgoingBatch ob, boolean isDefinitive) {
+        List<Number> ids = Arrays.asList(55L);
+        when(outgoingBatchService.findOutgoingBatch(NORMAL_BATCH_ID, NODE_ID)).thenReturn(ob);
+        when(sqlTemplateDirty.query(anyString(), any(NumberMapper.class), anyLong())).thenReturn(ids);
+        when(parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION)).thenReturn(true);
+        IDataService dataService = mock(IDataService.class);
+        when(engine.getDataService()).thenReturn(dataService);
+        when(dataService.reloadMissingForeignKeyRows(anyLong(), anyString(), anyLong(), anyLong())).thenReturn(isDefinitive);
+        return dataService;
+    }
+
+    @Test
     void fkViolationLoadBatchWithReverseReloadSuppressesError() {
         BatchAck batch = normalBatch(NORMAL_BATCH_ID, false);
         batch.setErrorLine(1);
@@ -330,6 +417,18 @@ class AcknowledgeServiceTest {
         service.ack(batch);
         assertFalse(ob.isErrorFlag());
         assertEquals(Status.LD, ob.getStatus());
+    }
+
+    @Test
+    void fkViolationResentLoadBatchWithReverseReloadKeepsError() {
+        BatchAck batch = fkViolationAck();
+        OutgoingBatch ob = fkViolationOutgoingBatch();
+        ob.setLoadFlag(true);
+        ob.setSentCount(2);
+        when(outgoingBatchService.findOutgoingBatch(NORMAL_BATCH_ID, NODE_ID)).thenReturn(ob);
+        when(parameterService.is(ParameterConstants.AUTO_RESOLVE_FOREIGN_KEY_VIOLATION_REVERSE_RELOAD)).thenReturn(true);
+        service.ack(batch);
+        assertEquals(Status.ER, ob.getStatus());
     }
 
     @Test
