@@ -59,7 +59,7 @@ public class DmlStatementFactory implements IDmlStatementFactory {
             return new MySqlDmlStatement(options);
         } else if (DatabaseNamesConstants.SQLITE.equals(databaseName)) {
             return new SqliteDmlStatement(options);
-        } else if (DatabaseNamesConstants.SQLANYWHERE.equals(databaseName)) {
+        } else if (DatabaseNamesConstants.SQLANYWHERE.equals(databaseName) || DatabaseNamesConstants.SQLANYWHERE12.equals(databaseName)) {
             return new SqlAnywhereDmlStatement(options);
         } else if (DatabaseNamesConstants.HBASE.equals(databaseName)) {
             return new HbaseDmlStatement(options);
