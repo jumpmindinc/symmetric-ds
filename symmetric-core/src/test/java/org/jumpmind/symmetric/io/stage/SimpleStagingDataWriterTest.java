@@ -44,6 +44,9 @@ import org.jumpmind.symmetric.io.data.DataContext;
 import org.jumpmind.symmetric.io.data.writer.IProtocolDataWriterListener;
 import org.jumpmind.symmetric.io.stage.IStagedResource.State;
 import org.jumpmind.symmetric.model.ProcessInfo;
+import org.jumpmind.symmetric.staging.api.StagingConfig;
+import org.jumpmind.symmetric.staging.api.StorageKind;
+import org.jumpmind.symmetric.staging.fs.FileSystemStagingManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,14 +58,19 @@ class SimpleStagingDataWriterTest {
     private static final String CATEGORY = "incoming";
     @TempDir
     private File tempDir;
-    private StagingManager stagingManager;
+    private IStagingManager stagingManager;
     private ISymmetricEngine engine;
     private ProcessInfo processInfo;
     private DataContext context;
 
     @BeforeEach
     void setUp() {
-        stagingManager = new StagingManager(tempDir.getAbsolutePath(), false);
+        StagingConfig config = StagingConfig.builder()
+                .withStorageKind(StorageKind.FILESYSTEM)
+                .withStagingDir(new File(tempDir, "staging").getAbsolutePath())
+                .withScratchDir(new File(tempDir, "scratch").getAbsolutePath())
+                .build();
+        stagingManager = new LegacyStagingManagerAdapter(new FileSystemStagingManager(config));
         engine = mock(ISymmetricEngine.class);
         when(engine.getStagingManager()).thenReturn(stagingManager);
         processInfo = mock(ProcessInfo.class);
