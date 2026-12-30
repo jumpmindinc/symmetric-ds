@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.lang3.EnumUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.apache.commons.text.StringEscapeUtils;
@@ -68,7 +69,7 @@ public class DbExport {
     };
 
     public enum Compatible {
-        CLICKHOUSE, DB2, DB2AS400, DB2ZOS, DERBY, DUCKDB, FIREBIRD, FIREBIRD_DIALECT1, GREENPLUM, H2, HDB, HSQLDB, HSQLDB2, INFORMIX, INGRES, INTERBASE, MSSQL, MSSQL2000, MSSQL2005, MSSQL2008, MSSQL2016, MYSQL, ORACLE, ORACLE122, ORACLE23, POSTGRES, POSTGRES95, RAIMA, SYBASE, SQLITE, MARIADB, ASE, SQLANYWHERE, REDSHIFT, VOLTDB, NUODB, TIBERO, SINGLESTORE, OPENEDGE, GENERIC, SNOWFLAKE
+        CLICKHOUSE, DB2, DB2AS400, DB2ZOS, DERBY, DUCKDB, FIREBIRD, FIREBIRD_DIALECT1, GREENPLUM, H2, HDB, HSQLDB, HSQLDB2, INFORMIX, INGRES, INTERBASE, MSSQL, MSSQL2000, MSSQL2005, MSSQL2008, MSSQL2016, MYSQL, ORACLE, ORACLE122, ORACLE23, POSTGRES, POSTGRES95, RAIMA, SYBASE, SQLITE, MARIADB, ASE, SQLANYWHERE, REDSHIFT, VOLTDB, NUODB, TIBERO, SINGLESTORE, OPENEDGE, GENERIC, SNOWFLAKE, AURORAPOSTGRES, AZUREPOSTGRES, CLOUDSQLPOSTGRES, AURORAMYSQL, CLOUDSQLMYSQL, MSSQLAZURE, SQLANYWHERE12
     };
 
     private Format format = Format.SQL;
@@ -95,7 +96,7 @@ public class DbExport {
 
     public DbExport(IDatabasePlatform platform) {
         this.platform = platform;
-        compatible = Compatible.valueOf(platform.getName().toUpperCase());
+        compatible = EnumUtils.getEnumIgnoreCase(Compatible.class, platform.getName(), Compatible.GENERIC);
     }
 
     public String exportTables() throws IOException {
