@@ -28,7 +28,6 @@ import java.io.InputStream;
 import java.lang.module.ModuleDescriptor.Version;
 import java.util.List;
 import java.util.Properties;
-import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -44,7 +43,7 @@ class KafkaModuleTest {
         }
         List<String> snappyVersions = MavenArtifact.parseCsv(modules.getProperty("kafka"), "").stream()
                 .filter(artifact -> "snappy-java".equals(artifact.getArtifactId()))
-                .map(MavenArtifact::getVersion).collect(Collectors.toList());
+                .map(MavenArtifact::getVersion).toList();
         assertEquals(1, snappyVersions.size());
         String snappyVersion = snappyVersions.get(0);
         assertTrue(Version.parse(snappyVersion).compareTo(Version.parse(FIRST_PATCHED_SNAPPY_VERSION)) >= 0,
