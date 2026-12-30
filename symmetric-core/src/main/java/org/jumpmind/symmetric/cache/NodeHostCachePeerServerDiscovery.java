@@ -21,6 +21,7 @@
 package org.jumpmind.symmetric.cache;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 
 import org.apache.commons.jcs3.auxiliary.lateral.LateralCache;
 import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheMonitor;
@@ -40,15 +41,40 @@ public class NodeHostCachePeerServerDiscovery extends BaseCachePeerServerDiscove
      * already removed. A broken connection is repaired by announcing the peer again, which happens on every cluster heartbeat.
      */
     @Override
-    protected <K, V> PeerConnection connect(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca)
-            throws IOException {
+    protected <K, V> PeerConnection connect(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca) {
         StandardSerializer serializer = new StandardSerializer();
-        LateralTCPService<K, V> service = new LateralTCPService<>(lca, serializer);
+        LateralTCPService<K, V> service = openService(lca, serializer);
+        try {
+            return register(facade, factory, lca, service, serializer);
+        } catch (RuntimeException ex) {
+            closeAfterFailure(service, lca.getCacheName(), ex);
+            throw ex;
+        }
+    }
+
+    private <K, V> LateralTCPService<K, V> openService(ITCPLateralCacheAttributes lca, StandardSerializer serializer) {
+        try {
+            return new LateralTCPService<>(lca, serializer);
+        } catch (IOException ex) {
+            throw new UncheckedIOException("Failed to connect to cluster peer " + lca.getTcpServer(), ex);
+        }
+    }
+
+    private <K, V> PeerConnection register(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca,
+            LateralTCPService<K, V> service, StandardSerializer serializer) {
         LateralCache<K, V> lateralCache = new LateralCache<>(lca, service, new LateralCacheMonitor(factory));
         lateralCache.setElementSerializer(serializer);
         LateralCacheNoWait<K, V> noWait = new LateralCacheNoWait<>(lateralCache);
         noWait.setIdentityKey(lca.getTcpServer());
         facade.addNoWait(noWait);
         return new PeerConnection(noWait, service);
+    }
+
+    private void closeAfterFailure(LateralTCPService<?, ?> service, String cacheName, RuntimeException failure) {
+        try {
+            service.dispose(cacheName);
+        } catch (IOException ex) {
+            failure.addSuppressed(ex);
+        }
     }
 }

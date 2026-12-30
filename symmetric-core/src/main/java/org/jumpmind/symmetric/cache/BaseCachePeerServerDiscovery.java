@@ -20,7 +20,6 @@
  */
 package org.jumpmind.symmetric.cache;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -179,7 +178,7 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
         return address.indexOf(':') >= 0 ? address : address + ":" + ctx.port();
     }
 
-    private <K, V> PeerConnection addPeerConnectionForRegion(CompositeCacheManager jcsManager, String regionName, String tcpServer) throws Exception {
+    private <K, V> PeerConnection addPeerConnectionForRegion(CompositeCacheManager jcsManager, String regionName, String tcpServer) {
         CompositeCache<K, V> cache = jcsManager.getCache(regionName);
         LateralCacheNoWaitFacade<K, V> facade = getLateralFacade(cache);
         if (facade == null || facade.containsNoWait(tcpServer)) {
@@ -192,8 +191,7 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
     }
 
     /** Opens a connection that JCS monitors and repairs. Returns null because its state needs no tracking here. */
-    protected <K, V> PeerConnection connect(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca)
-            throws IOException {
+    protected <K, V> PeerConnection connect(LateralCacheNoWaitFacade<K, V> facade, LateralTCPCacheFactory factory, ITCPLateralCacheAttributes lca) {
         LateralCacheNoWait<K, V> noWait = factory.createCacheNoWait(lca, null, new StandardSerializer());
         factory.monitorCache(noWait);
         facade.addNoWait(noWait);

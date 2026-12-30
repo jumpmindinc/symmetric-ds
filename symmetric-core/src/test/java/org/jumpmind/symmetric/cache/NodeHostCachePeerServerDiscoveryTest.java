@@ -20,16 +20,22 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +44,7 @@ import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheNoWait;
 import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheNoWaitFacade;
 import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.LateralTCPCacheFactory;
 import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.LateralTCPService;
+import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.TCPLateralCacheAttributes;
 import org.apache.commons.jcs3.auxiliary.lateral.socket.tcp.behavior.ITCPLateralCacheAttributes;
 import org.apache.commons.jcs3.engine.CacheElement;
 import org.apache.commons.jcs3.engine.CacheStatus;
@@ -81,12 +88,12 @@ class NodeHostCachePeerServerDiscoveryTest {
                 assertTrue(discovery.announcePeer("server2", address));
                 assertTrue(discovery.isPeerConnected("server2", address));
                 assertFalse(discovery.isPeerConnected("server2", "127.0.0.2:" + peerPort));
-                peer.accept().close();
+                resetConnection(peer.accept());
             }
             CompositeCache<String, String> cache = jcsManager.getCache(JcsPropertiesBuilder.PEER_REGION);
+            cache.update(new CacheElement<>(JcsPropertiesBuilder.PEER_REGION, "key", "value"));
             while (discovery.isPeerConnected("server2", address)) {
-                cache.update(new CacheElement<>(JcsPropertiesBuilder.PEER_REGION, "key", "value"));
-                Thread.sleep(50L);
+                Thread.onSpinWait();
             }
             try (ServerSocket peer = new ServerSocket(peerPort, 5, InetAddress.getLoopbackAddress())) {
                 assertTrue(discovery.announcePeer("server2", address));
@@ -144,6 +151,36 @@ class NodeHostCachePeerServerDiscoveryTest {
         } finally {
             jcsManager.shutDown();
         }
+    }
+
+    @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    @SuppressWarnings("unchecked")
+    void connect_registrationFails_closesSocket() throws Exception {
+        LateralCacheNoWaitFacade<String, String> facade = mock(LateralCacheNoWaitFacade.class);
+        IllegalStateException registrationFailure = new IllegalStateException("registration failed");
+        when(facade.addNoWait(any())).thenThrow(registrationFailure);
+        try (ServerSocket peer = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            TCPLateralCacheAttributes attributes = new TCPLateralCacheAttributes();
+            attributes.setCacheName(JcsPropertiesBuilder.PEER_REGION);
+            attributes.setTcpServer("127.0.0.1:" + peer.getLocalPort());
+            NodeHostCachePeerServerDiscovery discovery = new NodeHostCachePeerServerDiscovery();
+            LateralTCPCacheFactory factory = new LateralTCPCacheFactory();
+            IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> discovery.connect(facade, factory, attributes));
+            assertSame(registrationFailure, thrown);
+            try (Socket accepted = peer.accept()) {
+                accepted.setSoTimeout(5000);
+                InputStream input = accepted.getInputStream();
+                input.readAllBytes();
+                assertEquals(-1, input.read());
+            }
+        }
+    }
+
+    /** Closes with a TCP reset, so that the next write to the connection fails. */
+    private static void resetConnection(Socket socket) throws IOException {
+        socket.setSoLinger(true, 0);
+        socket.close();
     }
 
     private static int findFreePort() throws IOException {

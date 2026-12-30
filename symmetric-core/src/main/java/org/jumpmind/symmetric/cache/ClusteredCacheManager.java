@@ -133,15 +133,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         }
         boolean isNewPeer = peerNetworkCoordinator.addPeer(serverId);
         if (!isNewPeer) {
-            ClusterServerStatusMessage peerStatusMessage = peerNetworkCoordinator.getPeerStatusMessage(serverId);
-            if (peerStatusMessage == null) {
-                log.info(
-                        "This cluster peer is not new and was never detected by JCS (likely offline). ServerId={}, Last known heartbeat={}, ClusterPartitionId={}",
-                        serverId, historicalHeartbeat, myClusterPartitionId);
-            } else {
-                log.debug("This cluster peer is not new. ServerId={}, Last known heartbeat={}, JCS heartbeat={}, ClusterPartitionId={}",
-                        serverId, historicalHeartbeat, peerStatusMessage.getTimestampAsString(), myClusterPartitionId);
-            }
+            logKnownPeer(serverId, historicalHeartbeat);
             return false;
         }
         boolean isHeartbeatStale = historicalHeartbeat != null
@@ -152,19 +144,30 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         if (!isHeartbeatStale) {
             log.debug("Added cluster peer. ServerId={}, Last known heartbeat={}, ClusterPartitionId={}",
                     serverId, historicalHeartbeat, myClusterPartitionId);
-            historicalHeartbeat = historicalHeartbeat != null ? historicalHeartbeat : Instant.now();
-            long peerStartTimeMs = historicalHeartbeat.toEpochMilli();
-            for (ISymmetricEngine engine : registeredEngines.values()) {
-                if (!engine.getClusterService().isClusteringEnabled()) {
-                    enforceClusterLockingOrExit(serverId, peerStartTimeMs);
-                    break;
-                }
+            if (isAnyEngineWithoutClustering()) {
+                enforceClusterLockingOrExit(serverId, observedHeartbeatMs);
             }
         } else {
             log.debug("Added cluster peer as stale. ServerId={}, Last known heartbeat={}, ClusterPartitionId={}",
                     serverId, historicalHeartbeat, myClusterPartitionId);
         }
         return isNewPeer;
+    }
+
+    private void logKnownPeer(String serverId, Instant historicalHeartbeat) {
+        ClusterServerStatusMessage peerStatusMessage = peerNetworkCoordinator.getPeerStatusMessage(serverId);
+        if (peerStatusMessage == null) {
+            log.info(
+                    "This cluster peer is not new and was never detected by JCS (likely offline). ServerId={}, Last known heartbeat={}, ClusterPartitionId={}",
+                    serverId, historicalHeartbeat, myClusterPartitionId);
+        } else {
+            log.debug("This cluster peer is not new. ServerId={}, Last known heartbeat={}, JCS heartbeat={}, ClusterPartitionId={}",
+                    serverId, historicalHeartbeat, peerStatusMessage.getTimestampAsString(), myClusterPartitionId);
+        }
+    }
+
+    private boolean isAnyEngineWithoutClustering() {
+        return registeredEngines.values().stream().anyMatch(engine -> !engine.getClusterService().isClusteringEnabled());
     }
 
     @Override
