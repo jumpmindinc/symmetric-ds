@@ -1684,7 +1684,7 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
                 Types.SMALLINT, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR,
                 Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR,
                 Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR, Types.TIMESTAMP, Types.VARCHAR,
-                Types.TIMESTAMP, Types.VARCHAR, Types.VARCHAR, Types.SMALLINT, Types.SMALLINT, Types.VARCHAR, Types.VARCHAR };
+                Types.TIMESTAMP, Types.VARCHAR, Types.VARCHAR, Types.SMALLINT, Types.SMALLINT, Types.VARCHAR, Types.VARCHAR, Types.VARCHAR };
     }
 
     protected Object[] getTriggerSqlValues(Trigger trigger) {
@@ -1702,7 +1702,7 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
                 trigger.getTxIdExpression(), trigger.getExcludedColumnNames(), trigger.getIncludedColumnNames(),
                 trigger.getSyncKeyNames(), trigger.getCreateTime(), trigger.getLastUpdateBy(), trigger.getLastUpdateTime(),
                 trigger.getExternalSelect(), trigger.getChannelExpression(), trigger.isStreamRow(), trigger.isCaptureChangesOnly(),
-                trigger.getTimeBasedCaptureColumn(), trigger.getTriggerId() };
+                trigger.getTimeBasedCaptureColumn(), trigger.getDeclaredSchema(), trigger.getTriggerId() };
     }
 
     protected int[] getTriggerUpdateSqlTypes() {
@@ -3259,6 +3259,9 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             trigger.setSyncKeyNames(rs.getString("sync_key_names"));
             if (rs.containsKey("time_based_column_name")) {
                 trigger.setTimeBasedCaptureColumn(rs.getString("time_based_column_name"));
+            }
+            if (rs.containsKey("declared_schema")) {
+                trigger.setDeclaredSchema(rs.getString("declared_schema"));
             }
             return trigger;
         }

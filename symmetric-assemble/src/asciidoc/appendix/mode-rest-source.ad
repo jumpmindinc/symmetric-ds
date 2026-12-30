@@ -538,7 +538,8 @@ are read as whichever of the two arrives.
 
 ==== How the Schema Is Read
 
-The schema of an object comes from the service, and the key and the modified stamp are always columns of it.
+The schema of an object comes from the service, and the key and the modified stamp are always columns of it.  The columns of one object or table can be declared
+instead.  See <<REST-Source-Declared-Columns,Declaring the Columns of a Table>>.
 
 ===== Salesforce
 
@@ -611,6 +612,153 @@ The data that is captured after that includes the new columns, so make sure that
 A Salesforce field or a ServiceNow column with a type that SymmetricDS doesn't know is read as text, and a warning that names the field or column and its
 type is logged.
 
+[id="REST-Source-Declared-Columns",reftext="Declaring the Columns of a Table"]
+==== Declaring the Columns of a Table
+
+A table of a REST source gets its columns from the service.  See <<How the Schema Is Read>>.  Instead, the columns of one object or table can be *declared*.  A
+declared list holds the name, type, size, scale, and null setting of each column, and SymmetricDS uses it in place of what the service describes.  A table with
+a declared list loads only the columns of the list, in the order of the list, and the requests to the service ask for only those fields.  Declare the columns to
+load some of the columns of a large object, to choose the order of the columns, or to give a column a size or a type other than the one that the service
+reports.
+
+The list belongs to the trigger of the table.  It is kept in the `declared_schema` column of the `sym_trigger` table, and an empty value means that the
+columns come from the service.  Nothing is written to the service.
+
+===== Choosing the Schema Source
+
+*Table Capture screen.*  On the Configure -> Details -> Table Capture screen, edit the trigger of the object or table and click *Show Advanced Options*.  The
+two fields are near the end of the form, after *Time-Based Capture Column*.
+
+* *Schema Source* is either the metadata of the service, shown as *Salesforce metadata* or *ServiceNow metadata*, or *Declared list*.  Choosing *Declared list*
+opens the editor.  Cancelling the editor goes back to the metadata.
+* *Declared Columns* is shown when the trigger has a declared list.  It has an *Edit Columns...* button that opens the editor, and a summary that counts the
+columns and, when the list can't be used, the problems.
+
+The *Source Table* of the trigger has to name one object or table.  A name with a wildcard can't declare columns.
+
+The two fields can be read on the web console of any node, but they can only be changed on the web console of the REST source node.  Elsewhere, such as on the
+web console of the target node, *Schema Source* and *Edit Columns...* are disabled.
+
+*Add Table(s) Wizard and Deploy Wizard.*  For a REST source, both wizards have a *Schema Source Per Table* screen, which is named *Schema Source Per Object* for
+Salesforce.  The Add Table(s) Wizard shows it before the summary.  The Deploy Wizard shows one for each REST endpoint that has new tables, after the screens
+for time-based capture.  Each row of the screen is an object or table to be added:
+
+* *Schema Source* chooses the metadata or a declared list, in the same way as on the Configure -> Details -> Table Capture screen.
+* *Columns* says *All columns* for the metadata, and counts the columns of a declared list.  *Edit Columns...* opens the editor.
+* *Capture Deletes*, for Salesforce only, sets whether the trigger syncs deletes.  A declared list has to hold `IsDeleted` for that, so checking the box adds
+the column to the list.  See <<REST-Source-Deletes,How Deletes Are Captured>>.
+
+The filter above the table narrows the rows, and the counts above it say how many objects use a declared list and how many use the metadata.  Every row starts
+on the metadata.
+
+image::images/appendix/rest-source-schema-source-per-table.png[Schema Source Per Table screen,width=900]
+
+===== The Editor
+
+The editor shows the list as a table with the columns *PK*, *Name*, *Type*, *Size*, *Scale*, and *Nullable*, and below it the number of columns and primary
+keys.  A new list starts with the locked columns, which the service needs from every table: the key (`Id` or `sys_id`) and the modified stamp
+(`SystemModstamp` or `sys_updated_on`), and for Salesforce `IsDeleted` when deletes are captured.  A locked column has a lock icon.  It can't be edited or
+deleted, but it can be moved.  Its primary key setting is read only, because the primary key of a Salesforce object is always `Id` and the primary key of a
+ServiceNow table is always `sys_id`.
+
+[cols="3,7", options="header"]
+|===
+|Control |What it does
+
+|*Add* |Opens the *Add Column* dialog and adds the column at the end of the list.
+|*Insert* |Adds a column before the selected one.
+|*Edit* |Opens the *Edit Column* dialog for the selected column.  Double-clicking a row does the same.
+|*Delete* |Deletes the selected columns.  A locked column is never deleted.
+|*Fill from <source> Metadata* |Replaces the columns that aren't locked with the columns that the service describes, after asking for a confirmation when there are columns to replace.  Edit the result afterward.
+|Drag and drop |Moves a row, which sets the order of the columns.
+|*Save* |Keeps the list.  It is disabled while the list has a problem.
+|===
+
+The dialog checks each value as it's typed: a name that is missing, too long, or already used; a size outside its range; and a scale greater than the size.  A
+list that has a problem, for example because it was edited in the database, shows a banner that lists the problems, and the cell of each problem is shown in
+red.  A stored list that can't be read at all can only be replaced, with *Start from <source> Metadata*, or left as it is.
+
+image::images/appendix/rest-source-declared-columns-editor.png[Declared Columns editor,width=900]
+
+The *Edit Column* dialog has these fields:
+
+[cols="2,8", options="header"]
+|===
+|Field |Description
+
+|*Name* |The name of the column.  See <<REST-Source-Declared-Rules,Rules for the Columns>>.
+|*Type* |The type of the column.
+|*Size* |For `VARCHAR` and `DECIMAL` only.  The range is shown below the field.
+|*Scale* |For `DECIMAL` only, from 0 to the size.  A blank scale is 0.
+|*Nullable* |Whether the column can be null.  It is checked for a new column.
+|*Primary key* |Read only.  It is checked for the key column and clear for the others.
+|===
+
+image::images/appendix/rest-source-edit-column-dialog.png[Edit Column dialog,width=600]
+
+[id="REST-Source-Declared-Rules",reftext="Rules for the Columns"]
+===== Rules for the Columns
+
+The same rules are checked in the editor, when triggers are synchronized, and when the miner and the load read the list, so a list that was edited by hand in the
+database is refused with a message that names the column.
+
+[cols="3,8", options="header"]
+|===
+|Rule |Detail
+
+|Number of columns |At least 1 and at most 1,000.
+|Names |A name is required and has at most 128 characters.  Two names that are the same ignoring case are the same column.
+|Names and the service |A name has to be the name of a field that the service returns, spelled in the same way, including case.  Salesforce refuses a query for a field that
+the object doesn't have, so the poll of the object fails.  ServiceNow leaves out a field that it doesn't know, so the column is null in every row.  The queries
+ask only for plain fields, so the name of a path into a nested object, such as `CreatedBy_IsActive`, can't be declared.
+|Types |`VARCHAR`, `LONGVARCHAR`, `BOOLEAN`, `INTEGER`, `BIGINT`, `DECIMAL`, `DOUBLE`, `DATE`, and `TIMESTAMP`.
+|Size and scale |`VARCHAR` needs a size from 1 to 4,000.  `DECIMAL` needs a size from 1 to 38 and a scale from 0 to the size.  The other types take neither.
+|Key |The key of the source, `Id` or `sys_id`, is required.  It has to be `VARCHAR` and the only primary key of the list.
+|Modified stamp |The modified stamp of the source, `SystemModstamp` or `sys_updated_on`, is required and has to be a timestamp.
+|Deletes |When a trigger of the table syncs deletes, the list also needs what the service asks of a table to read deletes.  For Salesforce, that is `IsDeleted`.  See
+<<REST-Source-Deletes,How Deletes Are Captured>>.
+|Source table name |The trigger has to name one object or table, with no wildcard.
+|Triggers of one table |All triggers of a table declare the same list, or none of them declares one.
+|Size of the stored list |At most 200,000 characters.
+|===
+
+===== How a Declared List Is Used
+
+* The <<Sync Triggers Job>> records the declared columns in the trigger history of the table instead of the columns that the service describes.
+* Each poll asks the service for only the declared fields and sends each row with its columns in the declared order.  The values are converted for the declared
+types in the way that <<How Data Is Converted>> describes, and a field of a record that isn't declared is dropped.
+* The initial load reads the same columns.  See <<REST-Source-Initial-Load,Initial Load>>.  A table that SymmetricDS creates in the target from the schema of the
+table has the declared types and sizes.
+* A change of the list is a change of the columns of the table.  The Sync Triggers job records it with a new trigger history, and the table isn't polled until
+then, with the same message as in <<When the Schema Changes>>.  Make sure that the target tables have the columns before data that has them arrives.
+* A list that is declared doesn't follow the service.  A field that is added in the service isn't loaded until it is declared.  A declared field that is removed
+from Salesforce makes the poll fail.
+
+When a list can't be used, the trigger history of the table is put in error with the problems as its message, in the same way as in
+<<REST-Source-Cannot-Capture,When an Object Can't Be Captured>>, and the table isn't polled until the list is fixed and triggers are synchronized again.  See
+<<REST-Source-Troubleshooting,Troubleshooting>> for the messages.
+
+===== The Stored List
+
+The editor writes the list to `sym_trigger.declared_schema` as JSON, which can also be written by a script.  The same rules are checked when it is read.
+
+[source, json]
+----
+{
+  "version": 1,
+  "columns": [
+    { "name": "Id", "type": "VARCHAR", "size": 18, "primaryKey": true },
+    { "name": "Name", "type": "VARCHAR", "size": 255, "nullable": false },
+    { "name": "ListPrice", "type": "DECIMAL", "size": 18, "scale": 2 },
+    { "name": "SystemModstamp", "type": "TIMESTAMP" },
+    { "name": "IsDeleted", "type": "BOOLEAN" }
+  ]
+}
+----
+
+`version` has to be 1.  `name` and `type` are required in each column, and `size`, `scale`, `nullable`, and `primaryKey` are optional.  A column is nullable unless
+`nullable` is `false`.  A property with any other name is refused, so a misspelled property is reported and not ignored.
+
 [id="REST-Source-Initial-Load",reftext="Initial Load"]
 ==== Initial Load
 
@@ -661,6 +809,8 @@ made before then are never read.  See <<REST-Source-Deletes,How Deletes Are Capt
 * A Salesforce object or ServiceNow table without a modified stamp or a key isn't synced.
 * Binary, address, and location fields of Salesforce aren't read.
 * An object or table with so many fields that the request would be too long isn't synced.
+* A declared list can't be used by a trigger with a wildcard in its source table name, and a declared column has to be a plain field of the object, so a nested
+path can't be declared.  See <<REST-Source-Declared-Columns,Declaring the Columns of a Table>>.
 * An initial load can't use an initial load select.
 * ServiceNow doesn't support the OAuth client credentials grant, and its decimal types are read as text.
 
@@ -746,6 +896,22 @@ messages to the log of the node when a poll fails.
 |`Failed to mine the table <name> of the REST source`
 |A poll of one object failed.  The next line says why, such as a value that cannot be converted, or a schema that changed.
 |Read the next line.  The other objects are still polled, and the saved position of this one does not move.
+
+|`The declared columns of the trigger <id> can't be used: <problems>`
+|The declared list breaks a rule.  See <<REST-Source-Declared-Rules,Rules for the Columns>>.  The message is the error of the trigger history on the Manage -> Table Capture screen, and the problems are separated by semicolons.
+|Open the list with *Edit Columns...* on the Table Capture screen of the REST source node, fix the problems, save, and synchronize triggers.
+
+|`The trigger <id> has a wildcard in its source table name, so it can't declare the columns of a table`
+|A trigger with a declared list has a wildcard in its source table name.
+|Name one object or table in *Source Table*, or choose the metadata for the trigger.
+
+|`The trigger <id> declares columns for the table <name> but the trigger <id> doesn't, and all triggers of a table must declare the same columns` and `The triggers <id> and <id> declare different columns for the table <name>, and all triggers of a table must declare the same columns`
+|Two triggers of one object or table don't have the same declared list.
+|Declare the same list on every trigger of the table, or on none of them.
+
+|`Salesforce returned HTTP 400 (INVALID_FIELD): No such column '<name>' on entity '<object>'. ...`
+|A declared column isn't a field of the Salesforce object, for example because of a misspelled name, a wrong case, or the name of a nested path such as `CreatedBy_IsActive`.  The same happens when a declared field is removed from the object.
+|Correct the name, or delete the column from the declared list.  *Fill from Salesforce Metadata* in the editor lists the fields of the object.
 |===
 
 When Salesforce or ServiceNow can't describe an object or table, a warning is logged and the object or table isn't synced.  The warning says why: it

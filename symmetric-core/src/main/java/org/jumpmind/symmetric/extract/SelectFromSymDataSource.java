@@ -31,6 +31,7 @@ import org.jumpmind.db.io.DatabaseXmlUtil;
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.PlatformColumn;
+import org.jumpmind.db.model.Relation;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.platform.DatabaseNamesConstants;
@@ -326,8 +327,7 @@ public class SelectFromSymDataSource extends SelectFromSource {
          * Force a reread of table so new columns are picked up. A create event is usually sent after there is a change to the table so we want to make sure
          * that the cache is updated
          */
-        sourceRelation = symmetricDialect.getTargetDialect().getPlatform().getRelationFromCache(sourceRelation.getCatalog(),
-                sourceRelation.getSchema(), sourceRelation.getName(), true);
+        sourceRelation = rereadSourceRelation(triggerHistory, sourceRelation);
         targetRelation = columnsAccordingToTriggerHistory.lookup(routerId, triggerHistory, true, true, true, false);
         if (!(targetRelation instanceof Table targetTable)) {
             // Ignore CREATE events for views
@@ -401,6 +401,10 @@ public class SelectFromSymDataSource extends SelectFromSource {
             log.debug("Adjusted batch {} channel {} table definition: {}", outgoingBatch.getNodeBatchId(), outgoingBatch.getChannelId(), xml);
         }
         return true;
+    }
+
+    protected Relation rereadSourceRelation(TriggerHistory triggerHistory, Relation relation) {
+        return symmetricDialect.getTargetDialect().getPlatform().getRelationFromCache(relation.getCatalog(), relation.getSchema(), relation.getName(), true);
     }
 
     @Override

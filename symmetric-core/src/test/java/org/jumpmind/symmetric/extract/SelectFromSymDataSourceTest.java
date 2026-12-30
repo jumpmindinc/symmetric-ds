@@ -1050,6 +1050,32 @@ class SelectFromSymDataSourceTest {
     }
 
     @Test
+    void testProcessCreateEvent_readsTheSourceRelationAgainThroughTheHook() throws Exception {
+        TestableSelectFromSymDataSource source = createTestableSource();
+        source.sourceRelation = tableWithFksAndIndexes;
+        Table reread = buildTableWithFksAndIndexes();
+        source.rereadResult = reread;
+        setColumnsAccordingToTriggerHistory(source, buildTableWithFksAndIndexes());
+        TriggerHistory hist = new TriggerHistory("test_table", "id", "id,name,ref_id");
+        Data data = new Data("test_table", DataEventType.CREATE, "", null, hist, Constants.CHANNEL_DEFAULT, null, null);
+        assertTrue(source.processCreateEvent(hist, "router1", data));
+        assertSame(hist, source.capturedRereadTriggerHistory);
+        assertSame(reread, source.sourceRelation);
+    }
+
+    @Test
+    void testRereadSourceRelation_readsTheRelationAgainFromTheTargetPlatform() {
+        SelectFromSymDataSource source = createSource();
+        Table relation = new Table("test_table");
+        relation.setCatalog("cat");
+        relation.setSchema("sch");
+        TriggerHistory hist = new TriggerHistory("test_table", "id", "id,name");
+        Relation reread = source.rereadSourceRelation(hist, relation);
+        assertSame(tableWithFksAndIndexes, reread);
+        verify(platform).getRelationFromCache("cat", "sch", "test_table", true);
+    }
+
+    @Test
     void testRequiresLobsSelectedFromSource_returnsFieldValue() throws Exception {
         SelectFromSymDataSource source = createSource();
         setBoolean(source, "requiresLobSelectedFromSource", true);
@@ -1226,6 +1252,8 @@ class SelectFromSymDataSourceTest {
         Boolean processCreateEventResult;
         TriggerHistory capturedCreateTriggerHistory;
         String capturedCreateRouterId;
+        Relation rereadResult;
+        TriggerHistory capturedRereadTriggerHistory;
 
         TestableSelectFromSymDataSource(ISymmetricEngine engine, OutgoingBatch outgoingBatch, Node sourceNode, Node targetNode,
                 ProcessInfo processInfo, boolean containsBigLob) {
@@ -1246,6 +1274,12 @@ class SelectFromSymDataSourceTest {
                 return processCreateEventResult;
             }
             return super.processCreateEvent(triggerHistory, routerId, data);
+        }
+
+        @Override
+        protected Relation rereadSourceRelation(TriggerHistory triggerHistory, Relation relation) {
+            capturedRereadTriggerHistory = triggerHistory;
+            return rereadResult != null ? rereadResult : super.rereadSourceRelation(triggerHistory, relation);
         }
     }
 }
