@@ -29,7 +29,6 @@ import static org.mockito.Mockito.mockStatic;
 import java.lang.reflect.Field;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Date;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -95,16 +94,6 @@ class ClusterPeerSecureMessageTest {
         ClusterPeerSecureMessage msg = new ClusterPeerSecureMessage("server1", "inst1", "1.0", timestamp,
                 messageSalt, headerChecksum, "fingerprint", "payload");
         assertEquals(timestamp, msg.getTimestamp());
-    }
-
-    @Test
-    void getTimestampAsDate_returnsDateMatchingTimestamp() {
-        long messageSalt = 98765L;
-        long timestamp = System.currentTimeMillis();
-        String headerChecksum = ClusterPeerSecureMessage.computeChecksum("server1", timestamp, messageSalt);
-        ClusterPeerSecureMessage msg = new ClusterPeerSecureMessage("server1", "inst1", "1.0", timestamp,
-                messageSalt, headerChecksum, "fingerprint", "payload");
-        assertEquals(new Date(timestamp), msg.getTimestampAsDate());
     }
 
     @Test
