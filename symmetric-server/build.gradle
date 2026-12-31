@@ -40,6 +40,7 @@ apply from: symAssembleDir + '/asciidoc.gradle'
             exclude module: "spring-boot-starter-logging"
             exclude module: "tomcat-embed-el"
         }
+        api "tools.jackson.core:jackson-databind:$jacksonVersion"
 
         provided "jakarta.websocket:jakarta.websocket-api:$websocketVersion"
         provided "org.eclipse.jetty.http2:jetty-http2-server:$jettyVersion"

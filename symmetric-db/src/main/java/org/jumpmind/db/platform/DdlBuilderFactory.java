@@ -96,7 +96,8 @@ public class DdlBuilderFactory implements IDdlBuilderFactory {
             return new SqliteDdlBuilder();
         } else if (DatabaseNamesConstants.ASE.equalsIgnoreCase(databaseName)) {
             return new AseDdlBuilder();
-        } else if (DatabaseNamesConstants.SQLANYWHERE.equalsIgnoreCase(databaseName)) {
+        } else if (DatabaseNamesConstants.SQLANYWHERE.equalsIgnoreCase(databaseName)
+                || DatabaseNamesConstants.SQLANYWHERE12.equalsIgnoreCase(databaseName)) {
             return new SqlAnywhereDdlBuilder();
         } else if (DatabaseNamesConstants.REDSHIFT.equalsIgnoreCase(databaseName)) {
             return new RedshiftDdlBuilder();

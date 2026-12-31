@@ -85,6 +85,7 @@ public class Trigger implements IModelObject, Cloneable {
     private String includedColumnNames = null;
     private String syncKeyNames = null;
     private String timeBasedCaptureColumn = null;
+    private String declaredSchema = null;
     /**
      * This is a SQL expression that creates a unique id which the sync process can use to 'group' events together and commit together.
      */
@@ -145,6 +146,7 @@ public class Trigger implements IModelObject, Cloneable {
         customOnUpdateText = StringUtils.trimToNull(customOnUpdateText);
         customOnDeleteText = StringUtils.trimToNull(customOnDeleteText);
         timeBasedCaptureColumn = StringUtils.trimToNull(timeBasedCaptureColumn);
+        declaredSchema = StringUtils.trimToNull(declaredSchema);
     }
 
     public Column[] filterExcludedAndIncludedColumns(Column[] src) {
@@ -637,6 +639,14 @@ public class Trigger implements IModelObject, Cloneable {
         this.timeBasedCaptureColumn = timeBasedCaptureColumn;
     }
 
+    public String getDeclaredSchema() {
+        return declaredSchema;
+    }
+
+    public void setDeclaredSchema(String declaredSchema) {
+        this.declaredSchema = declaredSchema;
+    }
+
     @SuppressWarnings("unchecked")
     private List<String> getSyncKeyNamesAsList() {
         if (StringUtils.isNotBlank(syncKeyNames)) {
@@ -732,6 +742,9 @@ public class Trigger implements IModelObject, Cloneable {
         }
         if (null != syncKeyNames) {
             hashedValue += syncKeyNames.hashCode();
+        }
+        if (null != declaredSchema) {
+            hashedValue += declaredSchema.hashCode();
         }
         return hashedValue;
     }

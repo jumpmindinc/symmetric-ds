@@ -22,7 +22,6 @@ package org.jumpmind.symmetric.cache;
 
 import java.io.Serializable;
 import java.time.Instant;
-import java.util.Date;
 
 public abstract class ClusterPlainMessage implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -55,10 +54,6 @@ public abstract class ClusterPlainMessage implements Serializable {
 
     public long getTimestamp() {
         return timestamp;
-    }
-
-    public Date getTimestampAsDate() {
-        return new Date(timestamp);
     }
 
     public String getTimestampAsString() {

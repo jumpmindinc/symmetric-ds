@@ -169,6 +169,28 @@ class SelectFromTableSourceTest {
     }
 
     @Test
+    void testNew_withoutAnOverride_createsTheDefaultColumnsAccordingToTriggerHistory() {
+        SelectFromTableSource source = createSourceWithDataDrivenEvent();
+        assertEquals(ColumnsAccordingToTriggerHistory.class, source.columnsAccordingToTriggerHistory.getClass());
+    }
+
+    @Test
+    void testNew_usesTheColumnsAccordingToTriggerHistoryThatTheFactoryMethodCreates() {
+        ColumnsAccordingToTriggerHistory created = mock(ColumnsAccordingToTriggerHistory.class);
+        List<Node> receivedNodes = new ArrayList<>();
+        SelectFromTableSource source = new SelectFromTableSource(engine, mock(OutgoingBatch.class), buildBatch(), buildDataDrivenEvent()) {
+            @Override
+            protected ColumnsAccordingToTriggerHistory createColumnsAccordingToTriggerHistory(ISymmetricEngine engine, Node sourceNode, Node targetNode) {
+                receivedNodes.add(sourceNode);
+                receivedNodes.add(targetNode);
+                return created;
+            }
+        };
+        assertSame(created, source.columnsAccordingToTriggerHistory);
+        assertEquals(List.of(nodeService.findIdentity(), targetNode), receivedNodes);
+    }
+
+    @Test
     void testInit_whenNodeNotFound_throwsSymmetricException() {
         when(nodeService.findNode("target", true)).thenReturn(null);
         Batch batch = buildBatch();

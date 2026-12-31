@@ -7,6 +7,38 @@ If you have a CSV or SQL file containing the configuration from another installa
 
 The Configure Diagram is able to display either a network of endpoints or a list of pipelines depending on which one works best for your use case. In the Network view, there is a central database that stores configuration and participates in replication. The Network view is commonly used for retail stores, remote branches, vehicle management, or ship management. In the Pipelines view, there is an internal hub that stores configuration while replication occurs between separate pairs of data sources. The Pipelines view is commonly used for migrations, high availability, or point-to-point transfers.
 
+=== First-Time Setup Token
+
+When SymmetricDS Pro starts and no web console user exists, the web console asks for a one-time token before it opens the first-time setup. The token shows that the person setting up the server has access to the files of the installation.
+
+. Start SymmetricDS.
+. On the server, open the file `security/first_setup_token.txt` in the installation directory. On Windows, open it from an editor or command prompt that runs as administrator.
+. Open one of the web addresses listed in the file and enter the token.
+. Complete the setup and create the admin user. See <<Web Console Admin User Setup>>.
+
+The token works once and expires 5 minutes after startup. Restart SymmetricDS to get a new token. The setup session ends after 15 minutes without activity and after 60 minutes in total. The file is deleted when the token is used, when it is found to be expired, and at the next startup.
+
+The token is also required on a node that is waiting for registration and has no web console user.
+
+.Options for first-time setup
+[cols="2,3"]
+|===
+|Setting|Result
+
+|`console.admin.first.setup.token.enabled=true`
+|First-time setup asks for the one-time token. This is the default, and it also applies when the parameter is missing.
+
+|`console.admin.user.pwd` has a value
+|First-time setup asks for this password instead of a token, and no token file is written. Use a long, random password, because it stays valid until an admin user exists. This suits containers and unattended installations.
+
+|`console.admin.first.setup.token.enabled=false`
+|First-time setup asks for nothing when `console.admin.user.pwd` is blank. Use it only for a local trial on a computer that others cannot reach.
+|===
+
+Set these parameters in `conf/symmetric-server.properties` and restart. The installer sets `console.admin.first.setup.token.enabled` for a new installation. An upgrade keeps the existing file, so the default applies unless the parameter is added.
+
+If the token file cannot be written, for example because the `security` directory is read-only, first-time setup stays locked and the log explains why. Make the directory writable or set `console.admin.user.pwd`, then restart.
+
 === Connect to the First Endpoint
 
 image::images/canvas/DefineEndpointScreen_first.png[]
@@ -274,6 +306,17 @@ image::images/wizard-deploy/TimeBasedScreen.png[]
 If any of the endpoints are using a time-based capture type, then it will be necessary to choose which columns should be checked during capture. The Deploy Wizard will check each configured table for timestamp columns or a numeric column that represents the single primary key column on the table. The field at the top of the screen can be used to enter specific column names that the Deploy Wizard should search for.
 
 If the Deploy Wizard finds a suitable column for a table, its name will be displayed in green next to the table name. If there is more than one suitable column for a table and none of their names match the names at the top of the screen, the Deploy Wizard will allow the column name to be chosen via a dropdown field next to the table name. If no suitable columns are found for a table, then time-based change capture will not be possible for that table.
+
+==== Choosing the Schema Source of REST Tables
+
+If any of the endpoints is a REST source, such as Salesforce or ServiceNow, the Deploy Wizard displays a screen for choosing the schema source of each table that is being added to that endpoint. The *Schema Source* dropdown of a table decides where its columns come from:
+
+Metadata:: The columns are what the service describes for the table. This is the default.
+Declared list:: The columns are a list that you declare, with the name, type, size, scale, and null setting of each column. The table loads only the columns in the list, in the order of the list.
+
+Choosing *Declared list* opens an editor for the columns, which can also be opened later with the *Edit Columns...* button. A table that uses the metadata shows *All columns*, while a table with a declared list shows how many columns it has. For Salesforce, the *Capture Deletes* checkbox sets whether deletes are captured, and a declared list needs the `IsDeleted` column for that, so checking the box adds the column to the list.
+
+The screen is skipped when no REST source has new tables. The schema source of a table can be changed later on the Configure -> Details -> Table Capture screen. See <<REST-Source-Declared-Columns,Declaring the Columns of a Table>> for the editor, the rules for the columns, and how a declared list is used.
 
 ==== Data Refresh Configuration
 

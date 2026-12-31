@@ -88,6 +88,10 @@ Excluded Column Names:: Specify a comma-delimited list of columns that should no
 Included Column Names:: Specify a comma-delimited list of columns only should be synchronized from this table.  
 Sync Key Names:: Specify a comma-delimited list of columns that should be used as the key for synchronization operations.  By default, if not specified, then the primary key of the table will be used.
 Channel Expression:: An expression that will be used to capture the channel id in the trigger.  This expression will only be used if the channel_id is set to 'dynamic'.  The variable "$(schemaName)" can be used, which is replaced with the source schema of the table.  See <<Variables>>.
+ifdef::pro[]
+Schema Source:: For a table of a REST source, such as Salesforce or ServiceNow, where the columns of the table come from.  Choose the metadata of the service, which is the default, or *Declared list*.  Choosing *Declared list* opens an editor for the columns.  The field is disabled when it is viewed on a node that is not a REST source, because the columns can be changed only from the web console of the REST source node.
+Declared Columns:: The columns declared for a table of a REST source.  The field is shown only when the schema source is a declared list.  It summarizes the number of columns and primary keys, or the problems that keep the list from being used, and its *Edit Columns...* button opens the editor.  The list is kept in the `declared_schema` column of the `sym_trigger` table.  A declared list needs a source table that names exactly one object or table, with no wildcard.  See <<REST-Source-Declared-Columns,Declaring the Columns of a Table>>.
+endif::pro[]
 
 .Sample Triggers
 ====

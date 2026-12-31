@@ -27,6 +27,7 @@ import java.lang.reflect.Method;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.time.Instant;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1788,17 +1789,21 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         if (clusteredCacheManager == null || !clusteredCacheManager.isClusterLockingEnabled() || nodeId == null) {
             return 0;
         }
-        long cutoff = System.currentTimeMillis() - ServerConstants.CLUSTER_PEER_OBSOLETE_DEFAULT_MS;
+        long cutoff = System.currentTimeMillis()
+                - parameterService.getLong(ParameterConstants.CLUSTER_PEER_OBSOLETE_MS, ServerConstants.CLUSTER_PEER_OBSOLETE_DEFAULT_MS);
+        long staleThresholdMs = parameterService.getLong(ParameterConstants.CLUSTER_PEER_STALE_MS, ServerConstants.CLUSTER_PEER_STALE_DEFAULT_MS);
         String myServerId = clusterService.getServerId();
         int newPeerCount = 0;
         for (NodeHost host : nodeService.findNodeHosts(nodeId)) {
             if (host.getHeartbeatTime() != null && host.getHeartbeatTime().getTime() > cutoff
                     && !myServerId.equals(host.getHostName())) {
-                if (clusteredCacheManager.addPeer(host.getHostName(), host.getHeartbeatTime(), host.getClusterPartitionId())) {
+                Instant heartbeatTime = Instant.ofEpochMilli(host.getHeartbeatTime().getTime());
+                if (clusteredCacheManager.addPeer(host.getHostName(), heartbeatTime, host.getClusterPartitionId())) {
                     newPeerCount++;
                 }
                 if (StringUtils.isNotBlank(host.getIpAddress())) {
-                    clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress());
+                    clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress(), heartbeatTime,
+                            staleThresholdMs);
                 }
             }
         }
