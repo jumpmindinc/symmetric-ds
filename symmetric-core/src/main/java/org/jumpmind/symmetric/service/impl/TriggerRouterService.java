@@ -404,12 +404,8 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             String tableName) {
         List<TriggerHistory> listToReturn = new ArrayList<TriggerHistory>();
         List<TriggerHistory> triggerHistories = getActiveTriggerHistories();
-<<<<<<< HEAD
         if (triggerHistories != null && triggerHistories.size() > 0) {
-=======
-        if (triggerHistories != null && !triggerHistories.isEmpty()) {
             boolean isIgnoreCaseEnabled = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE);
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
             for (TriggerHistory triggerHistory : triggerHistories) {
                 boolean matches = true;
                 if (StringUtils.isNotBlank(catalogName)) {
@@ -433,8 +429,6 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return listToReturn;
     }
 
-<<<<<<< HEAD
-=======
     private static boolean isNameMatch(String name, String historyName, boolean isIgnoreCaseEnabled) {
         if (isIgnoreCaseEnabled && !FormatUtils.isMixedCase(name)) {
             return name.equalsIgnoreCase(historyName);
@@ -442,8 +436,6 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return name.equals(historyName);
     }
 
-    @Override
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
     public TriggerHistory getTriggerHistory(int histId) {
         TriggerHistory history = historyMap.get(histId);
         if (history == null && histId >= 0) {
@@ -706,9 +698,6 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             String catalogName, String schemaName, String tableName, boolean refreshCache) {
         TriggerRouterRoutersCache cache = getTriggerRoutersCacheForCurrentNode(refreshCache);
         Collection<List<TriggerRouter>> triggerRouters = cache.triggerRoutersByTriggerId.values();
-<<<<<<< HEAD
-        HashSet<TriggerRouter> returnList = new HashSet<TriggerRouter>();
-=======
         Set<TriggerRouter> matches = findTriggerRoutersForTable(triggerRouters, link, catalogName, schemaName, tableName, false);
         if (matches.isEmpty() && parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)) {
             matches = findTriggerRoutersForTable(triggerRouters, link, catalogName, schemaName, tableName, true);
@@ -719,7 +708,6 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
     private Set<TriggerRouter> findTriggerRoutersForTable(Collection<List<TriggerRouter>> triggerRouters, NodeGroupLink link,
             String catalogName, String schemaName, String tableName, boolean isIgnoreCaseEnabled) {
         Set<TriggerRouter> returnList = new HashSet<>();
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
         for (List<TriggerRouter> list : triggerRouters) {
             for (TriggerRouter triggerRouter : list) {
                 if (isMatch(link, triggerRouter)
@@ -1876,6 +1864,9 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             } else {
                 if (isBlank(trigger.getSourceCatalogName())) {
                     catalogNames.add(sourcePlatform.getDefaultCatalog());
+                } else if (ignoreCase && trigger.isSourceTableNameWildCarded()) {
+                    catalogNames.add(findNameIgnoringCase(sourcePlatform.getDdlReader().getCatalogNames(),
+                            trigger.getSourceCatalogNameUnescaped()));
                 } else {
                     catalogNames.add(trigger.getSourceCatalogNameUnescaped());
                 }
@@ -1895,6 +1886,9 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
                 } else {
                     if (isBlank(trigger.getSourceSchemaName())) {
                         schemaNames.add(sourcePlatform.getDefaultSchema());
+                    } else if (ignoreCase && trigger.isSourceTableNameWildCarded()) {
+                        schemaNames.add(findNameIgnoringCase(sourcePlatform.getDdlReader().getSchemaNames(catalogName),
+                                trigger.getSourceSchemaNameUnescaped()));
                     } else {
                         schemaNames.add(trigger.getSourceSchemaNameUnescaped());
                     }
@@ -1937,52 +1931,6 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return tables;
     }
 
-<<<<<<< HEAD
-    private boolean containsExactMatchForSourceTableName(Table table, List<Trigger> triggers,
-            boolean ignoreCase) {
-=======
-    private List<String> resolveCatalogNames(Trigger trigger, IDatabasePlatform sourcePlatform, boolean ignoreCase) {
-        List<String> catalogNames = new ArrayList<>();
-        if (trigger.isSourceCatalogNameWildCarded()) {
-            for (String catalogName : sourcePlatform.getDdlReader().getCatalogNames()) {
-                if (trigger.matchesCatalogName(catalogName, ignoreCase)) {
-                    catalogNames.add(catalogName);
-                }
-            }
-            if (catalogNames.isEmpty()) {
-                catalogNames.add(null);
-            }
-        } else if (isBlank(trigger.getSourceCatalogName())) {
-            catalogNames.add(sourcePlatform.getDefaultCatalog());
-        } else if (ignoreCase && trigger.isSourceTableNameWildCarded()) {
-            catalogNames.add(findNameIgnoringCase(sourcePlatform.getDdlReader().getCatalogNames(), trigger.getSourceCatalogNameUnescaped()));
-        } else {
-            catalogNames.add(trigger.getSourceCatalogNameUnescaped());
-        }
-        return catalogNames;
-    }
-
-    private List<String> resolveSchemaNames(Trigger trigger, IDatabasePlatform sourcePlatform, String catalogName, boolean ignoreCase) {
-        List<String> schemaNames = new ArrayList<>();
-        if (trigger.isSourceSchemaNameWildCarded()) {
-            for (String schemaName : sourcePlatform.getDdlReader().getSchemaNames(catalogName)) {
-                if (trigger.matchesSchemaName(schemaName, ignoreCase)) {
-                    schemaNames.add(schemaName);
-                }
-            }
-            if (schemaNames.isEmpty()) {
-                schemaNames.add(null);
-            }
-        } else if (isBlank(trigger.getSourceSchemaName())) {
-            schemaNames.add(sourcePlatform.getDefaultSchema());
-        } else if (ignoreCase && trigger.isSourceTableNameWildCarded()) {
-            schemaNames.add(findNameIgnoringCase(sourcePlatform.getDdlReader().getSchemaNames(catalogName), trigger.getSourceSchemaNameUnescaped()));
-        } else {
-            schemaNames.add(trigger.getSourceSchemaNameUnescaped());
-        }
-        return schemaNames;
-    }
-
     static String findNameIgnoringCase(List<String> existingNames, String name) {
         if (existingNames != null && !existingNames.contains(name)) {
             for (String existingName : existingNames) {
@@ -1994,60 +1942,8 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return name;
     }
 
-    private Set<Relation> resolveRelationsForSchema(Trigger trigger, List<Trigger> triggers, IDatabasePlatform sourcePlatform,
-            String catalogName, String schemaName, boolean useRelationCache,
-            TriggerRouterContext triggerRouterContext) {
-        Set<Relation> resolved = new HashSet<>();
-        boolean ignoreCase = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE);
-        if (trigger.isSourceTableNameWildCarded()) {
-            Database database = sourcePlatform.readDatabase(catalogName, schemaName, new String[] { "TABLE" });
-            for (Table table : database.getTables()) {
-                if (trigger.matches(table, catalogName, schemaName, ignoreCase)
-                        && !containsExactMatchForSourceTableName(table, triggers, ignoreCase)
-                        && !table.getName().toLowerCase().startsWith(tablePrefix)) {
-                    resolved.add(table);
-                }
-            }
-        } else {
-            resolveNonWildcardedRelation(trigger, sourcePlatform, catalogName, schemaName,
-                    useRelationCache, triggerRouterContext, resolved);
-        }
-        return resolved;
-    }
-
-    @SuppressWarnings("removal")
-    private void resolveNonWildcardedRelation(Trigger trigger, IDatabasePlatform sourcePlatform,
-            String catalogName, String schemaName, boolean useRelationCache,
-            TriggerRouterContext triggerRouterContext, Set<Relation> relations) {
-        boolean useTableResolver = parameterService.is(ParameterConstants.EXTENSION_USE_LEGACY_INTERFACE);
-        List<ITableResolver> tableResolverList = extensionService.getExtensionPointList(ITableResolver.class);
-        List<IRelationResolver> relationResolverList = extensionService.getExtensionPointList(IRelationResolver.class);
-        if (!trigger.getSourceTableName().startsWith(parameterService.getTablePrefix() + "_")
-                && CollectionUtils.isNotEmpty(useTableResolver ? tableResolverList : relationResolverList)) {
-            if (useTableResolver) {
-                Set<Table> resolvedTables = new HashSet<>();
-                for (ITableResolver resolver : tableResolverList) {
-                    resolver.resolve(catalogName, schemaName, resolvedTables, sourcePlatform, nodeService,
-                            trigger, useRelationCache, triggerRouterContext);
-                }
-                relations.addAll(resolvedTables);
-            } else {
-                for (IRelationResolver resolver : relationResolverList) {
-                    resolver.resolve(new CatalogSchema(catalogName, schemaName), relations, sourcePlatform, nodeService,
-                            trigger, useRelationCache, triggerRouterContext);
-                }
-            }
-        } else {
-            Relation relation = sourcePlatform.getRelationFromCache(catalogName, schemaName,
-                    trigger.getSourceTableNameUnescaped(), !useRelationCache);
-            if (relation != null) {
-                relations.add(relation);
-            }
-        }
-    }
-
-    private boolean containsExactMatchForSourceTableName(Relation relation, List<Trigger> triggers, boolean ignoreCase) {
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
+    private boolean containsExactMatchForSourceTableName(Table table, List<Trigger> triggers,
+            boolean ignoreCase) {
         for (Trigger trigger : triggers) {
             if (!trigger.isSourceWildCarded()) {
                 String sourceCatalogName = trigger.getSourceCatalogName() != null ? trigger.getSourceCatalogName() : platform.getDefaultCatalog();
@@ -2261,7 +2157,19 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return modifiedTable;
     }
 
-<<<<<<< HEAD
+    private TriggerHistory getLatestHistoryForTriggerTable(Trigger trigger, Table table, List<TriggerHistory> activeTriggerHistories) {
+        synchronized (activeTriggerHistories) {
+            boolean isIgnoreCaseEnabled = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE);
+            boolean isSchemaWildCarded = trigger.isSourceCatalogNameWildCarded() || trigger.isSourceSchemaNameWildCarded();
+            // A wildcard can match schemas that differ only by case, and each of them needs its own history
+            return findNewestTriggerHistory(activeTriggerHistories, trigger.getTriggerId(),
+                    trigger.resolveSourceCatalogName(table, isIgnoreCaseEnabled), trigger.resolveSourceSchemaName(table, isIgnoreCaseEnabled),
+                    (trigger.isSourceTableNameWildCarded() || trigger.isSourceTableNameExpanded()) ? table.getName()
+                            : trigger.getSourceTableNameUnescaped(),
+                    isIgnoreCaseEnabled && !isSchemaWildCarded);
+        }
+    }
+
     protected Map<String, List<TriggerTableSupportingInfo>> getTriggerToTableSupportingInfo(List<Trigger> triggers, List<TriggerHistory> activeTriggerHistories,
             boolean useTableCache, TriggerRouterContext triggerRouterContext) {
         Map<String, List<TriggerTableSupportingInfo>> triggerToTableSupportingInfo = new HashMap<String, List<TriggerTableSupportingInfo>>();
@@ -2272,16 +2180,7 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             long ts = System.currentTimeMillis();
             for (Table table : tables) {
                 Table modifiedTable = getFilteredTableFromExcludeAndIncludeColumns(table, trigger);
-                TriggerHistory latestHistoryBeforeRebuild;
-                synchronized (activeTriggerHistories) {
-                    latestHistoryBeforeRebuild = getNewestTriggerHistoryForTrigger(
-                            activeTriggerHistories,
-                            trigger.getTriggerId(),
-                            trigger.isSourceCatalogNameWildCarded() ? modifiedTable.getCatalog() : trigger.getSourceCatalogNameUnescaped(),
-                            trigger.isSourceSchemaNameWildCarded() ? modifiedTable.getSchema() : trigger.getSourceSchemaNameUnescaped(),
-                            (trigger.isSourceTableNameWildCarded() || trigger.isSourceTableNameExpanded()) ? modifiedTable.getName()
-                                    : trigger.getSourceTableNameUnescaped());
-                }
+                TriggerHistory latestHistoryBeforeRebuild = getLatestHistoryForTriggerTable(trigger, modifiedTable, activeTriggerHistories);
                 int maxTriggerNameLength = symmetricDialect.getMaxTriggerNameLength();
                 String insertTriggerName = null;
                 String updateTriggerName = null;
@@ -2310,18 +2209,6 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             }
             triggerToTableSupportingInfo.put(trigger.getTriggerId(), triggerTableSupportingInfoList);
             triggerRouterContext.incrementTriggerToTableSupportingInfoTime(System.currentTimeMillis() - ts);
-=======
-    private TriggerHistory getLatestHistoryForTriggerRelation(Trigger trigger, Relation relation, List<TriggerHistory> activeTriggerHistories) {
-        synchronized (activeTriggerHistories) {
-            boolean isIgnoreCaseEnabled = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE);
-            boolean isSchemaWildCarded = trigger.isSourceCatalogNameWildCarded() || trigger.isSourceSchemaNameWildCarded();
-            // A wildcard can match schemas that differ only by case, and each of them needs its own history
-            return findNewestTriggerHistory(activeTriggerHistories, trigger.getTriggerId(),
-                    trigger.resolveSourceCatalogName(relation, isIgnoreCaseEnabled), trigger.resolveSourceSchemaName(relation, isIgnoreCaseEnabled),
-                    (trigger.isSourceTableNameWildCarded() || trigger.isSourceTableNameExpanded()) ? relation.getName()
-                            : trigger.getSourceTableNameUnescaped(),
-                    isIgnoreCaseEnabled && !isSchemaWildCarded);
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
         }
         return triggerToTableSupportingInfo;
     }
@@ -2526,15 +2413,6 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
         return false;
     }
 
-<<<<<<< HEAD
-    protected void updateOrCreateDatabaseTriggers(Trigger trigger, Table table,
-            StringBuilder sqlBuffer, boolean force, boolean verifyInDatabase, List<TriggerHistory> activeTriggerHistories,
-            TriggerTableSupportingInfo triggerTableSupportingInfo, TriggerRouterContext context) {
-        TriggerHistory latestHistoryBeforeRebuild = triggerTableSupportingInfo.getLatestHistoryBeforeRebuild();
-        TriggerHistory newestHistory = null;
-        TriggerReBuildReason reason = TriggerReBuildReason.NEW_TRIGGERS;
-        if (verifyInDatabase) {
-=======
     private boolean isHistoryForConfiguredTable(TriggerHistory triggerHistory, Trigger trigger) {
         boolean isIgnoreCaseEnabled = parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE);
         return triggerHistory.getFullyQualifiedSourceTableName().equals(trigger.getFullyQualifiedSourceTableName())
@@ -2543,11 +2421,13 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
                         && isSameName(trigger.getSourceTableName(), triggerHistory.getSourceTableName(), false));
     }
 
-    protected void updateOrCreateDatabaseTriggers(Trigger trigger, Relation relation,
-            TriggerSyncOptions options, List<TriggerHistory> activeTriggerHistories,
-            TriggerRelationSupportingInfo triggerRelationSupportingInfo, TriggerRouterContext context) {
-        if (options.verifyInDatabase) {
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
+    protected void updateOrCreateDatabaseTriggers(Trigger trigger, Table table,
+            StringBuilder sqlBuffer, boolean force, boolean verifyInDatabase, List<TriggerHistory> activeTriggerHistories,
+            TriggerTableSupportingInfo triggerTableSupportingInfo, TriggerRouterContext context) {
+        TriggerHistory latestHistoryBeforeRebuild = triggerTableSupportingInfo.getLatestHistoryBeforeRebuild();
+        TriggerHistory newestHistory = null;
+        TriggerReBuildReason reason = TriggerReBuildReason.NEW_TRIGGERS;
+        if (verifyInDatabase) {
             Channel channel = configurationService.getChannel(trigger.getChannelId());
             if (channel == null) {
                 log.warn("Trigger '{}' has a channel of '{}' not found in sym_channel table", trigger.getTriggerId(), trigger.getChannelId());
@@ -2653,35 +2533,21 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
             TriggerTableSupportingInfo triggerTableSupportingInfo) {
         boolean triggerExists = false;
         boolean triggerRemoved = false;
-<<<<<<< HEAD
         boolean usingTargetDialect = false;
         if (!getSymmetricDialect().equals(getTargetDialect()) &&
                 !trigger.getSourceTableName().startsWith(getSymmetricDialect().getTablePrefix())) {
             usingTargetDialect = true;
         }
         TriggerHistory newTriggerHist = new TriggerHistory(table, trigger,
-                usingTargetDialect ? getTargetDialect().getTriggerTemplate() : getSymmetricDialect().getTriggerTemplate(), reason);
-        if (usingTargetDialect) {
-=======
-        boolean isTriggerRebuilt = false;
-        TriggerHistory newTriggerHist = new TriggerHistory(relation, trigger, getTriggerTemplateFor(trigger), reason,
+                usingTargetDialect ? getTargetDialect().getTriggerTemplate() : getSymmetricDialect().getTriggerTemplate(), reason,
                 parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE));
-        if (isUsingTargetDialect(trigger)) {
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
+        if (usingTargetDialect) {
             if (hist == null && (oldhist == null || forceRebuild)) {
                 insert(newTriggerHist);
                 synchronized (activeTriggerHistories) {
                     activeTriggerHistories.add(newTriggerHist);
                     historyMap.put(newTriggerHist.getTriggerHistoryId(), newTriggerHist);
-<<<<<<< HEAD
-                    hist = getNewestTriggerHistoryForTrigger(activeTriggerHistories, trigger.getTriggerId(),
-                            trigger.isSourceCatalogNameWildCarded() ? table.getCatalog() : trigger.getSourceCatalogNameUnescaped(),
-                            trigger.isSourceSchemaNameWildCarded() ? table.getSchema() : trigger.getSourceSchemaNameUnescaped(),
-                            (trigger.isSourceTableNameWildCarded() || trigger.isSourceTableNameExpanded()) ? table.getName()
-                                    : trigger.getSourceTableNameUnescaped());
-=======
-                    hist = getLatestHistoryForTriggerRelation(trigger, relation, activeTriggerHistories);
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
+                    hist = getLatestHistoryForTriggerTable(trigger, table, activeTriggerHistories);
                 }
             }
             if (hist == null) {
@@ -2750,15 +2616,7 @@ public class TriggerRouterService extends AbstractService implements ITriggerRou
                     }
                     activeTriggerHistories.add(newTriggerHist);
                     historyMap.put(newTriggerHist.getTriggerHistoryId(), newTriggerHist);
-<<<<<<< HEAD
-                    hist = getNewestTriggerHistoryForTrigger(activeTriggerHistories, trigger.getTriggerId(),
-                            trigger.isSourceCatalogNameWildCarded() ? table.getCatalog() : trigger.getSourceCatalogNameUnescaped(),
-                            trigger.isSourceSchemaNameWildCarded() ? table.getSchema() : trigger.getSourceSchemaNameUnescaped(),
-                            trigger.isSourceTableNameWildCarded() || trigger.isSourceTableNameExpanded() ? table.getName()
-                                    : trigger.getSourceTableNameUnescaped());
-=======
-                    hist = getLatestHistoryForTriggerRelation(trigger, relation, activeTriggerHistories);
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
+                    hist = getLatestHistoryForTriggerTable(trigger, table, activeTriggerHistories);
                 }
             }
             try {

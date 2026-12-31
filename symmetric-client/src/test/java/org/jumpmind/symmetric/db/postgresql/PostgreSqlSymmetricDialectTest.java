@@ -20,17 +20,13 @@
  */
 package org.jumpmind.symmetric.db.postgresql;
 
-<<<<<<< HEAD
-=======
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -46,12 +42,14 @@ import org.junit.jupiter.api.Test;
 
 class PostgreSqlSymmetricDialectTest {
     private PostgreSqlSymmetricDialect dialect;
+    private IDatabasePlatform platform;
+    private ISqlTemplate sqlTemplate;
 
     @BeforeEach
     void setup() {
         IParameterService parameterService = mock(ParameterService.class);
-        IDatabasePlatform platform = mock(IDatabasePlatform.class);
-        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        platform = mock(IDatabasePlatform.class);
+        sqlTemplate = mock(ISqlTemplate.class);
         when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
         when(sqlTemplate.getDatabaseMajorVersion()).thenReturn(14);
         when(parameterService.getTablePrefix()).thenReturn("sym");
@@ -72,21 +70,6 @@ class PostgreSqlSymmetricDialectTest {
         ISqlTransaction transaction = mock(ISqlTransaction.class);
         dialect.disableSyncTriggers(transaction, null);
         verify(transaction).prepareAndExecute("select set_config('symmetric.node_disabled', ?, false)", "");
-    }
-<<<<<<< HEAD
-=======
-
-    @Test
-    void disableSyncTriggersOnConnection_bindsNodeIdContainingQuote() throws SQLException {
-        Connection connection = mock(Connection.class);
-        Statement statement = mock(Statement.class);
-        PreparedStatement nodeStatement = mock(PreparedStatement.class);
-        when(connection.createStatement()).thenReturn(statement);
-        when(connection.prepareStatement("select set_config('symmetric.node_disabled', ?, false)")).thenReturn(nodeStatement);
-        dialect.disableSyncTriggers(connection, "a'b");
-        verify(statement).execute("select set_config('symmetric.triggers_disabled', '1', false)");
-        verify(nodeStatement).setString(1, "a'b");
-        verify(nodeStatement).execute();
     }
 
     @Test
@@ -119,5 +102,4 @@ class PostgreSqlSymmetricDialectTest {
         assertFalse(functionSql.contains("tr.source_"));
         assertFalse(functionSql.contains("USING MESSAGE"));
     }
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
 }

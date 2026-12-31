@@ -21,46 +21,36 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Types;
-<<<<<<< HEAD
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-=======
-import java.sql.SQLException;
-import java.util.Arrays;
-import org.jumpmind.db.platform.IDdlReader;
-import org.jumpmind.db.model.Database;
-import java.util.Set;
-import java.util.Collections;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
 
 import org.jumpmind.db.model.Column;
+import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.db.platform.IDdlReader;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
+import org.jumpmind.symmetric.cache.TriggerRouterRoutersCache;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.config.TriggerFailureListener;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.model.Router;
-import org.jumpmind.symmetric.cache.TriggerRouterRoutersCache;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.model.TriggerRouter;
@@ -616,108 +606,6 @@ public class TriggerRouterServiceTest {
     }
 
     @Test
-<<<<<<< HEAD
-=======
-    void testRebuildTriggerIfNecessary_deadlockRetryReactivatesSharedHistory() {
-        TriggerRouterService service = spy(buildService());
-        Table table = new Table("orders");
-        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
-        when(platform.getName()).thenReturn("h2");
-        RuntimeException deadlock = new RuntimeException(new SQLException("deadlock", "40001", 1205));
-        when(sqlTemplate.isDeadlock(deadlock)).thenReturn(true);
-        TriggerHistory sharedHistory = new TriggerHistory();
-        sharedHistory.setTriggerHistoryId(7);
-        doAnswer(invocation -> {
-            service.invalidateTriggerHistory(sharedHistory, deadlock);
-            throw deadlock;
-        }).doReturn(sharedHistory).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(), any(),
-                anyBoolean(), any(), any(), any());
-        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
-                TriggerReBuildReason.NEW_TRIGGERS, null, sharedHistory, true, table, new ArrayList<TriggerHistory>(), null);
-        assertSame(sharedHistory, result);
-        assertNull(result.getInactiveTime());
-        assertNull(result.getErrorMessage());
-        verify(sqlTemplate).update(eq(service.getSql("inactivateTriggerHistorySql")), aryEq(new Object[] { null, null, 7 }), any(int[].class));
-    }
-
-    @Test
-    void testRebuildTriggerIfNecessary_deadlockRetryKeepsHistoryThatWasAlreadyInactive() {
-        TriggerRouterService service = spy(buildService());
-        Table table = new Table("orders");
-        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
-        when(platform.getName()).thenReturn("h2");
-        RuntimeException deadlock = new RuntimeException(new SQLException("deadlock", "40001", 1205));
-        when(sqlTemplate.isDeadlock(deadlock)).thenReturn(true);
-        TriggerHistory inactiveHistory = new TriggerHistory();
-        inactiveHistory.setTriggerHistoryId(8);
-        Date inactiveTime = new Date(1000);
-        inactiveHistory.setInactiveTime(inactiveTime);
-        doThrow(deadlock).doReturn(inactiveHistory).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(),
-                any(), any(), anyBoolean(), any(), any(), any());
-        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
-                TriggerReBuildReason.NEW_TRIGGERS, null, inactiveHistory, true, table, new ArrayList<TriggerHistory>(), null);
-        assertEquals(inactiveTime, result.getInactiveTime());
-    }
-
-    @Test
-    void testRebuildTriggerIfNecessary_invalidObjectRetryOnMssqlReactivatesSharedHistory() {
-        TriggerRouterService service = spy(buildService());
-        Table table = new Table("orders");
-        Table rereadTable = new Table("orders");
-        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
-        when(platform.getName()).thenReturn(DatabaseNamesConstants.MSSQL2016);
-        when(platform.readRelationFromDatabase(null, null, "orders")).thenReturn(rereadTable);
-        RuntimeException invalidObject = new RuntimeException(new SQLException("invalid object", "S0002", 207));
-        TriggerHistory sharedHistory = new TriggerHistory();
-        sharedHistory.setTriggerHistoryId(9);
-        doAnswer(invocation -> {
-            service.invalidateTriggerHistory(sharedHistory, invalidObject);
-            throw invalidObject;
-        }).doReturn(sharedHistory).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(), any(),
-                anyBoolean(), any(), any(), any());
-        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
-                TriggerReBuildReason.NEW_TRIGGERS, null, sharedHistory, true, table, new ArrayList<TriggerHistory>(), null);
-        assertSame(sharedHistory, result);
-        assertNull(result.getInactiveTime());
-        verify(sqlTemplate).update(eq(service.getSql("inactivateTriggerHistorySql")), aryEq(new Object[] { null, null, 9 }), any(int[].class));
-    }
-
-    @Test
-    void testRebuildTriggerIfNecessary_deadlockWithoutSqlExceptionIsRetried() {
-        TriggerRouterService service = spy(buildService());
-        Table table = new Table("orders");
-        when(symmetricDialect.getTargetPlatform("orders")).thenReturn(platform);
-        when(platform.getName()).thenReturn("h2");
-        RuntimeException deadlock = new RuntimeException("deadlock without sql exception");
-        when(sqlTemplate.isDeadlock(deadlock)).thenReturn(true);
-        TriggerHistory history = new TriggerHistory();
-        history.setTriggerHistoryId(10);
-        doThrow(deadlock).doReturn(history).when(service).rebuildTriggerIfNecessaryWithException(any(), anyBoolean(), any(), any(), any(), any(),
-                any(), anyBoolean(), any(), any(), any());
-        TriggerHistory result = service.rebuildTriggerIfNecessary(new StringBuilder(), false, new Trigger(), DataEventType.UPDATE,
-                TriggerReBuildReason.NEW_TRIGGERS, null, history, true, table, new ArrayList<TriggerHistory>(), null);
-        assertSame(history, result);
-    }
-
-    @Test
-    void testResetCachedRelationModels_resetsTargetPlatformWhenCaptureIsNotTriggerBased() {
-        TriggerRouterService service = buildService();
-        IDatabasePlatform targetPlatform = mock(IDatabasePlatform.class);
-        when(symmetricDialect.getTargetPlatform()).thenReturn(targetPlatform);
-        service.resetCachedRelationModels();
-        verify(platform).resetCachedRelationModel();
-        verify(targetPlatform).resetCachedRelationModel();
-    }
-
-    @Test
-    void testResetCachedRelationModels_resetsSharedPlatformOnce() {
-        TriggerRouterService service = buildService();
-        when(symmetricDialect.getTargetPlatform()).thenReturn(platform);
-        service.resetCachedRelationModels();
-        verify(platform, times(1)).resetCachedRelationModel();
-    }
-
-    @Test
     void testFindTriggerHistories_catalogAndSchemaIgnoreCaseWhenEnabled() {
         TriggerHistory hist = newTriggerHistory("SALES", "DBO", "ORDERS");
         TriggerRouterService service = buildServiceWithActiveTriggerHistories(true, hist);
@@ -744,21 +632,21 @@ public class TriggerRouterServiceTest {
     }
 
     @Test
-    void testGetRelationsForTrigger_wildcardTableResolvesSchemaCaseWhenIgnoreCaseEnabled() {
+    void testGetTablesForTrigger_wildcardTableResolvesSchemaCaseWhenIgnoreCaseEnabled() {
         Table table = new Table(null, "symds", "t710_item");
         TriggerRouterService service = buildServiceWithSchemaTables(true, "symds", table);
         Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
-        Set<Relation> relations = service.getRelationsForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
-        assertEquals(Collections.singleton(table), relations);
+        Set<Table> tables = service.getTablesForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.singleton(table), tables);
     }
 
     @Test
-    void testGetRelationsForTrigger_wildcardTableKeepsSchemaCaseWhenIgnoreCaseDisabled() {
+    void testGetTablesForTrigger_wildcardTableKeepsSchemaCaseWhenIgnoreCaseDisabled() {
         Table table = new Table(null, "symds", "t710_item");
         TriggerRouterService service = buildServiceWithSchemaTables(false, "symds", table);
         Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
-        Set<Relation> relations = service.getRelationsForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
-        assertEquals(Collections.emptySet(), relations);
+        Set<Table> tables = service.getTablesForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.emptySet(), tables);
     }
 
     @Test
@@ -843,7 +731,7 @@ public class TriggerRouterServiceTest {
     }
 
     private Set<TriggerRouter> findTriggerRoutersForTable(boolean isIgnoreCaseEnabled, String tableName, TriggerRouter... triggerRouters) {
-        TriggerRouterService service = spy(buildService());
+        TriggerRouterService service = buildService();
         when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
         Map<String, List<TriggerRouter>> triggerRoutersByTriggerId = new HashMap<>();
         for (TriggerRouter triggerRouter : triggerRouters) {
@@ -889,13 +777,11 @@ public class TriggerRouterServiceTest {
         when(platform.getDefaultCatalog()).thenReturn("cat");
         when(platform.getDefaultSchema()).thenReturn("schem");
         when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
-        TriggerRouterService spyService = spy(service);
-        doReturn(Arrays.asList(histories)).when(spyService).getActiveTriggerHistories();
-        return spyService;
+        doReturn(Arrays.asList(histories)).when(service).getActiveTriggerHistories();
+        return service;
     }
 
     @Test
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
     void testSaveTriggerInsertsNewTriggerAfterUpdateWithoutCreateTime() {
         TriggerRouterService service = buildService();
         Trigger trigger = newTrigger();
