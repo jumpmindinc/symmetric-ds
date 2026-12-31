@@ -24,40 +24,35 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.sql.Types;
 import java.sql.SQLException;
-import java.util.Arrays;
-import org.jumpmind.db.platform.IDdlReader;
-import org.jumpmind.db.model.Database;
-import java.util.Set;
-import java.util.Collections;
+import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
-<<<<<<< HEAD
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-=======
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
 
 import org.jumpmind.db.model.Column;
+import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Table;
-import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.DatabaseInfo;
+import org.jumpmind.db.platform.DatabaseNamesConstants;
 import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.db.platform.IDdlReader;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
+import org.jumpmind.symmetric.cache.TriggerRouterRoutersCache;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.TableConstants;
 import org.jumpmind.symmetric.config.TriggerFailureListener;
@@ -65,7 +60,6 @@ import org.jumpmind.symmetric.db.AbstractTriggerTemplate;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.model.Router;
-import org.jumpmind.symmetric.cache.TriggerRouterRoutersCache;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.model.TriggerReBuildReason;
@@ -752,21 +746,21 @@ class TriggerRouterServiceTest {
     }
 
     @Test
-    void testGetRelationsForTrigger_wildcardTableResolvesSchemaCaseWhenIgnoreCaseEnabled() {
+    void testGetTablesForTrigger_wildcardTableResolvesSchemaCaseWhenIgnoreCaseEnabled() {
         Table table = new Table(null, "symds", "t710_item");
         TriggerRouterService service = buildServiceWithSchemaTables(true, "symds", table);
         Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
-        Set<Relation> relations = service.getRelationsForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
-        assertEquals(Collections.singleton(table), relations);
+        Set<Table> tables = service.getTablesForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.singleton(table), tables);
     }
 
     @Test
-    void testGetRelationsForTrigger_wildcardTableKeepsSchemaCaseWhenIgnoreCaseDisabled() {
+    void testGetTablesForTrigger_wildcardTableKeepsSchemaCaseWhenIgnoreCaseDisabled() {
         Table table = new Table(null, "symds", "t710_item");
         TriggerRouterService service = buildServiceWithSchemaTables(false, "symds", table);
         Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
-        Set<Relation> relations = service.getRelationsForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
-        assertEquals(Collections.emptySet(), relations);
+        Set<Table> tables = service.getTablesForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.emptySet(), tables);
     }
 
     @Test
@@ -851,7 +845,7 @@ class TriggerRouterServiceTest {
     }
 
     private Set<TriggerRouter> findTriggerRoutersForTable(boolean isIgnoreCaseEnabled, String tableName, TriggerRouter... triggerRouters) {
-        TriggerRouterService service = spy(buildService());
+        TriggerRouterService service = buildService();
         when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
         Map<String, List<TriggerRouter>> triggerRoutersByTriggerId = new HashMap<>();
         for (TriggerRouter triggerRouter : triggerRouters) {
@@ -897,9 +891,8 @@ class TriggerRouterServiceTest {
         when(platform.getDefaultCatalog()).thenReturn("cat");
         when(platform.getDefaultSchema()).thenReturn("schem");
         when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
-        TriggerRouterService spyService = spy(service);
-        doReturn(Arrays.asList(histories)).when(spyService).getActiveTriggerHistories();
-        return spyService;
+        doReturn(Arrays.asList(histories)).when(service).getActiveTriggerHistories();
+        return service;
     }
 
     @Test

@@ -73,12 +73,8 @@ public final class TriggerUtils {
     public static TriggerHistory createNewTriggerHistory(Trigger trigger, Table table,
             int triggerHistId, boolean isExistingTriggerHist, long dataId,
             List<TriggerHistory> activeTriggerHistories, ISymmetricEngine engine) {
-<<<<<<< HEAD
-        TriggerHistory triggerHistory = new TriggerHistory(table, trigger, engine.getSymmetricDialect().getTriggerTemplate());
-=======
-        TriggerHistory triggerHistory = new TriggerHistory(relation, trigger, engine.getSymmetricDialect().getTriggerTemplate(),
+        TriggerHistory triggerHistory = new TriggerHistory(table, trigger, engine.getSymmetricDialect().getTriggerTemplate(),
                 TriggerReBuildReason.TRIGGER_HIST_MISSING, engine.getParameterService().is(ParameterConstants.DB_METADATA_IGNORE_CASE));
->>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
         triggerHistory.setTriggerHistoryId(isExistingTriggerHist ? 0 : triggerHistId);
         List<String> triggerNamesGeneratedThisSession = new ArrayList<>();
         triggerHistory.setNameForInsertTrigger(engine.getTriggerRouterService().getTriggerName(DataEventType.INSERT,
