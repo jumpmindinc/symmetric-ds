@@ -957,6 +957,7 @@
         <column name="stream_row" type="BOOLEANINT" size="1" required="true" default="0" description="Captures only the primary key when the trigger fires and creates a reload event to pull the full row during extraction."/>
         <column name="capture_changes_only" type="BOOLEANINT" size="1" required="true" default="0" description="Set this to 1 to force a compare of old and new data. If old=new, then don’t record the change in the data capture table. This is currently supported by the following dialects: MySQL, Oracle, DB2, PostgreSQL, SQL Server." />
         <column name="time_based_column_name" type="VARCHAR" size="255" description="Only used for time-based capture nodes.  This will be the column to use as part of the time-based capture mining." />
+        <column name="declared_schema" type="LONGVARCHAR" description="Only used for REST source tables.  A JSON document that declares the columns of the table, instead of reading them from the REST source.  When empty, the columns come from the REST source." />
         <column name="create_time" type="TIMESTAMP" required="true"  description="Timestamp when this entry was created." />
         <column name="last_update_by" type="VARCHAR" size="50"  description="The user who last updated this entry." />
         <column name="last_update_time" type="TIMESTAMP" required="true"  description="Timestamp when a user last updated this entry." />
