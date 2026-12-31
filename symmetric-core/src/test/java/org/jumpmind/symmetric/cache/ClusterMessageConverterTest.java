@@ -44,6 +44,8 @@ import org.jumpmind.symmetric.cache.ClusterMessageConverter.RejectionInfo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import ch.qos.logback.classic.Level;
+
 class ClusterMessageConverterTest {
     private ClusterMessageConverter converter;
     private ISecurityService mockSecurityService;
@@ -70,6 +72,22 @@ class ClusterMessageConverterTest {
         assertEquals("inst1", decrypted.getClusterPartitionId());
         assertEquals(1000L, decrypted.getStartTimeMs());
         assertEquals(1, converter.getSuccessfullyConverted());
+    }
+
+    @Test
+    void keystoreMismatch_warnsOnceWithBothVersions() {
+        ISecurityService otherSecurityService = mock(ISecurityService.class);
+        when(otherSecurityService.encrypt(anyString())).thenReturn("encrypted with another key");
+        ClusterMessageConverter otherConverter = new ClusterMessageConverter(otherSecurityService, "inst1");
+        ClusterPeerSecureMessage message = otherConverter.toEncryptedMessage(new ClusterServerStatusMessage(
+                ClusterServerStatusMessage.EVENT_PEER_HEARTBEAT, "server2", "inst1", 1000L));
+        try (LogCapture logs = new LogCapture(ClusterMessageConverter.class)) {
+            assertNull(converter.toServerStatusMessage(message, "inst1"));
+            assertNull(converter.toServerStatusMessage(message, "inst1"));
+            assertEquals(1, logs.count(Level.WARN, "keystore fingerprint validation failure"));
+            assertEquals(1, logs.count(Level.WARN, "myVersion=" + Version.version()));
+            assertEquals(1, logs.count(Level.WARN, "messageVersion="));
+        }
     }
 
     @Test

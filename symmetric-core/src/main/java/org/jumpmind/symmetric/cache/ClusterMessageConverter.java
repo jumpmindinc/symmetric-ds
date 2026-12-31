@@ -20,6 +20,7 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import java.time.Instant;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.Map;
 import java.util.TreeMap;
@@ -29,6 +30,7 @@ import org.jumpmind.security.ISecurityService;
 import org.jumpmind.symmetric.Version;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 
 public class ClusterMessageConverter {
     private static final Logger log = LoggerFactory.getLogger(ClusterMessageConverter.class);
@@ -39,6 +41,7 @@ public class ClusterMessageConverter {
     private final AtomicLong rejectedPartitionIdMismatch = new AtomicLong(0);
     private final AtomicLong rejectedFingerprintFailure = new AtomicLong(0);
     private final Map<String, RejectionInfo> rejectedServers = new ConcurrentHashMap<>();
+    private final LogThrottle logThrottle = new LogThrottle();
     private final ISecurityService securityService;
     private final String serverFingerprint;
 
@@ -87,7 +90,7 @@ public class ClusterMessageConverter {
             return plain;
         } catch (IllegalArgumentException e) {
             recordRejection(secure, ConversionFailureReason.CORRUPTED_PAYLOAD);
-            log.warn("Message payload corrupted, rejecting message. serverId=" + remoteServerid, e);
+            logCorruptedPayload(remoteServerid, e);
             return null;
         }
     }
@@ -110,7 +113,7 @@ public class ClusterMessageConverter {
             return plain;
         } catch (IllegalArgumentException e) {
             recordRejection(secure, ConversionFailureReason.CORRUPTED_PAYLOAD);
-            log.warn("Message payload corrupted, rejecting message. serverId=" + remoteServerid, e);
+            logCorruptedPayload(remoteServerid, e);
             return null;
         }
     }
@@ -123,26 +126,26 @@ public class ClusterMessageConverter {
         String remoteServerid = secure.getServerId();
         if (!secure.isHeaderChecksumValid()) {
             recordRejection(secure, ConversionFailureReason.CHECKSUM);
-            RejectionInfo rejection = rejectedServers.get(remoteServerid);
-            log.warn("Message header checksum invalid, rejecting message. {}", rejection != null ? rejection.getDebugInfo()
-                    : "serverId=" + remoteServerid);
+            log.atLevel(getRejectionLevel(remoteServerid, ConversionFailureReason.CHECKSUM, Level.WARN))
+                    .log("Message header checksum invalid, rejecting message. {}", describeRejection(remoteServerid));
             return false;
         }
         String messagePartitionId = secure.getClusterPartitionId();
         if (!isFromAuthorizedPartition(messagePartitionId, expectedPartitionId)) {
             rejectedPartitionIdMismatch.incrementAndGet();
             recordRejection(secure, ConversionFailureReason.PARTITION_MISMATCH);
-            RejectionInfo rejection = rejectedServers.get(remoteServerid);
-            log.debug("Message rejected due to partition ID mismatch. {}, ExpectedPartitionId={}, MessagePartitionId={}",
-                    rejection != null ? rejection.getDebugInfo() : "serverId=" + remoteServerid, expectedPartitionId, messagePartitionId);
+            log.atLevel(getRejectionLevel(remoteServerid, ConversionFailureReason.PARTITION_MISMATCH, Level.INFO))
+                    .log("Message rejected due to partition ID mismatch. {}, ExpectedPartitionId={}, MessagePartitionId={}",
+                            describeRejection(remoteServerid), expectedPartitionId, messagePartitionId);
             return false;
         }
         if (!isKeystoreFingerprintValid(secure)) {
             rejectedFingerprintFailure.incrementAndGet();
             recordRejection(secure, ConversionFailureReason.FINGERPRINT);
-            RejectionInfo rejection = rejectedServers.get(remoteServerid);
-            log.debug("Message rejected due to keystore fingerprint validation failure. {}", rejection != null ? rejection.getDebugInfo()
-                    : "serverId=" + remoteServerid);
+            log.atLevel(getRejectionLevel(remoteServerid, ConversionFailureReason.FINGERPRINT, Level.WARN))
+                    .log("Message rejected due to keystore fingerprint validation failure. The peer uses a different security keystore or SymmetricDS version. "
+                            + "After correcting it, restart this server to accept the peer again. {}, myVersion={}",
+                            describeRejection(remoteServerid), Version.version());
             return false;
         }
         return true;
@@ -153,8 +156,23 @@ public class ClusterMessageConverter {
             String decryptedFingerprint = securityService.decrypt(secure.getKeystoreFingerprint());
             return serverFingerprint.equals(unsalt(decryptedFingerprint));
         } catch (Exception e) {
+            log.debug("Unable to decrypt the keystore fingerprint of a cluster message. serverId=" + secure.getServerId(), e);
             return false;
         }
+    }
+
+    private Level getRejectionLevel(String serverId, ConversionFailureReason reason, Level normalLevel) {
+        return logThrottle.getLevel(reason + ":" + serverId, normalLevel, Instant.now());
+    }
+
+    private String describeRejection(String serverId) {
+        RejectionInfo rejection = rejectedServers.get(serverId);
+        return rejection != null ? rejection.getDebugInfo() : "serverId=" + serverId;
+    }
+
+    private void logCorruptedPayload(String serverId, Exception ex) {
+        log.atLevel(getRejectionLevel(serverId, ConversionFailureReason.CORRUPTED_PAYLOAD, Level.WARN)).setCause(ex)
+                .log("Message payload corrupted, rejecting message. serverId={}", serverId);
     }
 
     private static String salt(long messageSalt, String value) {

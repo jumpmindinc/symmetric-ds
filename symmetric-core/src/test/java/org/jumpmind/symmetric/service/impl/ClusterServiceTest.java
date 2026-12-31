@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -59,6 +60,7 @@ import org.jumpmind.symmetric.cache.JcsTcpCacheCoordinator;
 import org.jumpmind.db.sql.ISqlRowMapper;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.UniqueKeyException;
+import org.jumpmind.symmetric.cache.LogCapture;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.ServerConstants;
 import org.jumpmind.symmetric.common.SystemConstants;
@@ -77,6 +79,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
+
+import ch.qos.logback.classic.Level;
 
 /**
  * Tests for ClusterService.
@@ -128,6 +132,16 @@ class ClusterServiceTest {
         initField.setAccessible(true);
         originalIsInitializationComplete = (boolean) initField.get(ClusteredCacheManager.getInstance());
         initField.set(ClusteredCacheManager.getInstance(), true);
+    }
+
+    @Test
+    void clearLocksForServer_databaseFailure_isLoggedAsWarningInsteadOfSuccess() {
+        when(sqlTemplate.update(any(), eq("peer1"))).thenThrow(new IllegalStateException("database is down"));
+        try (LogCapture logs = new LogCapture(ClusterService.class)) {
+            clusterService.clearLocksForServer("peer1");
+            assertEquals(1, logs.count(Level.WARN, "Could not clear the cluster locks held by server 'peer1'"));
+            assertEquals(0, logs.count(Level.INFO, "Cleared"));
+        }
     }
 
     @AfterEach

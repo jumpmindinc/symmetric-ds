@@ -480,6 +480,9 @@ public class ClusterService extends AbstractService implements IClusterService {
             }
             AppUtils.sleep(sleepMillis);
         } while (waitMillis == 0 || System.currentTimeMillis() < endTime);
+        if (!isLocked) {
+            log.debug("Did not get {} lock '{}' within {} ms", lockType, action, waitMillis);
+        }
         return isLocked;
     }
 
@@ -668,11 +671,12 @@ public class ClusterService extends AbstractService implements IClusterService {
             }
         }
         try {
-            sqlTemplate.update(getSql("clearLocksForServerSql"), serverId);
+            int count = sqlTemplate.update(getSql("clearLocksForServerSql"), serverId);
+            log.info("Cleared {} cluster lock(s) held by server '{}'", count, serverId);
         } catch (Exception e) {
-            log.debug("Could not clear sym_lock rows for server '{}': {}", serverId, e.getMessage());
+            log.warn("Could not clear the cluster locks held by server '" + serverId + "'. They remain until they expire after "
+                    + ParameterConstants.CLUSTER_LOCK_TIMEOUT_MS, e);
         }
-        log.info("Cleared cluster locks held by server '{}'", serverId);
     }
 
     @Override

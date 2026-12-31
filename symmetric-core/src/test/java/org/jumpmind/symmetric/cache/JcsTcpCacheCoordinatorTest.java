@@ -46,6 +46,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -61,6 +64,8 @@ import org.jumpmind.symmetric.common.ServerConstants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+
+import ch.qos.logback.classic.Level;
 
 class JcsTcpCacheCoordinatorTest {
     private JcsTcpCacheCoordinator coordinator;
@@ -265,6 +270,25 @@ class JcsTcpCacheCoordinatorTest {
         }
     }
 
+    @Test
+    @Timeout(value = 5, unit = TimeUnit.SECONDS)
+    void deliverWithTimeout_onlyOverduePriorDelivery_warnsAboutBlockedTransport() throws Exception {
+        setNetworkSettings(new CacheCoordinatorNetworkSettings("server1", "inst1", 1101, "udp", 400L));
+        setField("messageDeliveryExecutor", mock(ExecutorService.class));
+        setField("deliveryTimeoutMs", 1000L);
+        setField("deliveryInFlight", new AtomicReference<Future<?>>(new CompletableFuture<>()));
+        try (LogCapture logs = new LogCapture(JcsTcpCacheCoordinator.class)) {
+            setField("deliveryStartTimeMs", System.currentTimeMillis());
+            invokeDeliverWithTimeout("server status", () -> {
+            });
+            assertEquals(0, logs.count(Level.WARN, "may be blocked"));
+            setField("deliveryStartTimeMs", System.currentTimeMillis() - 5000L);
+            invokeDeliverWithTimeout("server status", () -> {
+            });
+            assertEquals(1, logs.count(Level.WARN, "may be blocked"));
+        }
+    }
+
     private static void awaitQuietly(CountDownLatch latch) {
         try {
             latch.await(4, TimeUnit.SECONDS);
@@ -311,6 +335,19 @@ class JcsTcpCacheCoordinatorTest {
             assertTrue(coordinator.isInitialized());
             assertNull(coordinator.getPeerStatusMessage("nonexistent"));
         } finally {
+            coordinator.stop();
+        }
+    }
+
+    @Test
+    void start_portInUse_logsErrorInsteadOfSuccess() throws Exception {
+        try (ServerSocket otherProcess = new ServerSocket(0); LogCapture logs = new LogCapture(JcsTcpCacheCoordinator.class)) {
+            int port = otherProcess.getLocalPort();
+            CacheCoordinatorNetworkSettings settings = new CacheCoordinatorNetworkSettings("server1", "inst1", port,
+                    ServerConstants.CLUSTER_PEER_DISCOVERY_DB, 3000L);
+            coordinator.start(settings, Collections.emptySet(), converter, new NodeHostCachePeerServerDiscovery());
+            assertEquals(1, logs.count(Level.ERROR, "the cluster port " + port + " could not be opened"));
+            assertEquals(0, logs.count(Level.INFO, "Started JCS cluster communication"));
             coordinator.stop();
         }
     }

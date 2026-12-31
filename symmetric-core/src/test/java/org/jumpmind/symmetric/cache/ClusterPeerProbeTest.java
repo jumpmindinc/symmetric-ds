@@ -20,6 +20,7 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +30,8 @@ import java.net.ServerSocket;
 
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+
+import ch.qos.logback.classic.Level;
 
 class ClusterPeerProbeTest {
     private static final long STALE_THRESHOLD_MS = 9000L;
@@ -60,6 +63,19 @@ class ClusterPeerProbeTest {
         try (ServerSocket server = openSocket(port)) {
             assertFalse(probe.isReachable(PEER, ADDRESS, heartbeat, NO_RETRY_DELAY));
             assertTrue(probe.isReachable(PEER, ADDRESS, heartbeat.plusMillis(1), NO_RETRY_DELAY));
+        }
+    }
+
+    @Test
+    void recoveredPeerIsLoggedOnce() throws IOException {
+        int port = closedPort();
+        ClusterPeerProbe probe = new ClusterPeerProbe(port, OWN_ADDRESS);
+        Instant heartbeat = agedHeartbeat();
+        assertFalse(probe.isReachable(PEER, ADDRESS, heartbeat, NO_RETRY_DELAY));
+        try (LogCapture logs = new LogCapture(ClusterPeerProbe.class); ServerSocket server = openSocket(port)) {
+            assertTrue(probe.isReachable(PEER, ADDRESS, heartbeat.plusMillis(1), NO_RETRY_DELAY));
+            assertTrue(probe.isReachable(PEER, ADDRESS, heartbeat.plusMillis(2), NO_RETRY_DELAY));
+            assertEquals(1, logs.count(Level.INFO, "reachable again"));
         }
     }
 

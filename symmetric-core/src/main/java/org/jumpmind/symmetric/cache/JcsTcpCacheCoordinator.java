@@ -20,6 +20,7 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
@@ -36,10 +37,13 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.jcs3.access.CacheAccess;
+import org.apache.commons.jcs3.auxiliary.lateral.LateralCacheNoWaitFacade;
 import org.apache.commons.jcs3.engine.control.CompositeCacheManager;
 import org.apache.commons.lang3.StringUtils;
+import org.jumpmind.symmetric.common.ServerConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 
 /**
  * IClusterCacheCoordinator implementation that uses Apache JCS lateral TCP cache for peer-to-peer communication. Peers can find each other through JCS's
@@ -53,6 +57,7 @@ public class JcsTcpCacheCoordinator implements IClusterCacheCoordinator {
     private static final Logger log = LoggerFactory.getLogger(JcsTcpCacheCoordinator.class);
     static final int JCS_TCP_PORT_DEFAULT = 1101;
     private final Set<String> knownPeers = ConcurrentHashMap.newKeySet(); // Used for actual network communication
+    private final LogThrottle logThrottle = new LogThrottle();
     private volatile ClusterMessageConverter converter;
     private volatile CompositeCacheManager jcsManager;
     private volatile CacheAccess<String, ClusterPeerSecureMessage> peerHeartbeatCache; // JCS-managed cache for peer server status
@@ -62,6 +67,7 @@ public class JcsTcpCacheCoordinator implements IClusterCacheCoordinator {
     private String myPartitionId;
     private volatile ExecutorService messageDeliveryExecutor; // Actual network cache "puts" run on this single background thread to prevent blocking
     private final AtomicReference<Future<?>> deliveryInFlight = new AtomicReference<>();
+    private volatile long deliveryStartTimeMs;
     private volatile long deliveryTimeoutMs; // Derived from the heartbeat interval in start(); only read after start() via the executor guard.
 
     @Override
@@ -89,14 +95,25 @@ public class JcsTcpCacheCoordinator implements IClusterCacheCoordinator {
             peerHeartbeatCache = new CacheAccess<>(jcsManager.getCache(JcsPropertiesBuilder.PEER_REGION));
             engineStateCache = new CacheAccess<>(jcsManager.getCache(JcsPropertiesBuilder.ENGINE_REGION));
             discovery.start(new DiscoveryContext(jcsManager, networkSettings.port(), regionNames, networkSettings.serverId()));
-            log.info("Started JCS cluster communication. Port={}, ServerId={}, ClusterPartitionId={}", networkSettings.port(), networkSettings.serverId(),
-                    myPartitionId);
+            if (isNetworkTransportAvailable()) {
+                log.info("Started JCS cluster communication. Port={}, ServerId={}, ClusterPartitionId={}", networkSettings.port(), networkSettings.serverId(),
+                        myPartitionId);
+            } else {
+                log.error("This server cannot exchange messages with its cluster peers, because the cluster port {} could not be opened. "
+                        + "Another process may use it. Free the port or change {} on all cluster members, then restart this server. ServerId={}",
+                        networkSettings.port(), ServerConstants.CLUSTER_JCS_PORT, networkSettings.serverId());
+            }
         } catch (Exception ex) {
             String msg = String.format("Failed to initialize JCS cluster communication on port %d", networkSettings.port());
             log.error(msg, ex);
             stop();
             throw new RuntimeException(msg, ex);
         }
+    }
+
+    /** JCS only logs a failure to open its port and continues with a cache that has no network connection. */
+    private boolean isNetworkTransportAvailable() {
+        return jcsManager.getCache(JcsPropertiesBuilder.PEER_REGION).getAuxCacheList().stream().anyMatch(LateralCacheNoWaitFacade.class::isInstance);
     }
 
     /**
@@ -282,11 +299,19 @@ public class JcsTcpCacheCoordinator implements IClusterCacheCoordinator {
         }
         Future<?> previous = deliveryInFlight.get();
         if (previous != null && !previous.isDone()) {
-            log.warn("Skipping cluster {} delivery; the previous delivery has not completed within {} ms and the transport may be blocked. serverId={}",
-                    description, deliveryTimeoutMs, networkSettings.serverId());
+            long elapsedMs = System.currentTimeMillis() - deliveryStartTimeMs;
+            if (elapsedMs < deliveryTimeoutMs) {
+                log.debug("Skipping cluster {} delivery, because another delivery started {} ms ago and is still running. serverId={}", description, elapsedMs,
+                        networkSettings.serverId());
+            } else {
+                log.atLevel(logThrottle.getLevel("blocked:" + description, Level.WARN, Instant.now())).log(
+                        "Skipping cluster {} delivery; the previous delivery is still running after {} ms and the transport may be blocked. serverId={}, knownPeers={}",
+                        description, elapsedMs, networkSettings.serverId(), knownPeers);
+            }
             return;
         }
         Future<?> future;
+        deliveryStartTimeMs = System.currentTimeMillis();
         try {
             future = executor.submit(deliveryTask);
         } catch (RejectedExecutionException ex) {
@@ -298,11 +323,12 @@ public class JcsTcpCacheCoordinator implements IClusterCacheCoordinator {
         try {
             future.get(deliveryTimeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException ex) {
-            log.warn("Cluster {} delivery did not complete within {} ms; continuing without blocking the heartbeat loop. serverId={}",
-                    description, deliveryTimeoutMs, networkSettings.serverId());
+            log.warn("Cluster {} delivery did not complete within {} ms; continuing without blocking the heartbeat loop. serverId={}, knownPeers={}",
+                    description, deliveryTimeoutMs, networkSettings.serverId(), knownPeers);
         } catch (ExecutionException ex) {
             log.warn("Cluster {} delivery failed. serverId={}", description, networkSettings.serverId(), ex.getCause());
         } catch (InterruptedException ex) {
+            log.debug("Interrupted while waiting for cluster {} delivery. serverId={}", description, networkSettings.serverId());
             Thread.currentThread().interrupt();
         }
     }

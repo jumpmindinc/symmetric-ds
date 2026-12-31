@@ -20,6 +20,7 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HashMap;
@@ -38,12 +39,14 @@ import org.jumpmind.symmetric.Version;
 import org.jumpmind.symmetric.common.LoggingConstants;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.ServerConstants;
+import org.jumpmind.symmetric.model.NodeHost;
 import org.jumpmind.symmetric.service.IStartupParameterService;
 import org.jumpmind.util.AppUtils;
 import org.jumpmind.util.FormatUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.slf4j.event.Level;
 
 /**
  * JVM-level singleton that coordinates cluster peer communication and state tracking. Network transport is delegated to an IClusterCacheCoordinator (
@@ -58,6 +61,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private volatile boolean isClusterPeerListenerStarted = false;
     private String myServerId;
     private String myClusterPartitionId;
+    private volatile int jcsPort = DEFAULT_JCS_PORT;
     private long myStartTimeMs;
     protected volatile Object symmetricEngineHolder;
     private volatile IClusterCacheCoordinator peerNetworkCoordinator;
@@ -68,6 +72,8 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private final EngineAndPeerStateMap engineAndPeerStateMap = new EngineAndPeerStateMap();
     private final Map<String, IClusteredCacheManager.PeerState> lastPeerStateMap = new ConcurrentHashMap<>();
     private final Map<String, Boolean> peerWasPreviouslyAlive = new ConcurrentHashMap<>();
+    private final SilentPeerTracker silentPeerTracker = new SilentPeerTracker();
+    private final LogThrottle logThrottle = new LogThrottle();
     private Thread heartbeatThread;
     private volatile long currentHeartbeatMs = ServerConstants.CLUSTER_PEER_HEARTBEAT_DEFAULT_MS;
     private volatile long currentStaleThresholdMs = ServerConstants.CLUSTER_PEER_STALE_DEFAULT_MS;
@@ -76,6 +82,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private static final String THREAD_ID_CLUSTER_HEARTBEAT = "sym-cluster-heartbeat";
     private static final String CLUSTERED_CACHE_LOG_CONTEXT = "sym_clustered_cache";
     private static final int DEFAULT_JCS_PORT = 1101;
+    private static final int MIN_HEARTBEATS_PER_STALE_THRESHOLD = 2;
     private static final long HEARTBEAT_MIN_SLEEP_DELAY_MS = 20L; // Skip sleeping (Thread.sleep) and loop again when remaining delay is below this
     Runnable exitProcessAction = () -> new Thread(this::exitProcess, "sym-cluster-exit").start(); // Separate thread prevents deadlocks
 
@@ -121,7 +128,8 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             return false;
         }
         if (peerClusterPartitionId != null && !peerClusterPartitionId.equals(myClusterPartitionId)) {
-            log.warn("Rejecting cluster peer due to partition ID mismatch! ServerId={}, peerClusterPartitionId={}, myClusterPartitionId={}",
+            log.atLevel(logThrottle.getLevel("partition:" + serverId, Level.WARN, Instant.now())).log(
+                    "Rejecting cluster peer due to partition ID mismatch! Its locks are kept until they expire. ServerId={}, peerClusterPartitionId={}, myClusterPartitionId={}",
                     serverId, peerClusterPartitionId, myClusterPartitionId);
             return false;
         }
@@ -157,7 +165,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     private void logKnownPeer(String serverId, Instant historicalHeartbeat) {
         ClusterServerStatusMessage peerStatusMessage = peerNetworkCoordinator.getPeerStatusMessage(serverId);
         if (peerStatusMessage == null) {
-            log.info(
+            log.atLevel(logThrottle.getLevel("undetected:" + serverId, Level.INFO, Instant.now())).log(
                     "This cluster peer is not new and was never detected by JCS (likely offline). ServerId={}, Last known heartbeat={}, ClusterPartitionId={}",
                     serverId, historicalHeartbeat, myClusterPartitionId);
         } else {
@@ -197,6 +205,109 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             peerNetworkCoordinator.retractDiscoveredPeer(serverId);
             return false;
         }
+    }
+
+    @Override
+    public void releaseLocksOfSilentPeer(String engineName, NodeHost peer, boolean isAddressReused) {
+        String serverId = peer.getHostName();
+        if (!isPeerCommunicationStarted() || serverId == null || isOwnServerId(serverId)) {
+            return;
+        }
+        if (!isInMyClusterPartition(peer)) {
+            log.debug("Skipping silent peer detection because the cluster partition ID is missing or different. Peer={}, engine={}, version={}, "
+                    + "peerClusterPartitionId={}, myClusterPartitionId={}", serverId, engineName, peer.getSymmetricVersion(), peer.getClusterPartitionId(),
+                    myClusterPartitionId);
+            return;
+        }
+        Instant now = Instant.now();
+        Instant heartbeatTime = Instant.ofEpochMilli(peer.getHeartbeatTime().getTime());
+        Duration staleThreshold = Duration.ofMillis(this.currentStaleThresholdMs);
+        Duration unchangedTime = silentPeerTracker.observe(engineName, serverId, heartbeatTime, now, staleThreshold);
+        log.debug("Checked database heartbeat of cluster peer. Peer={}, engine={}, lastHeartbeat={}, unchangedMs={}, staleThresholdMs={}, isAddressReused={}",
+                serverId, engineName, heartbeatTime, unchangedTime.toMillis(), staleThreshold.toMillis(), isAddressReused);
+        if (unchangedTime.compareTo(staleThreshold) < 0) {
+            boolean isActive = unchangedTime.multipliedBy(2).compareTo(staleThreshold) < 0
+                    && silentPeerTracker.getActiveTime(engineName, serverId, now).compareTo(staleThreshold) >= 0;
+            if (isActive) {
+                logCommunicationProblemWithActivePeer(peer, heartbeatTime, now, staleThreshold);
+            }
+            return;
+        }
+        if (silentPeerTracker.isHandled(engineName, serverId)) {
+            return;
+        }
+        if (isPeerOnClusterNetwork(serverId, peer.getIpAddress(), isAddressReused, staleThreshold)) {
+            log.atLevel(logThrottle.getLevel("silent:" + engineName + ":" + serverId, Level.INFO, now)).log(
+                    "Keeping the locks of a cluster peer, because it is still connected although its database heartbeat stopped. Peer={}, engine={}, address={}, lastHeartbeat={}, unchangedMs={}",
+                    serverId, engineName, peer.getIpAddress(), heartbeatTime, unchangedTime.toMillis());
+            return;
+        }
+        if (isLocalEngineStarted(engineName)) {
+            log.info(
+                    "Database heartbeat of cluster peer stopped. Peer={}, engine={}, address={}, isAddressReused={}, lastHeartbeat={}, unchangedMs={}, staleThresholdMs={}",
+                    serverId, engineName, peer.getIpAddress(), isAddressReused, heartbeatTime, unchangedTime.toMillis(), staleThreshold.toMillis());
+        }
+        onPeerEngineCrashed(serverId, engineName);
+        markPeerStateOffline(serverId);
+    }
+
+    private boolean isLocalEngineStarted(String engineName) {
+        ISymmetricEngine localEngine = registeredEngines.get(engineName);
+        return localEngine != null && localEngine.isStarted();
+    }
+
+    /**
+     * Explains why a running peer is missing from the cluster. The peer writes its database heartbeat and its cluster messages with the same clock, so when
+     * both agree with each other but differ from the local time, the messages arrive and the clocks are different.
+     */
+    private void logCommunicationProblemWithActivePeer(NodeHost peer, Instant heartbeatTime, Instant now, Duration staleThreshold) {
+        String serverId = peer.getHostName();
+        IClusterCacheCoordinator coordinator = peerNetworkCoordinator;
+        if (coordinator == null || isRejectedServer(serverId)) {
+            return;
+        }
+        String clockCondition = "clock:" + serverId;
+        String networkCondition = "network:" + serverId;
+        ClusterServerStatusMessage message = coordinator.getPeerStatusMessage(serverId);
+        long messageAgeMs = message != null ? message.getAgeMs(now.toEpochMilli()) : Long.MAX_VALUE;
+        long staleThresholdMs = staleThreshold.toMillis();
+        if (message != null && Math.abs(messageAgeMs) <= staleThresholdMs) {
+            boolean isClockProblemEnded = logThrottle.reset(clockCondition);
+            boolean isNetworkProblemEnded = logThrottle.reset(networkCondition);
+            if (isClockProblemEnded || isNetworkProblemEnded) {
+                log.info("Cluster messages from peer {} arrive on time again. address={}", serverId, peer.getIpAddress());
+            }
+        } else if (message != null && Math.abs(message.getAgeMs(heartbeatTime.toEpochMilli())) <= staleThresholdMs) {
+            log.atLevel(logThrottle.getLevel(clockCondition, Level.WARN, now)).log(
+                    "The clock of cluster peer {} differs from the clock of this server by about {} ms, which is more than {}={}. "
+                            + "A running peer can be mistaken for a stopped one. Synchronize the clocks of all cluster members.",
+                    serverId, messageAgeMs, ParameterConstants.CLUSTER_PEER_STALE_MS, staleThresholdMs);
+        } else {
+            log.atLevel(logThrottle.getLevel(networkCondition, Level.WARN, now)).log(
+                    "Cluster peer {} is running and updates its database heartbeat, but its cluster messages do not arrive. "
+                            + "Allow TCP port {} in both directions between address {} and this server. lastHeartbeat={}, lastClusterMessage={}, myServerId={}",
+                    serverId, jcsPort, peer.getIpAddress(), heartbeatTime, message != null ? message.getTimestampAsString() : "none", myServerId);
+        }
+    }
+
+    private boolean isRejectedServer(String serverId) {
+        ClusterMessageConverter messageConverter = converter;
+        return messageConverter != null && messageConverter.getRejectedServers().containsKey(serverId);
+    }
+
+    /**
+     * Versions before 3.18 have no cluster partition ID and refresh their heartbeat only every few minutes, so an unchanged heartbeat says nothing about them.
+     */
+    private boolean isInMyClusterPartition(NodeHost peer) {
+        return myClusterPartitionId != null && myClusterPartitionId.equals(peer.getClusterPartitionId());
+    }
+
+    private boolean isPeerOnClusterNetwork(String serverId, String address, boolean isAddressReused, Duration staleThreshold) {
+        IClusterCacheCoordinator coordinator = peerNetworkCoordinator;
+        if (coordinator == null || !coordinator.detectIfPeerIsStale(serverId, staleThreshold.toMillis())) {
+            return true;
+        }
+        return !isAddressReused && address != null && coordinator.isPeerConnected(serverId, address);
     }
 
     @Override
@@ -282,7 +393,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             initializeClusterCommunicationAndDiscovery(securityService, startupParameterService);
             startClusterHeartbeatThread();
         } else {
-            log.debug("Skipped cluster cache and lock initialization, because parameter is turned off");
+            log.info("Clustering is turned off, because {}=false. ServerId={}", ParameterConstants.CLUSTER_LOCKING_ENABLED, serverId);
         }
         this.isInitializationComplete = true;
     }
@@ -297,7 +408,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         if (peerNetworkCoordinator == null) {
             peerNetworkCoordinator = AppUtils.newInstance(IClusterCacheCoordinator.class, JcsTcpCacheCoordinator.class);
         }
-        int jcsPort = startupParameterService.getGlobalInt(ServerConstants.CLUSTER_JCS_PORT, DEFAULT_JCS_PORT);
+        jcsPort = startupParameterService.getGlobalInt(ServerConstants.CLUSTER_JCS_PORT, DEFAULT_JCS_PORT);
         peerProbe.set(new ClusterPeerProbe(jcsPort, AppUtils.getIpAddress()));
         String discoveryMode = startupParameterService.getGlobalString(ServerConstants.CLUSTER_PEER_DISCOVERY, ServerConstants.CLUSTER_PEER_DISCOVERY_DB);
         if (peerDiscovery == null) {
@@ -318,8 +429,9 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             log.debug("Skipping redundant JCS cluster peer listener start on {}", myServerId);
             return;
         }
-        String serverInfo = String.format("serverId=%s, clusterPartitionId=%s, port=%d, discoveryMode=%s",
-                networkSettings.serverId(), networkSettings.clusterPartitionId(), networkSettings.port(), networkSettings.discoveryMode());
+        String serverInfo = String.format("serverId=%s, clusterPartitionId=%s, port=%d, discoveryMode=%s, address=%s, version=%s",
+                networkSettings.serverId(), networkSettings.clusterPartitionId(), networkSettings.port(), networkSettings.discoveryMode(),
+                AppUtils.getIpAddress(), Version.version());
         try {
             log.debug("Starting JCS cluster peer listener on {}", serverInfo);
             peerNetworkCoordinator.start(networkSettings, Collections.emptySet(), converter, peerDiscovery);
@@ -490,6 +602,8 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             try {
                 sendMessageToPeers(ClusterServerStatusMessage.EVENT_PEER_LEAVING);
                 broadcastCurrentEngineStates();
+                log.info("Told cluster peers that this server is leaving. myServerId={}, Known peers={}", myServerId,
+                        peerNetworkCoordinator.getPeerIds().size());
             } catch (Exception ex) {
                 log.warn("Problem announcing departure to cluster peers! ", ex);
             }
@@ -537,8 +651,9 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
 
     private void runClusterHeartbeatLoop() {
         log.debug("Started cluster peer heartbeat thread={}", THREAD_ID_CLUSTER_HEARTBEAT);
-        MDC.put(LoggingConstants.CONTEXT_ENGINE, CLUSTERED_CACHE_LOG_CONTEXT);
         while (this.isHeartbeatLoopRunning) {
+            // Each cycle can switch the context to an engine while it clears locks
+            MDC.put(LoggingConstants.CONTEXT_ENGINE, CLUSTERED_CACHE_LOG_CONTEXT);
             try {
                 executeClusterHeartbeatAndDiscoveryTick();
             } catch (InterruptedException ex) {
@@ -547,9 +662,23 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
                 break;
             } catch (Exception e) {
                 log.error("Error in cluster peer heartbeat", e);
+                pauseAfterFailedHeartbeat();
+            } catch (Error e) {
+                log.error("The cluster peer heartbeat thread ended because of a fatal error. Peers will treat this server as stopped and clear its locks. "
+                        + "Restart this server. myServerId=" + myServerId, e);
+                throw e;
             }
         }
         log.debug("Ended cluster peer heartbeat thread={}", THREAD_ID_CLUSTER_HEARTBEAT);
+    }
+
+    /** Prevents a lasting failure from repeating without a delay and filling the log files. */
+    private void pauseAfterFailedHeartbeat() {
+        try {
+            Thread.sleep(this.currentHeartbeatMs);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static String elapsedSince(long startTimeMs) {
@@ -560,6 +689,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         long startTime = System.currentTimeMillis();
         long staleThresholdMs = refreshStaleThreshold();
         long sleepBetweenHeartbeatsMs = refreshSleepBetweenHeartbeats();
+        logShortStaleThreshold(sleepBetweenHeartbeatsMs, staleThresholdMs);
         if (this.isClusterLockingEnabled()) {
             log.debug("Proceeding with cluster peer heartbeat processing because isClusterLockingEnabled=true");
             importCurrentEngineStatesFromHolder();
@@ -573,6 +703,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
                 log.debug("Cluster peer heartbeat loop step 4 (broadcastCurrentStateAndEngines) done. Elapsed={}", elapsedSince(startTime));
                 logEngineStates();
                 logPeerStates();
+                logMessageMetrics();
             }
         } else {
             log.debug("Skipped cluster peer heartbeat processing because isClusterLockingEnabled=false");
@@ -582,6 +713,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         long obsoleteThresholdMs = getObsoleteMs(getAnyEngine());
         purgeObsoletePeers(startTime, obsoleteThresholdMs);
         purgePeerStates(startTime, obsoleteThresholdMs);
+        silentPeerTracker.removeNotSeenSince(Instant.ofEpochMilli(startTime - obsoleteThresholdMs));
         if (this.isHeartbeatLoopRunning) {
             sleepUntilNextHeartbeat(startTime, sleepBetweenHeartbeatsMs, staleThresholdMs);
         } else {
@@ -619,6 +751,15 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
                     activeMembersCount, knownPeersCount, myServerId, myClusterPartitionId, staleThresholdMs, durationMs, adjustedSleepMs);
         }
         Thread.sleep(adjustedSleepMs);
+    }
+
+    private void logShortStaleThreshold(long heartbeatMs, long staleThresholdMs) {
+        if (staleThresholdMs < MIN_HEARTBEATS_PER_STALE_THRESHOLD * heartbeatMs) {
+            log.atLevel(logThrottle.getLevel("threshold", Level.WARN, Instant.now())).log(
+                    "{}={} is too short for {}={}. One late heartbeat is enough to treat a running peer as stopped and clear its locks. Use a value at least {} times as long.",
+                    ParameterConstants.CLUSTER_PEER_STALE_MS, staleThresholdMs, ParameterConstants.CLUSTER_PEER_HEARTBEAT_MS, heartbeatMs,
+                    MIN_HEARTBEATS_PER_STALE_THRESHOLD);
+        }
     }
 
     private long refreshSleepBetweenHeartbeats() {
@@ -988,7 +1129,9 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
     }
 
     protected void onPeerCrashed(String serverId) {
-        log.warn("Cluster peer JVM {} stopped sending heartbeats. Clearing its orphaned locks.", serverId);
+        IClusteredCacheManager.PeerState lastState = lastPeerStateMap.get(serverId);
+        log.warn("Cluster peer JVM {} stopped sending heartbeats. Clearing its orphaned locks. Last seen {} ago, staleThresholdMs={}", serverId,
+                lastState != null ? elapsedSince(lastState.lastAliveMs()) : "(unknown)", this.currentStaleThresholdMs);
         engineAndPeerStateMap.setStateForAllEnginesAtServer(serverId, ClusteredEngineState.OFFLINE);
         clearLocksForPeer(serverId);
         markPeerStateOffline(serverId);
@@ -1000,6 +1143,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             log.debug("Skipping orphaned lock clearing for peer={}, engine={} because the local engine is not currently started", peerId, engineName);
             return;
         }
+        silentPeerTracker.markHandled(engineName, peerId);
         log.warn("Engine {} on peer {} stopped sending cluster heartbeats! Clearing its orphaned locks.", engineName, peerId);
         MDC.put(LoggingConstants.CONTEXT_ENGINE, engineName);
         localEngine.getClusterService().clearLocksForServer(peerId);
@@ -1029,6 +1173,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
                 continue;
             }
             MDC.put(LoggingConstants.CONTEXT_ENGINE, engine.getEngineName());
+            silentPeerTracker.markHandled(engine.getEngineName(), serverId);
             engine.getClusterService().clearLocksForServer(serverId);
             engine.getNodeCommunicationService().clearLocksForServer(serverId);
         }
@@ -1059,6 +1204,13 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             return min;
         }
         return ThreadLocalRandom.current().nextLong(max - min + 1) + min;
+    }
+
+    private void logMessageMetrics() {
+        ClusterMessageConverter messageConverter = converter;
+        if (messageConverter != null) {
+            messageConverter.logMetrics();
+        }
     }
 
     private void logEngineStates() {
