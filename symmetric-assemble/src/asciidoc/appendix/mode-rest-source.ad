@@ -898,7 +898,7 @@ messages to the log of the node when a poll fails.
 |Read the next line.  The other objects are still polled, and the saved position of this one does not move.
 
 |`The declared columns of the trigger <id> can't be used: <problems>`
-|The declared list breaks a rule.  See <<REST-Source-Declared-Rules,Rules for the Columns>>.  The message is the error of the trigger history on the Manage -> Table Capture screen, and the problems are separated by semicolons.
+|The declared list breaks a rule.  See <<REST-Source-Declared-Rules,Rules for the Columns>>.  The message is the error of the trigger history on the Manage -> Table Capture screen, and the problems are separated by semicolons.  The same message fails a batch of the table when it is extracted, with `(trigger history <id>)` at the end, and the miner logs it as `Failed to mine the table <name> of the REST source: ...` without a stack trace, once each time that the message changes.  The list that the trigger holds decides the columns of every batch, so data that was captured under an earlier list can't be extracted either until the list is corrected.
 |Open the list with *Edit Columns...* on the Table Capture screen of the REST source node, fix the problems, save, and synchronize triggers.
 
 |`The trigger <id> has a wildcard in its source table name, so it can't declare the columns of a table`

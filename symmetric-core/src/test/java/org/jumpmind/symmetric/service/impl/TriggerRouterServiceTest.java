@@ -29,15 +29,19 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.sql.Types;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 
+import org.jumpmind.db.io.DatabaseXmlUtil;
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
@@ -94,6 +98,7 @@ import ch.qos.logback.core.read.ListAppender;
 class TriggerRouterServiceTest {
     private static final int RUNTIME_TEMPLATE_HASH = 111;
     private static final int TARGET_TEMPLATE_HASH = 222;
+    private static final String DECLARED_SCHEMA_COLUMN = "declared_schema";
     private static final String DECLARED_SCHEMA = "{\"version\":1,\"columns\":[{\"name\":\"Id\",\"type\":\"VARCHAR\",\"size\":18,\"primaryKey\":true}]}";
     private AbstractTriggerTemplate runtimeTemplate;
     private AbstractTriggerTemplate targetTemplate;
@@ -1248,15 +1253,15 @@ class TriggerRouterServiceTest {
     }
 
     @Test
-    void testTriggerMapperReadsDeclaredSchema() {
+    void testTriggerMapperReadsDeclaredSchema() throws IOException {
         Row row = newTriggerRow();
-        row.put("declared_schema", DECLARED_SCHEMA);
+        row.put(DECLARED_SCHEMA_COLUMN, DECLARED_SCHEMA);
         Trigger trigger = new TriggerRouterService.TriggerMapper().mapRow(row);
         assertEquals(DECLARED_SCHEMA, trigger.getDeclaredSchema());
     }
 
     @Test
-    void testTriggerMapperLeavesDeclaredSchemaNullWhenColumnIsMissing() {
+    void testTriggerMapperLeavesDeclaredSchemaNullWhenColumnIsMissing() throws IOException {
         Row row = newTriggerRow();
         Trigger trigger = new TriggerRouterService.TriggerMapper().mapRow(row);
         assertNull(trigger.getDeclaredSchema());
@@ -1325,14 +1330,11 @@ class TriggerRouterServiceTest {
         return (TriggerReBuildReason) method.invoke(service, latestHistory, relation, trigger, false);
     }
 
-    private Row newTriggerRow() {
-        String[] columns = { "trigger_id", "channel_id", "reload_channel_id", "source_table_name", "sync_on_insert", "sync_on_update", "sync_on_delete",
-                "sync_on_incoming_batch", "use_stream_lobs", "use_capture_lobs", "use_capture_old_data", "use_handle_key_updates",
-                "name_for_delete_trigger", "name_for_insert_trigger", "name_for_update_trigger", "stream_row", "capture_changes_only",
-                "source_schema_name", "source_catalog_name", "sync_on_insert_condition", "sync_on_update_condition", "sync_on_delete_condition",
-                "custom_on_insert_text", "custom_on_update_text", "custom_on_delete_text", "custom_before_insert_text", "custom_before_update_text",
-                "custom_before_delete_text", "external_select", "channel_expression", "tx_id_expression", "create_time", "last_update_time",
-                "last_update_by", "excluded_column_names", "included_column_names", "sync_key_names" };
-        return new Row(columns, new Object[columns.length]);
+    private Row newTriggerRow() throws IOException {
+        try (InputStream schema = TriggerRouterServiceTest.class.getResourceAsStream("/symmetric-schema.xml")) {
+            String[] columns = Arrays.stream(DatabaseXmlUtil.read(schema).findTable("trigger").getColumnNames())
+                    .filter(name -> !DECLARED_SCHEMA_COLUMN.equals(name)).toArray(String[]::new);
+            return new Row(columns, new Object[columns.length]);
+        }
     }
 }

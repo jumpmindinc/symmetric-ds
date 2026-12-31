@@ -89,10 +89,17 @@ public class SelectFromSymDataSource extends SelectFromSource {
         this.containsBigLob = containsBigLob;
         batch = new Batch(BatchType.EXTRACT, outgoingBatch.getBatchId(), outgoingBatch.getChannelId(), symmetricDialect.getBinaryEncoding(),
                 sourceNode.getNodeId(), outgoingBatch.getNodeId(), outgoingBatch.isCommonFlag());
-        columnsAccordingToTriggerHistory = new ColumnsAccordingToTriggerHistory(engine, sourceNode, targetNode);
+        columnsAccordingToTriggerHistory = createColumnsAccordingToTriggerHistory(engine, sourceNode, targetNode);
         outgoingBatch.resetExtractRowStats();
         triggerRoutersByTriggerHist = triggerRouterService.getTriggerRoutersByTriggerHist(targetNode.getNodeGroupId(), false);
         dialectHasNoOldBinaryData = symmetricDialect.needsToSelectLobData();
+    }
+
+    /**
+     * Called by the constructor, so an override can use only its arguments and not the fields of its own class, which aren't set yet.
+     */
+    protected ColumnsAccordingToTriggerHistory createColumnsAccordingToTriggerHistory(ISymmetricEngine engine, Node sourceNode, Node targetNode) {
+        return new ColumnsAccordingToTriggerHistory(engine, sourceNode, targetNode);
     }
 
     @Override

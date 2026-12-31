@@ -42,6 +42,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.sql.Types;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -175,6 +176,28 @@ class SelectFromSymDataSourceTest {
         when(symmetricDialect.needsToSelectLobData()).thenReturn(true);
         SelectFromSymDataSource source = createSource();
         assertTrue(getBoolean(source, "dialectHasNoOldBinaryData"));
+    }
+
+    @Test
+    void testNew_withoutAnOverride_createsTheDefaultColumnsAccordingToTriggerHistory() {
+        SelectFromSymDataSource source = createSource();
+        assertEquals(ColumnsAccordingToTriggerHistory.class, source.columnsAccordingToTriggerHistory.getClass());
+    }
+
+    @Test
+    void testNew_usesTheColumnsAccordingToTriggerHistoryThatTheFactoryMethodCreates() {
+        ColumnsAccordingToTriggerHistory created = mock(ColumnsAccordingToTriggerHistory.class);
+        List<Node> receivedNodes = new ArrayList<>();
+        SelectFromSymDataSource source = new SelectFromSymDataSource(engine, outgoingBatch, sourceNode, targetNode, new ProcessInfo(), false) {
+            @Override
+            protected ColumnsAccordingToTriggerHistory createColumnsAccordingToTriggerHistory(ISymmetricEngine engine, Node sourceNode, Node targetNode) {
+                receivedNodes.add(sourceNode);
+                receivedNodes.add(targetNode);
+                return created;
+            }
+        };
+        assertSame(created, source.columnsAccordingToTriggerHistory);
+        assertEquals(List.of(sourceNode, targetNode), receivedNodes);
     }
 
     @Test
