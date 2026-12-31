@@ -22,7 +22,11 @@ package org.jumpmind.symmetric.io.stage;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -49,6 +53,8 @@ import org.slf4j.LoggerFactory;
 
 public class SimpleStagingDataWriter {
     protected final static int MAX_WRITE_LENGTH = 32768;
+    protected final static int STAGED_HEAD_CHECK_BYTES = 4096;
+    protected final static int STAGED_TAIL_CHECK_BYTES = 1024;
     protected final Logger log = LoggerFactory.getLogger(getClass());
     protected CsvReader reader;
     protected ISymmetricEngine engine;
@@ -185,7 +191,12 @@ public class SimpleStagingDataWriter {
                         resource.setState(State.DONE);
                     }
                     resource = getStagedResource();
-                    if (resource == null || resource.getState() == State.CREATE) {
+                    boolean unreadable = resource != null && resource.getState() == State.DONE && !isStagedBatchReadable(resource);
+                    if (unreadable) {
+                        log.warn("The staged copy of batch {} from node {} is incomplete or unreadable, so it is being removed and a resend will be requested",
+                                batch.getBatchId(), sourceNodeId);
+                    }
+                    if (resource == null || resource.getState() == State.CREATE || unreadable) {
                         if (resource != null) {
                             resource.delete();
                         }
@@ -346,6 +357,39 @@ public class SimpleStagingDataWriter {
         if (line != null) {
             log.debug("Received: {}", line);
         }
+    }
+
+    /**
+     * A complete staged batch starts with a <code>batch,&lt;id&gt;</code> line and ends with a <code>commit,&lt;id&gt;</code> line. A file that lost its
+     * content (for example NUL bytes left by a crash before the data reached the disk) has neither, so it cannot be loaded and must be requested again.
+     */
+    protected boolean isStagedBatchReadable(IStagedResource resource) {
+        boolean readable = true;
+        File file = resource.isFileResource() ? resource.getFile() : null;
+        if (file != null) {
+            try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+                long length = raf.length();
+                long tailStart = Math.max(0, length - STAGED_TAIL_CHECK_BYTES);
+                String head = readChunk(raf, 0, (int) Math.min(length, STAGED_HEAD_CHECK_BYTES));
+                String tail = readChunk(raf, tailStart, (int) (length - tailStart));
+                readable = hasLine(head, CsvConstants.BATCH + "," + batch.getBatchId()) && hasLine(tail, CsvConstants.COMMIT + "," + batch.getBatchId());
+            } catch (IOException e) {
+                log.warn("Unable to read the staged copy of batch {} from node {}: {}", batch.getBatchId(), sourceNodeId, e.toString());
+                readable = false;
+            }
+        }
+        return readable;
+    }
+
+    private String readChunk(RandomAccessFile raf, long position, int size) throws IOException {
+        byte[] bytes = new byte[size];
+        raf.seek(position);
+        raf.readFully(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private boolean hasLine(String text, String expected) {
+        return Arrays.stream(StringUtils.split(text, '\n')).anyMatch(line -> line.trim().equals(expected));
     }
 
     protected IStagedResource getStagedResource() {
