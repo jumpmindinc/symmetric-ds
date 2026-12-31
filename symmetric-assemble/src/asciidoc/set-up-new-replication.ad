@@ -307,6 +307,17 @@ If any of the endpoints are using a time-based capture type, then it will be nec
 
 If the Deploy Wizard finds a suitable column for a table, its name will be displayed in green next to the table name. If there is more than one suitable column for a table and none of their names match the names at the top of the screen, the Deploy Wizard will allow the column name to be chosen via a dropdown field next to the table name. If no suitable columns are found for a table, then time-based change capture will not be possible for that table.
 
+==== Choosing the Schema Source of REST Tables
+
+If any of the endpoints is a REST source, such as Salesforce or ServiceNow, the Deploy Wizard displays a screen for choosing the schema source of each table that is being added to that endpoint. The *Schema Source* dropdown of a table decides where its columns come from:
+
+Metadata:: The columns are what the service describes for the table. This is the default.
+Declared list:: The columns are a list that you declare, with the name, type, size, scale, and null setting of each column. The table loads only the columns in the list, in the order of the list.
+
+Choosing *Declared list* opens an editor for the columns, which can also be opened later with the *Edit Columns...* button. A table that uses the metadata shows *All columns*, while a table with a declared list shows how many columns it has. For Salesforce, the *Capture Deletes* checkbox sets whether deletes are captured, and a declared list needs the `IsDeleted` column for that, so checking the box adds the column to the list.
+
+The screen is skipped when no REST source has new tables. The schema source of a table can be changed later on the Configure -> Details -> Table Capture screen. See <<REST-Source-Declared-Columns,Declaring the Columns of a Table>> for the editor, the rules for the columns, and how a declared list is used.
+
 ==== Data Refresh Configuration
 
 image::images/wizard-deploy/DataRefreshScreen.png[]

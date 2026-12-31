@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Types;
@@ -163,6 +164,22 @@ class TriggerTest {
         assertEquals("1=1", trigger.getSyncOnInsertCondition());
         assertEquals("1=1", trigger.getSyncOnDeleteCondition());
         assertEquals("1=1", trigger.getSyncOnUpdateCondition());
+    }
+
+    @Test
+    void testNullOutBlankFieldsBlankDeclaredSchema() {
+        Trigger trigger = new Trigger();
+        trigger.setDeclaredSchema("         ");
+        trigger.nullOutBlankFields();
+        assertNull(trigger.getDeclaredSchema());
+    }
+
+    @Test
+    void testNullOutBlankFieldsKeepsDeclaredSchema() {
+        Trigger trigger = new Trigger();
+        trigger.setDeclaredSchema("{\"version\":1,\"columns\":[]}");
+        trigger.nullOutBlankFields();
+        assertEquals("{\"version\":1,\"columns\":[]}", trigger.getDeclaredSchema());
     }
 
     @Test
@@ -617,6 +634,26 @@ class TriggerTest {
         long defaultHash = trigger.toHashedValue();
         trigger.setStreamRow(true);
         assertNotEquals(defaultHash, trigger.toHashedValue());
+    }
+
+    @Test
+    void testToHashedValue_changesWhenTheDeclaredSchemaIsSetOrChanged() {
+        Trigger trigger = hashTestTrigger();
+        long defaultHash = trigger.toHashedValue();
+        trigger.setDeclaredSchema("{\"version\":1,\"columns\":[]}");
+        long declaredHash = trigger.toHashedValue();
+        assertNotEquals(defaultHash, declaredHash);
+        trigger.setDeclaredSchema("{\"version\":1,\"columns\":[{\"name\":\"id\"}]}");
+        assertNotEquals(declaredHash, trigger.toHashedValue());
+    }
+
+    @Test
+    void testToHashedValue_withoutADeclaredSchemaKeepsTheExistingHash() {
+        Trigger trigger = hashTestTrigger();
+        long defaultHash = trigger.toHashedValue();
+        trigger.setDeclaredSchema("{\"version\":1,\"columns\":[]}");
+        trigger.setDeclaredSchema(null);
+        assertEquals(defaultHash, trigger.toHashedValue());
     }
 
     @Test

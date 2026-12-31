@@ -112,8 +112,15 @@ public class SelectFromTableSource extends SelectFromSource {
         if (node == null) {
             throw new SymmetricException("Could not find a node represented by %s", batch.getTargetNodeId());
         }
-        columnsAccordingToTriggerHistory = new ColumnsAccordingToTriggerHistory(engine, nodeService.findIdentity(), node);
+        columnsAccordingToTriggerHistory = createColumnsAccordingToTriggerHistory(engine, nodeService.findIdentity(), node);
         isInitialLoadUseColumnTemplates = parameterService.is(ParameterConstants.INITIAL_LOAD_USE_COLUMN_TEMPLATES_ENABLED);
+    }
+
+    /**
+     * Called by the constructor, so an override can use only its arguments and not the fields of its own class, which aren't set yet.
+     */
+    protected ColumnsAccordingToTriggerHistory createColumnsAccordingToTriggerHistory(ISymmetricEngine engine, Node sourceNode, Node targetNode) {
+        return new ColumnsAccordingToTriggerHistory(engine, sourceNode, targetNode);
     }
 
     public void setConfiguration(boolean isConfiguration) {

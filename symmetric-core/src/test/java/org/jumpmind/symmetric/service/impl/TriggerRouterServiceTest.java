@@ -29,6 +29,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.sql.Types;
 import java.sql.SQLException;
@@ -38,6 +40,7 @@ import org.jumpmind.db.model.Database;
 import java.util.Set;
 import java.util.Collections;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -48,6 +51,7 @@ import java.util.Optional;
 import java.util.Map;
 >>>>>>> bedd7de721 (SYM-710: Respect db.metadata.ignore.case for trigger catalog and schema names (#1488))
 
+import org.jumpmind.db.io.DatabaseXmlUtil;
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
@@ -59,6 +63,7 @@ import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.IDatabasePlatform;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.ISqlTransaction;
+import org.jumpmind.db.sql.Row;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
@@ -104,6 +109,8 @@ import ch.qos.logback.core.read.ListAppender;
 class TriggerRouterServiceTest {
     private static final int RUNTIME_TEMPLATE_HASH = 111;
     private static final int TARGET_TEMPLATE_HASH = 222;
+    private static final String DECLARED_SCHEMA_COLUMN = "declared_schema";
+    private static final String DECLARED_SCHEMA = "{\"version\":1,\"columns\":[{\"name\":\"Id\",\"type\":\"VARCHAR\",\"size\":18,\"primaryKey\":true}]}";
     private AbstractTriggerTemplate runtimeTemplate;
     private AbstractTriggerTemplate targetTemplate;
     protected ICacheManager cacheManager;
@@ -1089,6 +1096,53 @@ class TriggerRouterServiceTest {
     }
 
     @Test
+    void testSaveTriggerInsertsDeclaredSchema() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger();
+        trigger.setDeclaredSchema(DECLARED_SCHEMA);
+        when(sqlTemplate.update(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class), ArgumentMatchers.any(int[].class)))
+                .thenReturn(0, 1);
+        service.saveTrigger(trigger);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        ArgumentCaptor<int[]> types = ArgumentCaptor.forClass(int[].class);
+        verify(sqlTemplate, times(2)).update(ArgumentMatchers.anyString(), values.capture(), types.capture());
+        int index = UpsertSqlAssertions.getInsertColumns(service.getSql("insertTriggerSql")).indexOf("declared_schema");
+        assertTrue(index >= 0);
+        assertEquals(DECLARED_SCHEMA, values.getAllValues().get(1)[index]);
+        assertEquals(Types.VARCHAR, types.getAllValues().get(1)[index]);
+    }
+
+    @Test
+    void testSaveTriggerInsertsNullDeclaredSchemaAsNull() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger();
+        when(sqlTemplate.update(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class), ArgumentMatchers.any(int[].class)))
+                .thenReturn(0, 1);
+        service.saveTrigger(trigger);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        verify(sqlTemplate, times(2)).update(ArgumentMatchers.anyString(), values.capture(), ArgumentMatchers.any(int[].class));
+        int index = UpsertSqlAssertions.getInsertColumns(service.getSql("insertTriggerSql")).indexOf("declared_schema");
+        assertTrue(index >= 0);
+        assertNull(values.getAllValues().get(1)[index]);
+    }
+
+    @Test
+    void testSaveTriggerUpdatesDeclaredSchema() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger();
+        trigger.setDeclaredSchema(DECLARED_SCHEMA);
+        when(sqlTemplate.update(ArgumentMatchers.anyString(), ArgumentMatchers.any(Object[].class), ArgumentMatchers.any(int[].class)))
+                .thenReturn(1);
+        service.saveTrigger(trigger);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
+        verify(sqlTemplate).update(sql.capture(), values.capture(), ArgumentMatchers.any(int[].class));
+        int index = UpsertSqlAssertions.getUpdateColumns(sql.getValue()).indexOf("declared_schema");
+        assertTrue(index >= 0);
+        assertEquals(DECLARED_SCHEMA, values.getValue()[index]);
+    }
+
+    @Test
     void testSaveTriggerRouterInsertsNewTriggerRouterAfterUpdateWithoutCreateTime() {
         TriggerRouterService service = buildService();
         TriggerRouter triggerRouter = newTriggerRouter();
@@ -1386,6 +1440,21 @@ class TriggerRouterServiceTest {
         assertNull(invokeDetermineForceRebuildReason(service, latestHistory, relation, trigger));
     }
 
+    @Test
+    void testTriggerMapperReadsDeclaredSchema() throws IOException {
+        Row row = newTriggerRow();
+        row.put(DECLARED_SCHEMA_COLUMN, DECLARED_SCHEMA);
+        Trigger trigger = new TriggerRouterService.TriggerMapper().mapRow(row);
+        assertEquals(DECLARED_SCHEMA, trigger.getDeclaredSchema());
+    }
+
+    @Test
+    void testTriggerMapperLeavesDeclaredSchemaNullWhenColumnIsMissing() throws IOException {
+        Row row = newTriggerRow();
+        Trigger trigger = new TriggerRouterService.TriggerMapper().mapRow(row);
+        assertNull(trigger.getDeclaredSchema());
+    }
+
     private TriggerRouterService buildServiceWithSeparateTargetDialect() {
         runtimeTemplate = mock(AbstractTriggerTemplate.class);
         targetTemplate = mock(AbstractTriggerTemplate.class);
@@ -1447,5 +1516,13 @@ class TriggerRouterServiceTest {
                 boolean.class);
         method.setAccessible(true);
         return (TriggerReBuildReason) method.invoke(service, latestHistory, relation, trigger, false);
+    }
+
+    private Row newTriggerRow() throws IOException {
+        try (InputStream schema = TriggerRouterServiceTest.class.getResourceAsStream("/symmetric-schema.xml")) {
+            String[] columns = Arrays.stream(DatabaseXmlUtil.read(schema).findTable("trigger").getColumnNames())
+                    .filter(name -> !DECLARED_SCHEMA_COLUMN.equals(name)).toArray(String[]::new);
+            return new Row(columns, new Object[columns.length]);
+        }
     }
 }
