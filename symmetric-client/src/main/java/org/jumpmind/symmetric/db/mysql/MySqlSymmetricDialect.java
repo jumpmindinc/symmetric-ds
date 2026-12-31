@@ -225,7 +225,16 @@ public class MySqlSymmetricDialect extends AbstractSymmetricDialect implements I
     }
 
     public void disableSyncTriggers(ISqlTransaction transaction, String nodeId) {
-        transaction.prepareAndExecute("set " + SYNC_TRIGGERS_DISABLED_USER_VARIABLE + "=1");
+        disableSyncTriggers(transaction, nodeId, DISABLE_SYNC_TRIGGERS_EXCEPT_INCOMING);
+    }
+
+    @Override
+    public void disableAllSyncTriggers(ISqlTransaction transaction, String nodeId) {
+        disableSyncTriggers(transaction, nodeId, DISABLE_ALL_SYNC_TRIGGERS);
+    }
+
+    private void disableSyncTriggers(ISqlTransaction transaction, String nodeId, int disableLevel) {
+        transaction.prepareAndExecute("set " + SYNC_TRIGGERS_DISABLED_USER_VARIABLE + "=" + disableLevel);
         if (nodeId != null) {
             transaction
                     .prepareAndExecute("set " + SYNC_TRIGGERS_DISABLED_NODE_VARIABLE + "=?", nodeId);

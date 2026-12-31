@@ -135,6 +135,21 @@ class PostgreSqlSymmetricDialectTest {
     }
 
     @Test
+    void disableSyncTriggers_keepsCaptureOfIncomingChanges() {
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        dialect.disableSyncTriggers(transaction, "001");
+        verify(transaction).prepareAndExecute("select set_config('symmetric.triggers_disabled', '1', false)");
+    }
+
+    @Test
+    void disableAllSyncTriggers_stopsCaptureOfIncomingChanges() {
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        dialect.disableAllSyncTriggers(transaction, "001");
+        verify(transaction).prepareAndExecute("select set_config('symmetric.triggers_disabled', '2', false)");
+        verify(transaction).prepareAndExecute("select set_config('symmetric.node_disabled', ?, false)", "001");
+    }
+
+    @Test
     void disableSyncTriggersOnConnection_bindsNodeIdContainingQuote() throws SQLException {
         Connection connection = mock(Connection.class);
         Statement statement = mock(Statement.class);

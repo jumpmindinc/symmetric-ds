@@ -41,4 +41,8 @@ public class GreenplumSymmetricDialect extends PostgreSqlSymmetricDialect {
     @Override
     public void disableSyncTriggers(ISqlTransaction transaction, String nodeId) {
     }
+
+    @Override
+    public void disableAllSyncTriggers(ISqlTransaction transaction, String nodeId) {
+    }
 }

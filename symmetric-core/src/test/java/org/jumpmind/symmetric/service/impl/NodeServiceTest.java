@@ -295,7 +295,7 @@ class NodeServiceTest {
         doReturn(null).when(nodeService).findIdentityNodeId();
         nodeService.updateNodeHostForCurrentNode(true);
         verify(sqlTemplate, never()).startSqlTransaction();
-        verify(symmetricDialect, never()).disableSyncTriggers(any(ISqlTransaction.class), any(String.class));
+        verify(symmetricDialect, never()).disableAllSyncTriggers(any(ISqlTransaction.class), any(String.class));
     }
 
     @Test
@@ -336,33 +336,61 @@ class NodeServiceTest {
         doNothing().when(nodeService).updateNodeHost(any(NodeHost.class));
         nodeService.updateNodeHostForCurrentNode(false);
         verify(nodeService).updateNodeHost(any(NodeHost.class));
-        verify(symmetricDialect, never()).disableSyncTriggers(any(ISqlTransaction.class), any(String.class));
+        verify(symmetricDialect, never()).disableAllSyncTriggers(any(ISqlTransaction.class), any(String.class));
     }
 
     @Test
-    void updateNodeHostForCurrentNode_bypassTriggerWritesWhileTriggersAreDisabledThenCommits() {
+    void updateNodeHostForCurrentNode_bypassTriggerUpdatesWhileAllTriggersAreDisabledThenCommits() {
         doReturn(NODE_ID).when(nodeService).findIdentityNodeId();
-        doNothing().when(nodeService).updateNodeHost(any(ISqlTransaction.class), any(NodeHost.class));
+        when(transaction.prepareAndExecute(eq(nodeService.getSql("updateNodeHostSql")), any(Object[].class))).thenReturn(1);
         nodeService.updateNodeHostForCurrentNode(true);
-        InOrder inOrder = inOrder(symmetricDialect, nodeService, transaction);
-        inOrder.verify(symmetricDialect).disableSyncTriggers(transaction, NODE_ID);
-        inOrder.verify(nodeService).updateNodeHost(same(transaction), any(NodeHost.class));
+        InOrder inOrder = inOrder(symmetricDialect, transaction);
+        inOrder.verify(symmetricDialect).disableAllSyncTriggers(transaction, NODE_ID);
+        inOrder.verify(transaction).prepareAndExecute(eq(nodeService.getSql("updateNodeHostSql")), any(Object[].class));
         inOrder.verify(symmetricDialect).enableSyncTriggers(transaction);
         inOrder.verify(transaction).commit();
         inOrder.verify(transaction).close();
+        verify(transaction, never()).prepareAndExecute(eq(nodeService.getSql("insertNodeHostSql")), any(Object[].class));
         verify(transaction, never()).rollback();
     }
 
     @Test
-    void updateNodeHostForCurrentNode_bypassTriggerRollsBackAndRethrowsWhenWriteFails() {
+    void updateNodeHostForCurrentNode_bypassTriggerInsertsNewHostAfterTriggersAreEnabled() {
+        doReturn(NODE_ID).when(nodeService).findIdentityNodeId();
+        when(transaction.prepareAndExecute(eq(nodeService.getSql("updateNodeHostSql")), any(Object[].class))).thenReturn(0);
+        nodeService.updateNodeHostForCurrentNode(true);
+        InOrder inOrder = inOrder(symmetricDialect, transaction);
+        inOrder.verify(symmetricDialect).disableAllSyncTriggers(transaction, NODE_ID);
+        inOrder.verify(symmetricDialect).enableSyncTriggers(transaction);
+        inOrder.verify(transaction).prepareAndExecute(eq(nodeService.getSql("insertNodeHostSql")), any(Object[].class));
+        inOrder.verify(transaction).commit();
+    }
+
+    @Test
+    void updateNodeHostForCurrentNode_bypassTriggerRollsBackEnablesTriggersAndRethrowsWhenWriteFails() {
         SqlException writeFailure = new SqlException("write failed");
         doReturn(NODE_ID).when(nodeService).findIdentityNodeId();
-        doThrow(writeFailure).when(nodeService).updateNodeHost(any(ISqlTransaction.class), any(NodeHost.class));
+        when(transaction.prepareAndExecute(eq(nodeService.getSql("updateNodeHostSql")), any(Object[].class))).thenThrow(writeFailure);
         SqlException thrown = assertThrows(SqlException.class, () -> nodeService.updateNodeHostForCurrentNode(true));
         assertSame(writeFailure, thrown);
-        verify(transaction).rollback();
-        verify(transaction).close();
+        InOrder inOrder = inOrder(symmetricDialect, transaction);
+        inOrder.verify(transaction).rollback();
+        inOrder.verify(symmetricDialect).enableSyncTriggers(transaction);
+        inOrder.verify(transaction).close();
         verify(transaction, never()).commit();
+    }
+
+    @Test
+    void updateNodeHostForCurrentNode_bypassTriggerRethrowsWriteFailureWhenTriggersCannotBeEnabled() {
+        SqlException writeFailure = new SqlException("write failed");
+        SqlException enableFailure = new SqlException("connection closed");
+        doReturn(NODE_ID).when(nodeService).findIdentityNodeId();
+        when(transaction.prepareAndExecute(eq(nodeService.getSql("updateNodeHostSql")), any(Object[].class))).thenThrow(writeFailure);
+        doThrow(enableFailure).when(symmetricDialect).enableSyncTriggers(transaction);
+        SqlException thrown = assertThrows(SqlException.class, () -> nodeService.updateNodeHostForCurrentNode(true));
+        assertSame(writeFailure, thrown);
+        assertSame(enableFailure, thrown.getSuppressed()[0]);
+        verify(transaction).close();
     }
 
     @Test

@@ -206,6 +206,23 @@ class MySqlSymmetricDialectTest {
     }
 
     @Test
+    void disableSyncTriggers_keepsCaptureOfIncomingChanges() {
+        MySqlSymmetricDialect dialect = new MySqlSymmetricDialect(createParameterService(), createPlatform("8.0.30"));
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        dialect.disableSyncTriggers(transaction, "001");
+        verify(transaction).prepareAndExecute("set @sync_triggers_disabled=1");
+    }
+
+    @Test
+    void disableAllSyncTriggers_stopsCaptureOfIncomingChanges() {
+        MySqlSymmetricDialect dialect = new MySqlSymmetricDialect(createParameterService(), createPlatform("8.0.30"));
+        ISqlTransaction transaction = mock(ISqlTransaction.class);
+        dialect.disableAllSyncTriggers(transaction, "001");
+        verify(transaction).prepareAndExecute("set @sync_triggers_disabled=2");
+        verify(transaction).prepareAndExecute("set @sync_node_disabled=?", "001");
+    }
+
+    @Test
     void disableSyncTriggers_bindsNodeIdContainingQuote() {
         MySqlSymmetricDialect dialect = new MySqlSymmetricDialect(createParameterService(), createPlatform("8.0.0"));
         ISqlTransaction transaction = mock(ISqlTransaction.class);
