@@ -864,8 +864,8 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         if (actualWaitTime > ServerConstants.CLUSTER_PEER_WAIT_FOR_DBUPGRADE_MS) {
             log.warn("Waited {} ms for cluster peer to complete database upgrade, but timeout had expired! Proceeding with engine startup...",
                     actualWaitTime);
-        } else if (log.isDebugEnabled()) {
-            log.debug("Waited {} ms for cluster peer to complete database upgrade. Proceeding with engine startup...", actualWaitTime);
+        } else if (actualWaitTime > 0) {
+            log.info("Waited {} ms for cluster peer to complete database upgrade. Proceeding with engine startup...", actualWaitTime);
         }
     }
 
@@ -1783,7 +1783,8 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
         long staleThresholdMs = parameterService.getLong(ParameterConstants.CLUSTER_PEER_STALE_MS, ServerConstants.CLUSTER_PEER_STALE_DEFAULT_MS);
         String myServerId = clusterService.getServerId();
         int newPeerCount = 0;
-        for (NodeHost host : nodeService.findNodeHosts(nodeId)) {
+        List<NodeHost> hosts = nodeService.findNodeHosts(nodeId);
+        for (NodeHost host : hosts) {
             if (host.getHeartbeatTime() != null && host.getHeartbeatTime().getTime() > cutoff
                     && !myServerId.equals(host.getHostName())) {
                 Instant heartbeatTime = Instant.ofEpochMilli(host.getHeartbeatTime().getTime());
@@ -1794,10 +1795,20 @@ abstract public class AbstractSymmetricEngine implements ISymmetricEngine {
                     clusteredCacheManager.announceDiscoveredPeer(host.getHostName(), host.getIpAddress(), heartbeatTime,
                             staleThresholdMs);
                 }
+                clusteredCacheManager.releaseLocksOfSilentPeer(getEngineName(), host, isAddressReused(host, hosts));
+            } else if (!myServerId.equals(host.getHostName())) {
+                log.debug("Skipped cluster peer because its heartbeat is missing or older than {}. serverId={}, lastHeartbeat={}",
+                        ParameterConstants.CLUSTER_PEER_OBSOLETE_MS, host.getHostName(), host.getHeartbeatTime());
             }
         }
         log.debug("Refreshed cluster peers for nodeId={}. New peers discovered={}", nodeId, newPeerCount);
         return newPeerCount;
+    }
+
+    private static boolean isAddressReused(NodeHost host, List<NodeHost> hosts) {
+        return hosts.stream().anyMatch(other -> !host.getHostName().equals(other.getHostName())
+                && host.getIpAddress() != null && host.getIpAddress().equals(other.getIpAddress())
+                && other.getHeartbeatTime() != null && other.getHeartbeatTime().after(host.getHeartbeatTime()));
     }
 
     protected String computeCurrentDbParamsHash() {

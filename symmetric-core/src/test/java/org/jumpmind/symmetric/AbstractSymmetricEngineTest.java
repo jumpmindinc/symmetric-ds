@@ -95,16 +95,37 @@ class AbstractSymmetricEngineTest {
     }
 
     @Test
+    void testRefreshClusterPeers_detectsPeerWhoseAddressIsUsedByNewerHost() throws Exception {
+        NodeHost stoppedHost = nodeHost("stopped", 30_000L);
+        NodeHost replacementHost = nodeHost("self", 1_000L);
+        NodeHost otherHost = nodeHost("other", 40_000L);
+        otherHost.setIpAddress("10.0.0.3");
+        IClusteredCacheManager clusteredCacheManager = refreshClusterPeers(List.of(replacementHost, stoppedHost, otherHost));
+        verify(clusteredCacheManager).releaseLocksOfSilentPeer(any(), Mockito.eq(stoppedHost), Mockito.eq(true));
+        verify(clusteredCacheManager).releaseLocksOfSilentPeer(any(), Mockito.eq(otherHost), Mockito.eq(false));
+        verify(clusteredCacheManager, never()).releaseLocksOfSilentPeer(any(), Mockito.eq(replacementHost), Mockito.anyBoolean());
+    }
+
+    @Test
     void testRefreshClusterPeers_ignoresHostsOlderThanObsoleteParameter() throws Exception {
+        NodeHost recentHost = nodeHost("recent", 30_000L);
+        NodeHost obsoleteHost = nodeHost("obsolete", 120_000L);
+        IClusteredCacheManager clusteredCacheManager = refreshClusterPeers(List.of(recentHost, obsoleteHost));
+        verify(clusteredCacheManager).announceDiscoveredPeer("recent", "10.0.0.2", Instant.ofEpochMilli(recentHost.getHeartbeatTime().getTime()), 9_000L);
+        verify(clusteredCacheManager).releaseLocksOfSilentPeer(any(), Mockito.eq(recentHost), Mockito.eq(false));
+        verify(clusteredCacheManager, never()).addPeer(Mockito.eq("obsolete"), any(), any());
+        verify(clusteredCacheManager, never()).announceDiscoveredPeer(Mockito.eq("obsolete"), any(), any(), Mockito.anyLong());
+        verify(clusteredCacheManager, never()).releaseLocksOfSilentPeer(any(), Mockito.eq(obsoleteHost), Mockito.anyBoolean());
+    }
+
+    private IClusteredCacheManager refreshClusterPeers(List<NodeHost> hosts) throws Exception {
         IClusteredCacheManager clusteredCacheManager = mock(IClusteredCacheManager.class);
         INodeService nodeService = mock(INodeService.class);
         IClusterService clusterService = mock(IClusterService.class);
         ParameterService parameterService = mock(ParameterService.class);
-        NodeHost recentHost = nodeHost("recent", 30_000L);
-        NodeHost obsoleteHost = nodeHost("obsolete", 120_000L);
         when(clusteredCacheManager.isClusterLockingEnabled()).thenReturn(true);
         when(clusterService.getServerId()).thenReturn("self");
-        when(nodeService.findNodeHosts("00000")).thenReturn(List.of(recentHost, obsoleteHost));
+        when(nodeService.findNodeHosts("00000")).thenReturn(hosts);
         when(parameterService.getLong(ParameterConstants.CLUSTER_PEER_OBSOLETE_MS, ServerConstants.CLUSTER_PEER_OBSOLETE_DEFAULT_MS))
                 .thenReturn(60_000L);
         when(parameterService.getLong(ParameterConstants.CLUSTER_PEER_STALE_MS, ServerConstants.CLUSTER_PEER_STALE_DEFAULT_MS))
@@ -114,9 +135,7 @@ class AbstractSymmetricEngineTest {
         setField("clusterService", clusterService);
         setField("parameterService", parameterService);
         engine.refreshClusterPeers("00000");
-        verify(clusteredCacheManager).announceDiscoveredPeer("recent", "10.0.0.2", Instant.ofEpochMilli(recentHost.getHeartbeatTime().getTime()), 9_000L);
-        verify(clusteredCacheManager, never()).addPeer(Mockito.eq("obsolete"), any(), any());
-        verify(clusteredCacheManager, never()).announceDiscoveredPeer(Mockito.eq("obsolete"), any(), any(), Mockito.anyLong());
+        return clusteredCacheManager;
     }
 
     private static NodeHost nodeHost(String hostName, long heartbeatAgeMs) {

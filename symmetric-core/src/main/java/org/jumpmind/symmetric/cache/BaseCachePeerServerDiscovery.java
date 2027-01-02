@@ -20,6 +20,7 @@
  */
 package org.jumpmind.symmetric.cache;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +55,7 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
     private final Map<String, List<PeerConnection>> peerConnections = new ConcurrentHashMap<>();
     protected volatile DiscoveryContext context;
     private volatile UDPDiscoveryService discoveryService;
+    private final LogThrottle logThrottle = new LogThrottle();
 
     @Override
     public void enrichJcsProperties(Properties jcsProperties, String lateralAuxAttributesPrefix) {
@@ -82,7 +84,10 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
             removePeerConnection(ctx, serverId, previousAddress);
         }
         addPeerConnection(ctx, serverId, address);
-        log.info("Announced discovered peer for JCS lateral cache discovery. serverId={}, address={}, previousAddress={}", serverId, address, previousAddress);
+        if (isPeerConnected(serverId, address)) {
+            log.info("Announced discovered peer for JCS lateral cache discovery. serverId={}, address={}, previousAddress={}, isReconnect={}",
+                    serverId, address, previousAddress, address.equals(previousAddress));
+        }
         return true;
     }
 
@@ -102,6 +107,7 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
         if (ctx != null) {
             removePeerConnection(ctx, serverId, address);
         }
+        log.info("Closed the cluster connection to a peer that left or is unreachable. serverId={}, address={}", serverId, address);
         return true;
     }
 
@@ -147,7 +153,12 @@ public class BaseCachePeerServerDiscovery implements ICachePeerServerDiscovery {
                     connections.add(connection);
                 }
             } catch (Exception ex) {
-                log.warn("Failed to add lateral TCP peer connection. region=" + regionName + ", address=" + address, ex);
+                String msg = "Failed to add lateral TCP peer connection. serverId=" + serverId + ", region=" + regionName + ", address=" + tcpServer;
+                if (logThrottle.isDue(regionName + ":" + serverId, Instant.now())) {
+                    log.warn(msg, ex);
+                } else {
+                    log.debug(msg, ex);
+                }
                 connections.add(PeerConnection.FAILED);
             }
         }

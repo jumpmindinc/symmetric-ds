@@ -598,6 +598,10 @@ public class NodeCommunicationService extends AbstractService implements INodeCo
             }
             if (locked) {
                 touchNodeHostHeartbeat();
+            } else {
+                log.debug("Did not get the {} node communication lock for node '{}' queue '{}'. owner={}, lockTime={}",
+                        nodeCommunication.getCommunicationType(), nodeCommunication.getNodeId(), nodeCommunication.getQueue(), currentOwner,
+                        nodeCommunication.getLockTime());
             }
             return locked;
         } else {
@@ -692,7 +696,7 @@ public class NodeCommunicationService extends AbstractService implements INodeCo
                 log.info("Cleared {} node communication lock(s) held by server '{}'", count, serverId);
             }
         } catch (Exception e) {
-            log.debug("Could not clear node communication locks for server '{}': {}", serverId, e.getMessage());
+            log.warn("Could not clear the node communication locks held by server '" + serverId + "'. They remain until they expire", e);
         }
     }
 

@@ -25,6 +25,7 @@ import java.util.Set;
 
 import org.jumpmind.security.ISecurityService;
 import org.jumpmind.symmetric.ISymmetricEngine;
+import org.jumpmind.symmetric.model.NodeHost;
 import org.jumpmind.symmetric.service.IStartupParameterService;
 
 public interface IClusteredCacheManager {
@@ -58,6 +59,16 @@ public interface IClusteredCacheManager {
      * changes. Returns true if this changed the registration.
      */
     boolean announceDiscoveredPeer(String serverId, String address, Instant heartbeatTime, long staleThresholdMs);
+
+    /**
+     * Releases the locks held in this engine's database by a peer that stopped without this server ever receiving its heartbeat, for example the container that
+     * this server replaces. A peer is considered stopped when its SYM_NODE_HOST heartbeat stays unchanged for the stale threshold while it is also silent on
+     * the cluster network. Must be called repeatedly, because the heartbeat is compared with the one from earlier calls.
+     *
+     * @param isAddressReused
+     *            true when another server now uses the peer's address, so a working connection to that address says nothing about the peer
+     */
+    void releaseLocksOfSilentPeer(String engineName, NodeHost peer, boolean isAddressReused);
 
     Set<String> getActiveServerIds();
 

@@ -72,6 +72,8 @@ public class ClusterPartitionGenerator {
             try {
                 id = AppUtils.getHostName();
             } catch (Exception ex) {
+                log.warn("Unable to determine the host name, so this server uses the server ID 'unknown'. Set " + ServerConstants.CLUSTER_SERVER_ID
+                        + " to a different value on each cluster member", ex);
                 id = "unknown";
             }
         }
@@ -83,14 +85,18 @@ public class ClusterPartitionGenerator {
         String configuredId = StringUtils.left(readConfiguredPartitionId(startupParameterService), 60);
         if (StringUtils.isNotBlank(configuredId)) {
             writeClusterPartitionId(clusterPartitionIdFile, configuredId);
+            log.info("Using cluster partition ID {} from parameter {}", configuredId, ServerConstants.CLUSTER_PARTITION_ID);
             return configuredId;
         }
         String id = readClusterPartitionId(clusterPartitionIdFile);
         if (StringUtils.isNotBlank(id)) {
+            log.info("Using cluster partition ID {} saved by an earlier start in {}", id,
+                    clusterPartitionIdFile != null ? clusterPartitionIdFile : "the classpath");
             return id;
         }
         id = applyUuidMarker(UUID.randomUUID(), ServerConstants.PARTITION_ID_MARKER_AUTO).toString();
         writeClusterPartitionId(clusterPartitionIdFile, id);
+        log.info("Generated cluster partition ID {}. Set {} to the same value on all members of a cluster", id, ServerConstants.CLUSTER_PARTITION_ID);
         return id;
     }
 
@@ -128,7 +134,11 @@ public class ClusterPartitionGenerator {
             try (FileInputStream in = new FileInputStream(clusterPartitionIdFile)) {
                 return IOUtils.toString(in, Charset.defaultCharset()).trim();
             } catch (Exception ex) {
-                log.debug("Failed to load cluster partition id from file '" + clusterPartitionIdFile + "'", ex);
+                if (clusterPartitionIdFile.exists()) {
+                    log.warn("Failed to load cluster partition id from file '" + clusterPartitionIdFile + "'", ex);
+                } else {
+                    log.debug("Cluster partition id file '{}' does not exist yet", clusterPartitionIdFile);
+                }
                 return null;
             }
         }

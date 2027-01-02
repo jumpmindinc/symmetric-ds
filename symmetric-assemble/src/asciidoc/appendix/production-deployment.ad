@@ -125,7 +125,7 @@ An environment variable applies to every engine hosted by that server.
 |SYM_CLUSTER_PEER_STALE_MS
 |9000
 |No
-|A peer that sends no heartbeat for this long is treated as crashed, and its locks are released.
+|A peer that sends no heartbeat for this long is treated as crashed, and its locks are released. Must be at least twice `cluster.peer.heartbeat.ms`.
 
 |cluster.peer.obsolete.ms
 |SYM_CLUSTER_PEER_OBSOLETE_MS
@@ -194,13 +194,62 @@ Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db
 * Set `cluster.staging.enabled=true` and point `staging.dir` at the shared `tmp` volume.
 * Open TCP `cluster.jcs.port` (1101 by default) between containers, and route the load balancer to the HTTP(S) port (31415 by default).
 * Set `sync.url` to the load balancer URL, ending with `/sync/` and the engine name.
+* Allow enough time for a graceful shutdown, as described in <<Releasing Locks When a Container Stops>>.
 * Confirm the cluster formed: every member logs `Cluster peer heartbeat completed: Active peers=N (plus myself)`, where N is the number of members minus one.
 
+==== Releasing Locks When a Container Stops
+
+Jobs hold entries in the <<LOCK>> and <<NODE_COMMUNICATION>> tables while they run.
+How a container stops determines how soon another container can continue that work.
+
+[cols="2,4,2",options="header"]
+|===
+|How the container stops |What happens to its locks |Time until released
+
+|Graceful shutdown (`SIGTERM`)
+|Running jobs finish or are interrupted and release their locks. The container also tells its peers that it is leaving, and they clear any lock that remains. When no other member is running, the replacement clears any lock that remains.
+|During the shutdown
+
+|Ungraceful stop, with another member running
+|The other members stop receiving heartbeats and clear the locks.
+|`cluster.peer.stale.ms` (9 seconds by default)
+
+|Locks remain, and a replacement starts later
+|The replacement finds the stopped container in <<NODE_HOST>>, confirms that its heartbeat no longer changes, and clears the locks.
+|`cluster.peer.stale.ms` after the replacement starts, once its engine is running
+
+|Ungraceful stop, not detected by any member
+|The locks expire.
+|`cluster.lock.timeout.ms` (2 hours by default)
+|===
+
+Stop containers gracefully:
+
+* Send `SIGTERM` to the SymmetricDS process and wait for it to exit. The official images run it as process 1 with `bin/sym --container`, so it receives the signal directly. A custom entry point script must start it with `exec`.
+* Allow enough time before the container is killed. Docker waits 10 seconds by default and Kubernetes waits 30 seconds, which can be too short when large batches are in progress. Start with 60 seconds: `docker stop -t 60`, `stop_grace_period: 60s` in Docker Compose, `terminationGracePeriodSeconds: 60` in Kubernetes, or `stopTimeout: 60` in an Amazon ECS container definition.
+* Avoid `docker kill`, `docker rm -f` and `kubectl delete pod --force` for routine restarts, because they skip the graceful shutdown.
+
+Prepare for fast recovery when a container is stopped ungracefully:
+
+* Set `cluster.lock.enabled=true`, even for a single container that is replaced during deployments. Peers are not tracked without it.
+* Set the same `cluster.partition.id` on every member and on every replacement. The locks of a stopped container with a different value are kept until they expire.
+* Use `cluster.peer.discovery=db` unless the network supports multicast, so that members find each other through the runtime database.
+* Open TCP `cluster.jcs.port` (1101 by default) between all members. Members that cannot reach each other on this port do not receive leave messages, and detect a stopped peer only from the database.
+
+The log confirms the release with `stopped sending cluster heartbeats! Clearing its orphaned locks` or `left the cluster. Clearing its locks`.
+
 ==== Troubleshooting
+
+Messages about a lasting cluster problem are logged when it starts and then every 10 minutes. The repetitions in between are logged at debug level.
+To see every heartbeat, peer check and lock attempt, remove the comment around the cluster loggers in `conf/logback.xml` on each member.
+The change takes effect within about a minute without a restart. Debug logging writes many lines every few seconds, so turn it off after collecting the logs.
 
 [cols="1,1",options="header"]
 |===
 |Log message |Resolution
+
+|`Not queuing new loads because Sync Triggers is currently running`, repeated for more than a minute after a container was replaced
+|A stopped container may still hold the lock. Check `locking_server_id` in <<LOCK>>. If it names a stopped container, confirm that both containers use the same `cluster.partition.id`.
 
 |`cluster.lock.enabled is set to true in the engine properties, but this node actually started with value=false`
 |`cluster.lock.enabled` is set in an engine properties file. Move it to `conf/symmetric-server.properties` or `SYM_CLUSTER_LOCK_ENABLED`, and restart.
@@ -210,6 +259,24 @@ Recommended parameters: the base parameters, plus `SYM_CLUSTER_PEER_DISCOVERY=db
 
 |`Rejecting cluster peer due to partition ID mismatch`
 |Members generated different partition ids. Set the same `cluster.partition.id` on every member.
+
+|`is running and updates its database heartbeat, but its cluster messages do not arrive`
+|The network blocks the cluster port, or the peer registered an address that this server cannot reach. Open TCP `cluster.jcs.port` in both directions, and compare the address in the message with `ip_address` in <<NODE_HOST>>.
+
+|`This server cannot exchange messages with its cluster peers, because the cluster port 1101 could not be opened`
+|Another process on the same host uses the port. Stop it, or set a different `cluster.jcs.port` on all members, and restart.
+
+|`The clock of cluster peer X differs from the clock of this server`
+|Synchronize the clocks of all members, for example with NTP. A running peer can otherwise be treated as stopped, and its locks are cleared while it still works.
+
+|`Message rejected due to keystore fingerprint validation failure`
+|The peer uses a different `security/keystore` or a different SymmetricDS version. Give all members the same keystore and version, then restart the member that logged the message.
+
+|`cluster.peer.stale.ms=X is too short for cluster.peer.heartbeat.ms=Y`
+|Increase `cluster.peer.stale.ms` to at least two heartbeats. The default is three.
+
+|`Could not clear the cluster locks held by server` or `Could not clear the node communication locks held by server`
+|The database rejected the update, and the locks remain until they expire. Correct the database error that follows the message.
 
 |`Unsupported value for parameter cluster.peer.discovery`
 |Use `db`, `udp` or `static`. `udp` and `static` require SymmetricDS Pro.

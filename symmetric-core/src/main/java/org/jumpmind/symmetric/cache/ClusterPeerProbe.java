@@ -51,6 +51,8 @@ class ClusterPeerProbe {
 
     boolean isReachable(String serverId, String address, Instant heartbeatTime, long retryIntervalMs) {
         if (address == null || address.equals(ownAddress)) {
+            log.debug("Skipping cluster peer because its address is missing or is the address of this server. serverId={}, address={}, ownAddress={}",
+                    serverId, address, ownAddress);
             return false;
         }
         FailedProbe lastFailure = failedProbes.get(serverId);
@@ -60,7 +62,9 @@ class ClusterPeerProbe {
             return false;
         }
         if (isListening(address)) {
-            failedProbes.remove(serverId);
+            if (failedProbes.remove(serverId) != null) {
+                log.info("Cluster peer is reachable again. serverId={}, address={}:{}, lastHeartbeat={}", serverId, address, port, heartbeatTime);
+            }
             return true;
         }
         failedProbes.put(serverId, new FailedProbe(address, heartbeatTime, System.currentTimeMillis()));

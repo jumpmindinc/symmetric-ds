@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,9 +43,11 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -61,6 +64,7 @@ import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.IClusterCacheCoordinator.CacheCoordinatorNetworkSettings;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.common.ServerConstants;
+import org.jumpmind.symmetric.model.NodeHost;
 import org.jumpmind.symmetric.service.IClusterService;
 import org.jumpmind.symmetric.service.IDataService;
 import org.jumpmind.symmetric.service.INodeCommunicationService;
@@ -71,8 +75,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import ch.qos.logback.classic.Level;
+
 class ClusteredCacheManagerTest {
     private static final long STALE_THRESHOLD_MS = 9000L;
+    private static final Duration ACTIVE_PERIOD = Duration.ofMillis(400L);
     private static final String PEER_ADDRESS = "10.0.0.2";
     private static final String PEER_1 = "peer1";
     private static final String PEER_2 = "peer2";
@@ -157,6 +164,7 @@ class ClusteredCacheManagerTest {
         engineAndPeerStateMap.clear();
         peerWasPreviouslyAlive.clear();
         peerStatesMap.clear();
+        ((SilentPeerTracker) getField("silentPeerTracker")).removeNotSeenSince(Instant.MAX);
         Thread heartbeatThread = (Thread) getField("heartbeatThread");
         if (heartbeatThread != null && heartbeatThread.isAlive()) {
             heartbeatThread.interrupt();
@@ -165,6 +173,9 @@ class ClusteredCacheManagerTest {
             setField(fieldName, originalFieldValues.get(fieldName));
         }
         ((AtomicReference<ClusterPeerProbe>) getField("peerProbe")).set(originalPeerProbe);
+        Field throttledConditions = LogThrottle.class.getDeclaredField("lastLoggedTimes");
+        throttledConditions.setAccessible(true);
+        ((Map<?, ?>) throttledConditions.get(getField("logThrottle"))).clear();
     }
 
     private Object getField(String fieldName) throws Exception {
@@ -937,6 +948,238 @@ class ClusteredCacheManagerTest {
         when(mockProbe.isReachable(anyString(), anyString(), any(), anyLong()))
                 .thenAnswer(invocation -> probeResult.test(invocation.getArgument(0), invocation.getArgument(1)));
         ((AtomicReference<ClusterPeerProbe>) getField("peerProbe")).set(mockProbe);
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_unchangedHeartbeat_clearsLocksOnce() throws Exception {
+        prepareSilentPeerDetection(0L);
+        NodeHost peer = peerHost(PARTITION_ID);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peer, false);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peer, false);
+        verify(mockClusterService, times(1)).clearLocksForServer(PEER_1);
+        verify(mockNodeCommService, times(1)).clearLocksForServer(PEER_1);
+        assertFalse(peerStatesMap.get(PEER_1).alive());
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_heartbeatResumesAndStopsAgain_clearsLocksAgain() throws Exception {
+        prepareSilentPeerDetection(0L);
+        NodeHost peer = peerHost(PARTITION_ID);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peer, false);
+        peer.setHeartbeatTime(new Date(peer.getHeartbeatTime().getTime() + 3000L));
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peer, false);
+        verify(mockClusterService, times(2)).clearLocksForServer(PEER_1);
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_withinStaleThreshold_keepsLocks() throws Exception {
+        prepareSilentPeerDetection(STALE_THRESHOLD_MS);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        verify(mockClusterService, never()).clearLocksForServer(anyString());
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_peerSendsClusterMessages_keepsLocks() throws Exception {
+        prepareSilentPeerDetection(0L);
+        when(mockCoordinator.detectIfPeerIsStale(eq(PEER_1), anyLong())).thenReturn(false);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        verify(mockClusterService, never()).clearLocksForServer(anyString());
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_connectedPeer_keepsLocksUnlessAddressIsReused() throws Exception {
+        prepareSilentPeerDetection(0L);
+        when(mockCoordinator.isPeerConnected(PEER_1, PEER_ADDRESS)).thenReturn(true);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        verify(mockClusterService, never()).clearLocksForServer(anyString());
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), true);
+        verify(mockClusterService).clearLocksForServer(PEER_1);
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_missingOrDifferentPartition_keepsLocks() throws Exception {
+        prepareSilentPeerDetection(0L);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(null), false);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost("other-partition"), false);
+        verify(mockClusterService, never()).clearLocksForServer(anyString());
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_ownServer_keepsLocks() throws Exception {
+        prepareSilentPeerDetection(0L);
+        NodeHost ownHost = peerHost(PARTITION_ID);
+        ownHost.setHostName(MY_SERVER_ID);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, ownHost, false);
+        verify(mockClusterService, never()).clearLocksForServer(anyString());
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_localEngineStillStarting_clearsLocksAfterStart() throws Exception {
+        prepareSilentPeerDetection(0L);
+        when(mockEngine.isStarted()).thenReturn(false);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        verify(mockClusterService, never()).clearLocksForServer(anyString());
+        when(mockEngine.isStarted()).thenReturn(true);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        verify(mockClusterService).clearLocksForServer(PEER_1);
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_otherEngineOfPeer_keepsItsLocks() throws Exception {
+        IClusterService otherClusterService = mock(IClusterService.class);
+        when(mockEngine2.getClusterService()).thenReturn(otherClusterService);
+        prepareSilentPeerDetection(0L);
+        manager.registerEngine(mockEngine2, ClusteredEngineState.RUNNING);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        verify(mockClusterService).clearLocksForServer(PEER_1);
+        verify(otherClusterService, never()).clearLocksForServer(anyString());
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_peerAlreadyLeft_doesNotClearLocksAgain() throws Exception {
+        prepareSilentPeerDetection(STALE_THRESHOLD_MS);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        manager.onPeerLeft(PEER_1);
+        setField("currentStaleThresholdMs", 0L);
+        manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+        verify(mockClusterService, times(1)).clearLocksForServer(PEER_1);
+    }
+
+    @Test
+    void activePeerWithoutClusterMessages_isReportedOnceAsNetworkProblem() throws Exception {
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            Instant now = Instant.now();
+            sendActiveHeartbeats(now, Duration.ZERO, false);
+            sendActiveHeartbeats(now.plus(ACTIVE_PERIOD), Duration.ZERO, false);
+            assertEquals(1, logs.count(Level.WARN, "its cluster messages do not arrive"));
+            verify(mockClusterService, never()).clearLocksForServer(anyString());
+        }
+    }
+
+    @Test
+    void activePeerWithDifferentClock_isReportedAsClockProblem() throws Exception {
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            sendActiveHeartbeats(Instant.now(), Duration.ofSeconds(60L), true);
+            assertEquals(1, logs.count(Level.WARN, "The clock of cluster peer peer1 differs"));
+            assertEquals(0, logs.count(Level.WARN, "its cluster messages do not arrive"));
+        }
+    }
+
+    @Test
+    void activePeerWithClusterMessages_reportsRecoveryOnce() throws Exception {
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            Instant now = Instant.now();
+            sendActiveHeartbeats(now, Duration.ZERO, false);
+            sendActiveHeartbeats(now.plus(ACTIVE_PERIOD), Duration.ZERO, true);
+            sendActiveHeartbeats(now.plus(ACTIVE_PERIOD.multipliedBy(2)), Duration.ZERO, true);
+            assertEquals(1, logs.count(Level.INFO, "arrive on time again"));
+        }
+    }
+
+    @Test
+    void addPeer_partitionMismatch_warnsOnceAndRepeatsAtDebug() throws Exception {
+        setMyClusterPartitionId(PARTITION_ID);
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            assertFalse(manager.addPeer(PEER_1, Instant.now(), "other-partition"));
+            assertFalse(manager.addPeer(PEER_1, Instant.now(), "other-partition"));
+            assertEquals(1, logs.count(Level.WARN, "partition ID mismatch"));
+            assertEquals(1, logs.count(Level.DEBUG, "partition ID mismatch"));
+        }
+    }
+
+    @Test
+    void releaseLocksOfSilentPeer_logsEvidenceOnlyWhenLocksAreReleased() throws Exception {
+        prepareSilentPeerDetection(0L);
+        when(mockEngine.isStarted()).thenReturn(false);
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+            assertEquals(0, logs.count(Level.INFO, "Database heartbeat of cluster peer stopped"));
+            when(mockEngine.isStarted()).thenReturn(true);
+            manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+            manager.releaseLocksOfSilentPeer(ENGINE_1, peerHost(PARTITION_ID), false);
+            assertEquals(1, logs.count(Level.INFO, "Database heartbeat of cluster peer stopped"));
+        }
+    }
+
+    @Test
+    void lastingHeartbeatFailure_isRepeatedOnlyOncePerHeartbeatInterval() throws Exception {
+        setField("isClusterPeerListenerStarted", true);
+        setField("currentHeartbeatMs", 200L);
+        setField("heartbeatThread", null);
+        setMyClusterPartitionId(PARTITION_ID);
+        doThrow(new IllegalStateException("failure")).when(mockCoordinator).getObservedPeers();
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            long startTime = System.nanoTime();
+            manager.startClusterHeartbeatThread();
+            Thread thread = (Thread) getField("heartbeatThread");
+            verify(mockCoordinator, timeout(10_000L).atLeast(3)).getObservedPeers();
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
+            setField("isHeartbeatLoopRunning", false);
+            thread.join(2000L);
+            assertTrue(elapsedMs >= 400L, "three attempts took only " + elapsedMs + " ms");
+            assertTrue(logs.count(Level.ERROR, "Error in cluster peer heartbeat") >= 3);
+        }
+    }
+
+    @Test
+    void fatalHeartbeatError_isLoggedOnceAndEndsThread() throws Exception {
+        setField("isClusterPeerListenerStarted", true);
+        setField("heartbeatThread", null);
+        setMyClusterPartitionId(PARTITION_ID);
+        doThrow(new NoClassDefFoundError("failure")).when(mockCoordinator).getObservedPeers();
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            manager.startClusterHeartbeatThread();
+            Thread thread = (Thread) getField("heartbeatThread");
+            thread.join(10_000L);
+            assertFalse(thread.isAlive());
+            assertEquals(1, logs.count(Level.ERROR, "heartbeat thread ended because of a fatal error"));
+            assertEquals(0, logs.count(Level.ERROR, "Error in cluster peer heartbeat"));
+        }
+    }
+
+    @Test
+    void staleThresholdShorterThanTwoHeartbeats_warnsOnce() throws Exception {
+        Method method = ClusteredCacheManager.class.getDeclaredMethod("logShortStaleThreshold", long.class, long.class);
+        method.setAccessible(true);
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            method.invoke(manager, 3000L, 6000L);
+            assertEquals(0, logs.count(Level.WARN, "is too short"));
+            method.invoke(manager, 3000L, 5000L);
+            method.invoke(manager, 3000L, 5000L);
+            assertEquals(1, logs.count(Level.WARN, "is too short"));
+        }
+    }
+
+    private void sendActiveHeartbeats(Instant startTime, Duration clockDifference, boolean isSendingMessages) throws Exception {
+        prepareSilentPeerDetection(ACTIVE_PERIOD.toMillis() / 2);
+        NodeHost peer = peerHost(PARTITION_ID);
+        for (Instant now = startTime; now.isBefore(startTime.plus(ACTIVE_PERIOD)); now = now.plusMillis(20L)) {
+            Instant peerTime = now.minus(clockDifference);
+            peer.setHeartbeatTime(Date.from(peerTime));
+            when(mockCoordinator.getPeerStatusMessage(PEER_1)).thenReturn(isSendingMessages ? peerMessage(peerTime) : null);
+            manager.releaseLocksOfSilentPeer(ENGINE_1, peer, false, now);
+        }
+    }
+
+    private static ClusterServerStatusMessage peerMessage(Instant time) {
+        return new ClusterServerStatusMessage(ClusterServerStatusMessage.EVENT_PEER_HEARTBEAT, PEER_1, PARTITION_ID, 0L, time.toEpochMilli());
+    }
+
+    private void prepareSilentPeerDetection(long staleThresholdMs) throws Exception {
+        setMyClusterPartitionId(PARTITION_ID);
+        setField("currentStaleThresholdMs", staleThresholdMs);
+        when(mockCoordinator.detectIfPeerIsStale(eq(PEER_1), anyLong())).thenReturn(true);
+        manager.registerEngine(mockEngine, ClusteredEngineState.RUNNING);
+    }
+
+    private static NodeHost peerHost(String clusterPartitionId) {
+        NodeHost peer = new NodeHost();
+        peer.setHostName(PEER_1);
+        peer.setIpAddress(PEER_ADDRESS);
+        peer.setClusterPartitionId(clusterPartitionId);
+        peer.setHeartbeatTime(new Date(1_000_000L));
+        return peer;
     }
 
     @Test

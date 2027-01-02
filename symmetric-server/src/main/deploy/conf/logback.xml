@@ -38,6 +38,12 @@
     <logger name="sun.net.www.protocol.http.HttpURLConnection" level="ERROR" />
     <logger name="org.apache.commons.jcs3.auxiliary.lateral.LateralCache" level="OFF" />
 
+    <!-- Cluster peers, heartbeats and locks
+    <logger name="org.jumpmind.symmetric.cache" level="DEBUG" />
+    <logger name="com.jumpmind.symmetric.cache" level="DEBUG" />
+    <logger name="org.jumpmind.symmetric.service.impl.ClusterService" level="DEBUG" />
+    <logger name="org.jumpmind.symmetric.service.impl.NodeCommunicationService" level="DEBUG" />
+    -->
     <!-- SQL for all statements
     <logger name="org.jumpmind.db.sql" level="DEBUG" />
     -->
