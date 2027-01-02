@@ -62,6 +62,7 @@ public class SymRollingFileAppender extends RollingFileAppender<ILoggingEvent> {
 
     @Override
     protected void append(ILoggingEvent event) {
+        event = LogMaskingEvents.maskThrowable(event);
         if (!isDebugOrBelow(event)) {
             String key = toKey(event);
             if (key != null) {

@@ -25,6 +25,7 @@ import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.io.data.writer.AbstractDatabaseWriter.LoadStatus;
 import org.jumpmind.symmetric.io.data.writer.Conflict.DetectConflict;
+import org.jumpmind.util.LogData;
 import org.jumpmind.util.Statistics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -293,15 +294,15 @@ abstract public class AbstractDatabaseWriterConflictResolver implements IDatabas
                             lineNumber, writer.getTargetTable().getFullyQualifiedName() });
             String csvData = data.getCsvData(CsvData.ROW_DATA);
             if (StringUtils.isNotBlank(csvData)) {
-                log.debug("Row data: {}", csvData);
+                log.debug("Row data: {}", LogData.csv(csvData));
             }
             csvData = data.getCsvData(CsvData.OLD_DATA);
             if (StringUtils.isNotBlank(csvData)) {
-                log.debug("Old data: {}", csvData);
+                log.debug("Old data: {}", LogData.csv(csvData));
             }
             csvData = resolvedData != null ? resolvedData.getResolvedData() : null;
             if (StringUtils.isNotBlank(csvData)) {
-                log.debug("Resolve data: {}", csvData);
+                log.debug("Resolve data: {}", LogData.csv(csvData));
             }
         }
     }
@@ -314,15 +315,15 @@ abstract public class AbstractDatabaseWriterConflictResolver implements IDatabas
                             lineNumber, writer.getTargetTable().getFullyQualifiedName() });
             String csvData = data.getCsvData(CsvData.ROW_DATA);
             if (StringUtils.isNotBlank(csvData)) {
-                log.info("Row data: {}", csvData);
+                log.info("Row data: {}", LogData.csv(csvData));
             }
             csvData = data.getCsvData(CsvData.OLD_DATA);
             if (StringUtils.isNotBlank(csvData)) {
-                log.info("Old data: {}", csvData);
+                log.info("Old data: {}", LogData.csv(csvData));
             }
             csvData = resolvedData != null ? resolvedData.getResolvedData() : null;
             if (StringUtils.isNotBlank(csvData)) {
-                log.info("Resolve data: {}", csvData);
+                log.info("Resolve data: {}", LogData.csv(csvData));
             }
             log.info("Resolve Type: {}", conflict.getResolveType());
         }

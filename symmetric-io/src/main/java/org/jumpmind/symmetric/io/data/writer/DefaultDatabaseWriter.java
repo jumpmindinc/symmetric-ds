@@ -72,6 +72,8 @@ import org.jumpmind.symmetric.io.data.writer.Conflict.DetectConflict;
 import org.jumpmind.symmetric.io.data.writer.Conflict.DetectExpressionKey;
 import org.jumpmind.util.CollectionUtils;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -626,7 +628,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                 checkTargetTableHasColumns();
                 if (log.isDebugEnabled()) {
                     log.debug("Not running update for table {} with pk of {}.  There was no change to apply",
-                            targetTable.getFullyQualifiedName(), data.getCsvData(CsvData.PK_DATA));
+                            targetTable.getFullyQualifiedName(), LogData.csv(data.getCsvData(CsvData.PK_DATA)));
                 }
                 // There was no change to apply
                 return LoadStatus.SUCCESS;
@@ -772,10 +774,10 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                             commit(true, newTransaction);
                         }
                         newTransaction.prepare(sql);
-                        log.info("Running SQL event: {}", sql);
+                        log.info("Running SQL event: {}", sqlForLog(sql));
                         count += newTransaction.prepareAndExecute(sql);
                         if (log.isDebugEnabled()) {
-                            log.debug("{} rows updated when running: {}", count, sql);
+                            log.debug("{} rows updated when running: {}", count, sqlForLog(sql));
                         }
                     } else {
                         if (sql.matches(TRUNCATE_PATTERN) && getPlatform().getName().equals(DatabaseNamesConstants.DB2)) {
@@ -785,10 +787,10 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                             sql = replaceCteExpression(sql);
                         }
                         prepare(sql, data);
-                        log.info("Running SQL event: {}", sql);
+                        log.info("Running SQL event: {}", sqlForLog(sql));
                         count += prepareAndExecute(sql, data);
                         if (log.isDebugEnabled()) {
-                            log.debug("{} rows updated when running: {}", count, sql);
+                            log.debug("{} rows updated when running: {}", count, sqlForLog(sql));
                         }
                     }
                     Matcher alterMatcher = alterPattern.matcher(sql);
@@ -797,7 +799,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                         getTargetPlatform().resetCachedRelationModel();
                     }
                 } catch (Error ex) {
-                    log.error("Failed to run the following sql: {}", sql);
+                    log.error("Failed to run the following sql: {}", sqlForLog(sql));
                     if (newTransaction != null) {
                         newTransaction.rollback();
                     }
@@ -805,16 +807,16 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                         throw ex;
                     }
                 } catch (SqlException ex) {
-                    log.info("Attempting to correct SQL statement failure", ex);
+                    log.info("Attempting to correct SQL statement failure", LogMasking.safeThrowable(ex));
                     if (platform.getSqlTemplate().doesObjectAlreadyExist(ex)) {
                         String massagedSql = platform.massageForObjectAlreadyExists(sql);
                         if (!sql.equals(massagedSql)) {
                             if (massagedSql.contains("alter")) {
-                                log.info("Changing the following sql to an alter because the created object already exists: {}", sql);
+                                log.info("Changing the following sql to an alter because the created object already exists: {}", sqlForLog(sql));
                             } else if (massagedSql.contains("create or replace") || massagedSql.contains("create or alter")) {
-                                log.info("Changing the following sql to a create or replace because the created object already exists: {}", sql);
+                                log.info("Changing the following sql to a create or replace because the created object already exists: {}", sqlForLog(sql));
                             } else if (massagedSql.startsWith("drop")) {
-                                log.info("Dropping the object before running the following sql because the created object already exists: {}", sql);
+                                log.info("Dropping the object before running the following sql because the created object already exists: {}", sqlForLog(sql));
                             }
                             count = retryWithMassagedSql(massagedSql, newTransaction, data, captureChanges, count);
                         } else {
@@ -823,7 +825,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                     } else if (platform.getSqlTemplate().doesObjectNotExist(ex)) {
                         String upperSql = sql.trim().toUpperCase();
                         if (upperSql.startsWith("DROP") || (upperSql.startsWith("ALTER") && upperSql.contains("DROP"))) {
-                            log.info("Skipping the following sql because the dropped object does not exist: {}", sql);
+                            log.info("Skipping the following sql because the dropped object does not exist: {}", sqlForLog(sql));
                             if (newTransaction != null) {
                                 newTransaction.rollback();
                             } else if (transaction != null) {
@@ -832,7 +834,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                         } else {
                             String massagedSql = platform.massageForObjectDoesNotExist(sql);
                             if (!sql.equals(massagedSql)) {
-                                log.info("Changing the following sql to a create because the altered object does not exist: {}", sql);
+                                log.info("Changing the following sql to a create because the altered object does not exist: {}", sqlForLog(sql));
                                 count = retryWithMassagedSql(massagedSql, newTransaction, data, captureChanges, count);
                             } else {
                                 handleRuntimeException(ex, sql, newTransaction);
@@ -858,6 +860,11 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
         }
     }
 
+    /** A SQL event with its values masked when masking is on. The table is the one before the event in the batch, if there is one. */
+    private LogData sqlForLog(String sql) {
+        return LogData.sql(sql, sourceTable == null ? null : sourceTable.getFullyQualifiedName());
+    }
+
     private long retryWithMassagedSql(String sql, ISqlTransaction transaction, CsvData data, boolean captureChanges, long count) {
         try {
             if (captureChanges) {
@@ -868,11 +875,11 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                 }
                 transaction.prepare(sql);
                 if (log.isDebugEnabled()) {
-                    log.debug("About to run: {}", sql);
+                    log.debug("About to run: {}", sqlForLog(sql));
                 }
                 count += transaction.prepareAndExecute(sql);
                 if (log.isDebugEnabled()) {
-                    log.debug("{} rows updated when running: {}", count, sql);
+                    log.debug("{} rows updated when running: {}", count, sqlForLog(sql));
                 }
             } else {
                 if (this.transaction != null) {
@@ -880,15 +887,15 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                 }
                 prepare(sql, data);
                 if (log.isDebugEnabled()) {
-                    log.debug("About to run: {}", sql);
+                    log.debug("About to run: {}", sqlForLog(sql));
                 }
                 count += prepareAndExecute(sql, data);
                 if (log.isDebugEnabled()) {
-                    log.debug("{} rows updated when running: {}", count, sql);
+                    log.debug("{} rows updated when running: {}", count, sqlForLog(sql));
                 }
             }
         } catch (Error ex) {
-            log.error("Failed to run the following sql after changing it: {}", sql);
+            log.error("Failed to run the following sql after changing it: {}", sqlForLog(sql));
             if (transaction != null) {
                 transaction.rollback();
             }
@@ -902,7 +909,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
     }
 
     private void handleRuntimeException(RuntimeException ex, String sql, ISqlTransaction transaction) throws RuntimeException {
-        log.error("Failed to run the following sql: {}", sql);
+        log.error("Failed to run the following sql: {}", sqlForLog(sql));
         if (transaction != null) {
             transaction.rollback();
         }
@@ -1019,7 +1026,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
             if (writerSettings.isLogSqlParamsOnError()) {
                 failureMessage.append("Failed sql was: ");
                 String dynamicSQL = logSqlBuilder.buildDynamicSqlForLog(currentDmlStatement.getSql(), values, currentDmlStatement.getTypes());
-                failureMessage.append(dynamicSQL);
+                failureMessage.append(LogData.text(dynamicSQL));
                 failureMessage.append("\n");
                 shouldLogRawSql = !dynamicSQL.equals(currentDmlStatement.getSql());
             }
@@ -1052,7 +1059,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
         if (writerSettings.isLogSqlParamsOnError()) {
             data.writeCsvDataDetails(failureMessage);
         }
-        log.warn(failureMessage.toString(), e);
+        log.warn(failureMessage.toString(), LogMasking.safeThrowable(e));
     }
 
     protected void logDataTruncation(CsvData data, StringBuilder failureMessage) {
@@ -1066,7 +1073,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
                     failureMessage.append(" with size of: ");
                     failureMessage.append(Integer.parseInt(col.getSize()));
                     failureMessage.append(" failed to load data: ");
-                    failureMessage.append(rowData[rowIndex]);
+                    failureMessage.append(LogData.value(rowData[rowIndex]));
                     failureMessage.append("\n");
                 }
             }
@@ -1082,7 +1089,7 @@ public class DefaultDatabaseWriter extends AbstractDatabaseWriter {
         LogSqlBuilder logSqlBuilder = new LogSqlBuilder();
         for (int i = 0; i < dmlValues.length; i++) {
             int type = i < types.length ? types[i] : -9999;
-            buff.append(logSqlBuilder.formatValue(dmlValues[i], type));
+            buff.append(LogData.value(logSqlBuilder.formatValue(dmlValues[i], type)));
             if (i < dmlValues.length - 1) {
                 buff.append(", ");
             }

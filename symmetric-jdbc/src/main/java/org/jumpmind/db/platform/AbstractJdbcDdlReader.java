@@ -98,6 +98,7 @@ import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.db.sql.mapper.RowMapper;
 import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.db.util.TableRow;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1851,7 +1852,7 @@ public abstract class AbstractJdbcDdlReader implements IDdlReader {
                                         }
                                         TableRow foreignTableRow = new TableRow(foreignTable, row, whereSql, referenceColumnName, fk.getName());
                                         fkDepList.add(foreignTableRow);
-                                        log.debug("Add foreign table reference '{}' whereSql='{}'", foreignTable.getName(), whereSql);
+                                        log.debug("Add foreign table reference '{}' whereSql='{}'", foreignTable.getName(), LogData.text(whereSql));
                                     }
                                 }
                             } else {
@@ -1910,7 +1911,7 @@ public abstract class AbstractJdbcDdlReader implements IDdlReader {
                             Map<String, Object> values = platform.getSqlTemplateDirty().queryForMap(selectSt.getSql(), keys);
                             if (values == null) {
                                 log.info("Unable to find missing foreign key data for table '{}', parent data not found.  Using sql='{}' with keys '{}'",
-                                        foreignTable.getName(), selectSt.getSql(), keys);
+                                        foreignTable.getName(), selectSt.getSql(), LogData.values(keys));
                             } else {
                                 foreignRow.putAll(values);
                             }
@@ -1918,7 +1919,7 @@ public abstract class AbstractJdbcDdlReader implements IDdlReader {
                             if (!fkDepList.contains(foreignTableRow)) {
                                 fkDepList.add(foreignTableRow);
                             }
-                            log.debug("Add foreign table reference '{}' whereSql='{}'", foreignTable.getName(), whereSql);
+                            log.debug("Add foreign table reference '{}' whereSql='{}'", foreignTable.getName(), LogData.text(whereSql));
                         } else {
                             log.info("The foreign table reference was null for {}", foreignTable.getName());
                         }

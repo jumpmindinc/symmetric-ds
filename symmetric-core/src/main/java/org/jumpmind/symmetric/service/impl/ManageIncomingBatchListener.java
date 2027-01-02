@@ -67,6 +67,7 @@ import org.jumpmind.symmetric.service.IParameterService;
 import org.jumpmind.symmetric.statistic.IStatisticManager;
 import org.jumpmind.symmetric.transport.TransportException;
 import org.jumpmind.util.ExceptionUtils;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -187,7 +188,7 @@ class ManageIncomingBatchListener implements IDataProcessorListener {
                 }
             }
         } catch (Exception ex) {
-            log.error("", ex);
+            log.error("", LogMasking.safeThrowable(ex));
         }
     }
 
@@ -201,8 +202,9 @@ class ManageIncomingBatchListener implements IDataProcessorListener {
             }
             if (context.get(ContextConstants.CONTEXT_BULK_WRITER_TO_USE) != null && context.get(ContextConstants.CONTEXT_BULK_WRITER_TO_USE).equals("bulk")) {
                 currentBatch.setBulkLoaderFlag(false);
-                log.info("Bulk loading failed for this batch " + context.getBatch().getBatchId() + ", falling back to default loading. (" + ex + ")");
-                log.debug("Bulk loading error.", ex);
+                log.info("Bulk loading failed for this batch " + context.getBatch().getBatchId() + ", falling back to default loading. (" + ex.getClass()
+                        .getName() + ": " + LogMasking.safeMessage(ex) + ")");
+                log.debug("Bulk loading error.", LogMasking.safeThrowable(ex));
             } else {
                 /*
                  * Reread batch to make sure it wasn't set to IG or OK
@@ -222,7 +224,7 @@ class ManageIncomingBatchListener implements IDataProcessorListener {
                     statisticManager.incrementDataLoadedErrors(this.currentBatch.getChannelId(), 1);
                 } else {
                     log.error("An error caused a batch to fail without attempting to load data for batch " +
-                            (batch != null ? batch.getNodeBatchId() : "?"), ex);
+                            (batch != null ? batch.getNodeBatchId() : "?"), LogMasking.safeThrowable(ex));
                 }
                 enableSyncTriggers(context);
                 if (ex instanceof CancellationException) {
@@ -234,18 +236,18 @@ class ManageIncomingBatchListener implements IDataProcessorListener {
                     if (isNewErrorForCurrentBatch) {
                         suppressError();
                     } else {
-                        log.error(String.format("Failed to parse batch %s", this.currentBatch.getNodeBatchId()), ex);
+                        log.error(String.format("Failed to parse batch %s", this.currentBatch.getNodeBatchId()), LogMasking.safeThrowable(ex));
                     }
                 } else if (ex instanceof IOException || ex instanceof TransportException
                         || ex instanceof IoException) {
-                    log.warn("Failed to load batch " + this.currentBatch.getNodeBatchId(), ex);
+                    log.warn("Failed to load batch " + this.currentBatch.getNodeBatchId(), LogMasking.safeThrowable(ex));
                     this.currentBatch.setSqlMessage(ex);
                 } else {
                     SQLException se = ExceptionUtils.unwrapSqlException(ex);
                     if (ex instanceof ConflictException) {
                         this.currentBatch.setSqlMessage(ex);
                         if (se != null && isNotBlank(se.getMessage())) {
-                            this.currentBatch.setSqlMessage(this.currentBatch.getSqlMessage() + " " + se.getMessage());
+                            this.currentBatch.setSqlMessage(this.currentBatch.getSqlMessage() + " " + LogMasking.safeMessage(se));
                         }
                         this.currentBatch.setSqlState(ErrorConstants.CONFLICT_STATE);
                         this.currentBatch.setSqlCode(ErrorConstants.CONFLICT_CODE);
@@ -284,7 +286,7 @@ class ManageIncomingBatchListener implements IDataProcessorListener {
                                     this.currentBatch.getSqlCode() == ErrorConstants.CONFLICT_CODE))) {
                         suppressError();
                     } else {
-                        log.error(String.format("Failed to load batch %s", this.currentBatch.getNodeBatchId()), ex);
+                        log.error(String.format("Failed to load batch %s", this.currentBatch.getNodeBatchId()), LogMasking.safeThrowable(ex));
                     }
                 }
                 ISqlTransaction transaction = context.findSymmetricTransaction(engine.getTablePrefix());
@@ -362,7 +364,7 @@ class ManageIncomingBatchListener implements IDataProcessorListener {
             }
         } catch (Throwable e) {
             log.error("Failed to record status of batch " + (this.currentBatch != null ? this.currentBatch.getNodeBatchId()
-                    : context.getBatch().getNodeBatchId()), e);
+                    : context.getBatch().getNodeBatchId()), LogMasking.safeThrowable(e));
         }
     }
 

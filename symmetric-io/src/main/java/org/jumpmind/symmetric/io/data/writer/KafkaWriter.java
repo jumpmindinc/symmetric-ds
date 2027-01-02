@@ -63,6 +63,7 @@ import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.DataContext;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
@@ -289,7 +290,7 @@ public class KafkaWriter extends DynamicDefaultDatabaseWriter {
                                     try {
                                         date = DateUtils.parseDate(rowData[i], parseDatePatterns);
                                     } catch (Exception e) {
-                                        log.debug(rowData[i] + " was not a recognized date format so treating it as a long.");
+                                        log.debug("{} was not a recognized date format so treating it as a long.", LogData.value(rowData[i]));
                                     }
                                     if (allowedProperties.contains(colName)) {
                                         BeanUtils.setProperty(pojo, colName, date != null ? date.getTime() : rowData[i]);
@@ -332,7 +333,7 @@ public class KafkaWriter extends DynamicDefaultDatabaseWriter {
                     dataCollection.add(columnRecord);
                     if (log.isDebugEnabled()) {
                         log.debug("Appending to Avro record for table {} column {}={} eventType {}",
-                                tableName, table.getColumnNames()[i], rowData[i], data.getDataEventType().toString());
+                                tableName, table.getColumnNames()[i], LogData.value(rowData[i]), data.getDataEventType().toString());
                     }
                 }
                 avroRecord.put("data", dataCollection);
@@ -588,7 +589,7 @@ public class KafkaWriter extends DynamicDefaultDatabaseWriter {
     }
 
     public void sendKafkaMessage(ProducerRecord<String, Object> record) {
-        log.debug("Sending message (topic={}) (key={}) {}", record.topic(), record.key(), record.value());
+        log.debug("Sending message (topic={}) (key={}) {}", record.topic(), LogData.value(record.key()), LogData.value(record.value()));
         kafkaProducer.send(record);
     }
 
@@ -766,7 +767,7 @@ public class KafkaWriter extends DynamicDefaultDatabaseWriter {
                                         try {
                                             date = DateUtils.parseDate(rowData[i], parseDatePatterns);
                                         } catch (Exception e) {
-                                            log.debug(rowData[i] + " was not a recognized date format so treating it as a long.");
+                                            log.debug("{} was not a recognized date format so treating it as a long.", LogData.value(rowData[i]));
                                         }
                                         if (allowedProperties.contains(colName)) {
                                             BeanUtils.setProperty(pojo, colName, date != null ? date.getTime() : rowData[i]);
@@ -790,7 +791,7 @@ public class KafkaWriter extends DynamicDefaultDatabaseWriter {
                                         try {
                                             date = DateUtils.parseDate(rowData[i], parseDatePatterns);
                                         } catch (Exception e) {
-                                            log.debug(rowData[i] + " was not a recognized date format so treating it as a long.");
+                                            log.debug("{} was not a recognized date format so treating it as a long.", LogData.value(rowData[i]));
                                         }
                                         if (allowedProperties.contains(colName)) {
                                             BeanUtils.setProperty(pojo, colName, date != null ? date.getTime() : rowData[i]);

@@ -42,6 +42,7 @@ import org.jumpmind.db.model.TypeMap;
 import org.jumpmind.db.platform.DatabaseInfo;
 import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -458,8 +459,7 @@ public class DmlStatement {
                         value = escapeText(value);
                         newSql = newSql.replaceFirst(regex, quote + Matcher.quoteReplacement(value) + quote);
                     } catch (RuntimeException ex) {
-                        log.error("Failed to replace ? in {" + sql + "} with " + name + "="
-                                + row.getString(name));
+                        log.error("Failed to replace ? in {{}} with {}={}", sql, name, LogData.value(row.getString(name)));
                         throw ex;
                     }
                 } else if (column.isTimestampWithTimezone()) {
@@ -508,7 +508,7 @@ public class DmlStatement {
             }
         }
         newSql = newSql.replace(QUESTION_MARK, "?");
-        log.debug("Final SQL " + newSql);
+        log.debug("Final SQL {}", LogData.sql(newSql, tableName));
         return newSql + databaseInfo.getSqlCommandDelimiter();
     }
 

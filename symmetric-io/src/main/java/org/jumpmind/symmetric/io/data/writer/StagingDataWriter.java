@@ -33,6 +33,7 @@ import org.jumpmind.symmetric.io.stage.IStagedResource;
 import org.jumpmind.symmetric.io.stage.IStagedResource.State;
 import org.jumpmind.symmetric.io.stage.IStagingManager;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 
 public class StagingDataWriter extends AbstractProtocolDataWriter {
     private IStagingManager stagingManager;
@@ -104,7 +105,7 @@ public class StagingDataWriter extends AbstractProtocolDataWriter {
     @Override
     protected void print(Batch batch, String data) {
         if (log.isDebugEnabled() && data != null) {
-            log.debug("Writing staging data: {}", FormatUtils.abbreviateForLogging(data));
+            log.debug("Writing staging data: {}", LogData.text(FormatUtils.abbreviateForLogging(data)));
         }
         IStagedResource resource = getStagedResource(batch);
         BufferedWriter writer = resource.getWriter(memoryThresholdInBytes);

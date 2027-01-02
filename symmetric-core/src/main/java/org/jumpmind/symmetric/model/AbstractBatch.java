@@ -30,6 +30,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.jumpmind.symmetric.io.data.Batch;
 import org.jumpmind.symmetric.io.data.DataEventType;
+import org.jumpmind.util.LogMasking;
 
 public class AbstractBatch implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -315,7 +316,11 @@ public class AbstractBatch implements Serializable {
     }
 
     public void setSqlMessage(Throwable t) {
-        this.sqlMessage = t.getMessage();
+        if (t == null) {
+            this.sqlMessage = null;
+            return;
+        }
+        this.sqlMessage = LogMasking.safeMessage(t);
         if (this.sqlMessage == null) {
             this.sqlMessage = t.getClass().getName();
         }

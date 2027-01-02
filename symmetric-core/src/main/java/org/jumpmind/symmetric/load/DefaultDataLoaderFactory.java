@@ -67,6 +67,7 @@ import org.jumpmind.symmetric.model.Channel;
 import org.jumpmind.symmetric.model.Data;
 import org.jumpmind.symmetric.model.Trigger;
 import org.jumpmind.symmetric.model.TriggerHistory;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -283,7 +284,7 @@ public class DefaultDataLoaderFactory extends AbstractDataLoaderFactory implemen
                         d.setChannelId(trigger.getChannelId());
                         d.setSourceNodeId(data.getAttribute(CsvData.ATTRIBUTE_SOURCE_NODE_ID));
                         d.setCreateTime(new Date());
-                        log.debug("Capturing delete of missing row with pk data of {}", d.getPkData());
+                        log.debug("Capturing delete of missing row with pk data of {}", LogData.csv(d.getPkData()));
                         engine.getDataService().insertData(writer.getContext().findTransaction(), d);
                     }
                 }

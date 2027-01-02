@@ -33,6 +33,8 @@ import java.util.Map;
 
 import org.jumpmind.db.model.Column;
 import org.jumpmind.db.model.Table;
+import org.jumpmind.util.LogMasking;
+import org.jumpmind.util.TestMaskers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -289,6 +291,21 @@ class CsvDataTest {
         StringBuilder message = new StringBuilder();
         data.writeCsvDataDetails(message);
         assertEquals("Failed pk data was: \"1\"\nFailed row data was: \"1\",\"widget\"\nFailed old data was: \"1\",\"gadget\"\n", message.toString());
+    }
+
+    @Test
+    void testWriteCsvDataDetails_hasNoValuesWhenMaskingIsOn() {
+        data.putCsvData(CsvData.PK_DATA, "\"1\",\"pk-secret\"");
+        data.putCsvData(CsvData.ROW_DATA, "\"1\",\"widget-secret\"");
+        data.putCsvData(CsvData.OLD_DATA, "\"1\",\"gadget-secret\"");
+        LogMasking.install("CsvDataTest", TestMaskers.STARS);
+        try {
+            StringBuilder message = new StringBuilder();
+            data.writeCsvDataDetails(message);
+            assertEquals("Failed pk data was: ********\nFailed row data was: ********\nFailed old data was: ********\n", message.toString());
+        } finally {
+            LogMasking.disable("CsvDataTest");
+        }
     }
 
     @Test

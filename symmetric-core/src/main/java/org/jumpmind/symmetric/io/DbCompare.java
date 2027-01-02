@@ -54,6 +54,7 @@ import org.jumpmind.symmetric.io.DbCompareReport.TableReport;
 import org.jumpmind.symmetric.model.TriggerHistory;
 import org.jumpmind.symmetric.model.TriggerRouter;
 import org.jumpmind.symmetric.service.impl.TransformService.TransformTableNodeGroupLink;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -103,7 +104,7 @@ public class DbCompare {
                 report.printTableReport(tableReport, System.out);
             } catch (Exception e) {
                 log.error("Exception while comparing " + tables.getSourceTable() +
-                        " to " + tables.getTargetTable(), e);
+                        " to " + tables.getTargetTable(), LogMasking.safeThrowable(e));
             }
         }
         report.printReportFooter(System.out);

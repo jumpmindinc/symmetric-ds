@@ -46,7 +46,8 @@ public class LogSummaryAppender extends AppenderBase<ILoggingEvent> {
     }
 
     @Override
-    protected void append(ILoggingEvent event) {
+    protected void append(ILoggingEvent loggedEvent) {
+        ILoggingEvent event = LogMaskingEvents.maskThrowable(loggedEvent);
         Map<String, Map<String, LogSummary>> summaries = null;
         if (event.getLevel() == Level.ERROR) {
             summaries = errorsByEngineByMessage;

@@ -29,10 +29,40 @@ import org.jumpmind.symmetric.io.data.CsvConstants;
 import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.DataContext;
 import org.jumpmind.symmetric.io.data.DataEventType;
+import org.jumpmind.symmetric.io.data.ProtocolException;
 import org.jumpmind.symmetric.io.data.Batch.BatchType;
+import org.jumpmind.util.LogMasking;
+import org.jumpmind.util.TestMaskers;
 import org.junit.jupiter.api.Test;
 
 class ProtocolDataReaderTest {
+    @Test
+    void testInvalidUpdateDoesNotLogTheRowWhenMaskingIsOn() {
+        LogMasking.install("ProtocolDataReaderTest", TestMaskers.STARS);
+        try {
+            ProtocolException error = assertThrows(ProtocolException.class, () -> readUpdateWithTooFewColumns());
+            assertFalse(error.getMessage().contains("TOPSECRET"), error.getMessage());
+            assertTrue(error.getMessage().contains("Invalid state while parsing csv data"), error.getMessage());
+        } finally {
+            LogMasking.disable("ProtocolDataReaderTest");
+        }
+        ProtocolException unmasked = assertThrows(ProtocolException.class, () -> readUpdateWithTooFewColumns());
+        assertTrue(unmasked.getMessage().contains("TOPSECRET"), unmasked.getMessage());
+    }
+
+    private void readUpdateWithTooFewColumns() {
+        StringBuilder builder = beginCsv("055");
+        beginBatch(builder, 123, "nbc");
+        putTableN(builder, 1, true);
+        builder.append("update,\"TOPSECRET-value\"\n");
+        endCsv(builder);
+        ProtocolDataReader reader = new ProtocolDataReader(BatchType.LOAD, "test", builder);
+        reader.open(new DataContext(reader));
+        reader.nextBatch();
+        reader.nextRelation();
+        reader.nextData();
+    }
+
     @Test
     void testSimpleRead() {
         String nodeId = "055";

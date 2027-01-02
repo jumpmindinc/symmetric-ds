@@ -26,6 +26,7 @@ import java.util.List;
 
 import org.jumpmind.db.sql.LogSqlBuilder;
 import org.jumpmind.properties.TypedProperties;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -83,10 +84,10 @@ public class StatementInterceptor extends WrapperInterceptor {
     }
 
     public void preparedStatementExecute(String methodName, long elapsed, String sql) {
-        log.info("PreparedStatement." + methodName + " (" + elapsed + "ms.) " + sql);
+        log.info("PreparedStatement.{} ({}ms.) {}", methodName, elapsed, LogData.sql(sql, null));
     }
 
     public void statementExecute(String methodName, long elapsed, Object... parameters) {
-        log.info("Statement." + methodName + " (" + elapsed + "ms.) " + Arrays.toString(parameters));
+        log.info("Statement.{} ({}ms.) {}", methodName, elapsed, LogData.text(Arrays.toString(parameters)));
     }
 }

@@ -34,6 +34,7 @@ import org.jumpmind.db.sql.DmlStatement.DmlType;
 import org.jumpmind.db.sql.Row;
 import org.jumpmind.db.util.BinaryEncoding;
 import org.jumpmind.symmetric.ISymmetricEngine;
+import org.jumpmind.util.LogMasking;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -89,7 +90,7 @@ public class DbCompareDiffWriter {
         } catch (RuntimeException e) {
             error = true;
             throwable = e;
-            log.error(e.getMessage(), e);
+            log.error(LogMasking.safeMessage(e), LogMasking.safeThrowable(e));
             if (!isContinueAfterError()) {
                 throw e;
             }
@@ -160,7 +161,7 @@ public class DbCompareDiffWriter {
         } catch (RuntimeException e) {
             error = true;
             throwable = e;
-            log.error(e.getMessage(), e);
+            log.error(LogMasking.safeMessage(e), LogMasking.safeThrowable(e));
             if (!isContinueAfterError()) {
                 throw e;
             }
@@ -226,7 +227,7 @@ public class DbCompareDiffWriter {
         } catch (RuntimeException e) {
             error = true;
             throwable = e;
-            log.error(e.getMessage(), e);
+            log.error(LogMasking.safeMessage(e), LogMasking.safeThrowable(e));
             if (!isContinueAfterError()) {
                 throw e;
             }

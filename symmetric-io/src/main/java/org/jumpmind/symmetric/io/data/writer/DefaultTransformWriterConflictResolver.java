@@ -27,6 +27,7 @@ import org.jumpmind.db.model.Table;
 import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.symmetric.io.data.transform.TransformedData;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -78,8 +79,8 @@ public class DefaultTransformWriterConflictResolver extends DefaultDatabaseWrite
                     log.warn("The attempt to retransform resulted in more than one transform.  We tried to choose one "
                             + "by matching on the ordered key values, but could not find a match.  Please check that the "
                             + "transformation is configured so that it will return keys in the same order regardless of DML type.  "
-                            + "The original key values that we tried to match on were: {}"
-                            + ArrayUtils.toString(transformedData.getKeyValues()));
+                            + "The original key values that we tried to match on were: {}",
+                            LogData.text(ArrayUtils.toString(transformedData.getKeyValues())));
                 }
             }
         } else {

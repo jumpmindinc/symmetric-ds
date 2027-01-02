@@ -45,6 +45,8 @@ import org.h2.jdbc.JdbcClob;
 import org.jumpmind.db.sql.SqlUtils;
 import org.jumpmind.symmetric.db.h2.H2Trigger;
 import org.jumpmind.symmetric.db.hsqldb.HsqlDbTrigger;
+import org.jumpmind.util.LogData;
+import org.jumpmind.util.LogMasking;
 
 /**
  * An implementation of logic that can be used in Java database triggers to capture data for SymmetricDS.
@@ -111,12 +113,12 @@ abstract public class AbstractEmbeddedTrigger {
                 stmt.executeUpdate(sql);
             }
         } catch (SQLException ex) {
-            System.err.println("This sql failed: " + sql);
+            System.err.println("This sql failed: " + LogData.sql(sql, null));
             Throwable rootException = ex;
             while (rootException.getCause() != null && !rootException.getCause().equals(ex)) {
                 rootException = ex.getCause();
             }
-            rootException.printStackTrace();
+            LogMasking.safeThrowable(rootException).printStackTrace();
             throw ex;
         }
     }

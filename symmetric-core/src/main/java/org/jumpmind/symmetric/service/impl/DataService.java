@@ -124,6 +124,7 @@ import org.jumpmind.symmetric.service.ITriggerRouterService;
 import org.jumpmind.symmetric.service.impl.TransformService.TransformTableNodeGroupLink;
 import org.jumpmind.util.ExceptionUtils;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 
 /**
  * @see IDataService
@@ -2990,7 +2991,7 @@ public class DataService extends AbstractService implements IDataService {
                                     + "nodeId {} catalog '{}' schema '{}' foreign table name '{}' fk name '{}' where sql '{}' "
                                     + "to correct table '{}' for column '{}'",
                             sourceNodeId, catalog, schema, foreignTable.getName(), foreignTableRow.getFkName(),
-                            foreignTableRow.getWhereSql(), localTable.getName(), foreignTableRow.getReferenceColumnName());
+                            LogData.text(foreignTableRow.getWhereSql()), localTable.getName(), foreignTableRow.getReferenceColumnName());
                     for (Node targetNode : targetNodes) {
                         script.append("engine.getDataService().reloadTableImmediate(\"" + targetNode.getNodeId() + "\", " +
                                 (catalog == null ? catalog : "\"" + catalog + "\"") + ", " +
@@ -3020,7 +3021,7 @@ public class DataService extends AbstractService implements IDataService {
                 + engine.getNodeId() + "\", " + rowNumber + ", " + rowData + "); } catch (Exception e) { }";
         if (log.isDebugEnabled()) {
             log.debug("Requesting missing foreign key rows for batch {}-{} row {} for table {} row data {}", sourceNodeId, batchId, rowNumber,
-                    table.getFullyQualifiedName(), data.getCsvData(CsvData.ROW_DATA));
+                    table.getFullyQualifiedName(), LogData.csv(data.getCsvData(CsvData.ROW_DATA)));
         } else {
             log.info("Requesting missing foreign key rows for batch {}-{} row {} for table {}", sourceNodeId, batchId, rowNumber,
                     table.getFullyQualifiedName());
@@ -3121,7 +3122,7 @@ public class DataService extends AbstractService implements IDataService {
                     if (log.isInfoEnabled()) {
                         log.info("Issuing foreign key correction for batch {} table {}: foreign table '{}' column '{}' fk name '{}' where '{}'",
                                 batchName, data.getTableName(), SchemaObject.getFullyQualifiedName(catalog, schema, foreignTable.getName()),
-                                foreignTableRow.getReferenceColumnName(), foreignTableRow.getFkName(), foreignTableRow.getWhereSql());
+                                foreignTableRow.getReferenceColumnName(), foreignTableRow.getFkName(), LogData.text(foreignTableRow.getWhereSql()));
                     }
                     try {
                         reloadTableImmediate(nodeId, catalog, schema, foreignTable.getName(), foreignTableRow.getWhereSql(),

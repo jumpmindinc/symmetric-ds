@@ -25,7 +25,13 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.jumpmind.db.util.BinaryEncoding;
+import org.jumpmind.util.LogMasking;
+import org.jumpmind.util.LogOutputCapture;
+import org.jumpmind.util.TestMaskers;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
 import org.jumpmind.db.io.DatabaseXmlUtil;
 import org.jumpmind.db.model.*;
 import org.apache.commons.lang3.NotImplementedException;
@@ -535,5 +541,44 @@ public class DmlStatementTest {
     private static DmlStatement buildDml(DmlType type, Column[] keys, Column[] columns) {
         DmlStatementOptions options = new DmlStatementOptions(type, "test_table").keys(keys).columns(columns);
         return new DmlStatement(options);
+    }
+
+    @Test
+    void testBuildDynamicSql_logsTheFinalSqlWithoutTheValuesWhenMaskingIsOn() {
+        LogMasking.install("DmlStatementTest", TestMaskers.STARS);
+        try (LogOutputCapture log = LogOutputCapture.start()) {
+            buildDynamicInsertWithValue("TOPSECRET-value");
+            assertTrue(log.text().contains("Final SQL insert"), log.text());
+            assertFalse(log.text().contains("TOPSECRET"), log.text());
+        } finally {
+            LogMasking.disable("DmlStatementTest");
+        }
+    }
+
+    @Test
+    void testBuildDynamicSql_logsTheFinalSqlAsItIsWhenMaskingIsOff() {
+        try (LogOutputCapture log = LogOutputCapture.start()) {
+            buildDynamicInsertWithValue("TOPSECRET-value");
+            assertTrue(log.text().contains("TOPSECRET-value"), log.text());
+        }
+    }
+
+    /** The test logging configuration keeps this logger above debug, so the level is set for the duration of a call. */
+    private void buildDynamicInsertWithValue(String value) {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(DmlStatement.class);
+        Level original = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        try {
+            buildDynamicInsert(value);
+        } finally {
+            logger.setLevel(original);
+        }
+    }
+
+    private void buildDynamicInsert(String value) {
+        DmlStatement dml = buildDml(DmlType.INSERT, null, new Column[] { column("name", Types.VARCHAR) });
+        Row row = new Row(1);
+        row.put("name", value);
+        dml.buildDynamicSql(BinaryEncoding.HEX, row, false, true);
     }
 }

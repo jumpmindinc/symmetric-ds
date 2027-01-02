@@ -23,7 +23,6 @@ package org.jumpmind.symmetric.io.data.writer;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
@@ -62,6 +61,7 @@ import org.jumpmind.symmetric.io.data.CsvData;
 import org.jumpmind.symmetric.io.data.CsvUtils;
 import org.jumpmind.symmetric.io.data.DataEventType;
 import org.jumpmind.util.FormatUtils;
+import org.jumpmind.util.LogData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -112,7 +112,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
                 loadingTs = databaseWriter.getPlatform().parseDate(Types.VARCHAR, (String) values[0], false);
             } else {
                 throw new ParseException("Could not parse " + columnName + " with a value of "
-                        + loadingStr + " for purposes of conflict detection");
+                        + LogData.value(loadingStr) + " for purposes of conflict detection");
             }
         }
         return existingTs == null || (loadingTs != null && loadingTs.compareTo(existingTs) > 0);
@@ -133,7 +133,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
         boolean isWinnerByUk = true;
         if (loadingTs != null) {
             if (log.isDebugEnabled()) {
-                log.debug("Finding last capture time for table {} with pk of {}", targetTable.getName(), ArrayUtils.toString(pkData));
+                log.debug("Finding last capture time for table {} with pk of {}", targetTable.getName(), LogData.text(ArrayUtils.toString(pkData)));
             }
             if (databaseWriter.getPlatform(targetTable).supportsMultiThreadedTransactions() &&
                     (!databaseWriter.getPlatform().getDatabaseInfo().isRequiresSavePointsInTransaction() ||
@@ -167,7 +167,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
                     "and (source_node_id is null or source_node_id != ?) order by create_time desc";
             Object[] args = new Object[] { tableName != null ? tableName : targetTable.getName(), pkCsv + "%", pkCsv, loadingTs,
                     writer.getBatch().getSourceNodeId() };
-            log.debug("Querying capture time for CSV {}", pkCsv);
+            log.debug("Querying capture time for CSV {}", LogData.csv(pkCsv));
             Row row = null;
             if (databaseWriter.isLoadOnly() || databaseWriter.getPlatform(databaseWriter.getTablePrefix()).supportsMultiThreadedTransactions()) {
                 // we may have waited for another transaction to commit, so query with a new transaction
@@ -199,7 +199,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
         if (log.isDebugEnabled()) {
             log.debug("{} row from batch {} with local time of {} and remote time of {} for table {} and pk of {}",
                     isWinner ? "Winning" : "Losing", writer.getContext().getBatch().getNodeBatchId(),
-                    existingTs, loadingTs, targetTable.getName(), ArrayUtils.toString(pkData));
+                    existingTs, loadingTs, targetTable.getName(), LogData.text(ArrayUtils.toString(pkData)));
         }
         return isWinner;
     }
@@ -365,7 +365,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
                 if (log.isDebugEnabled()) {
                     log.debug("{} row from batch {} with local time of {} and remote time of {} for table {} and uk of {}",
                             isWinner ? "Winning" : "Losing", writer.getContext().getBatch().getNodeBatchId(),
-                            existingTs, loadingTs, targetTable.getName(), ArrayUtils.toString(ukData));
+                            existingTs, loadingTs, targetTable.getName(), LogData.text(ArrayUtils.toString(ukData)));
                 }
                 break;
             }
@@ -401,7 +401,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
             existingVersion = databaseWriter.getTransaction().queryForObject(sql, Long.class, objectValues);
         } catch (Exception ex) {
             throw new RuntimeException("Failed to execute conflict resolution SQL: \"" +
-                    sql + "\" values: " + Arrays.toString(objectValues), ex);
+                    sql + "\" values: " + LogData.values(objectValues), ex);
         }
         if (existingVersion == null) {
             return true;
@@ -523,7 +523,8 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
                 }
                 if (conflictLosingParentRows.contains(parentRowKey.toString())) {
                     conflictLosingParentRows.add(getConflictRowKey(targetTable, values));
-                    log.info("Detected losing row for batch {} for missing foreign key parent {}", writer.getBatch().getNodeBatchId(), parentRowKey);
+                    log.info("Detected losing row for batch {} for missing foreign key parent {}", writer.getBatch().getNodeBatchId(), LogData.value(
+                            parentRowKey));
                     return true;
                 }
             }
@@ -630,7 +631,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
             if (count == 0) {
                 log.info("Could not find and delete the blocking row by {} for batch {} line {}: {} {}",
                         isUniqueKey ? "unique constraint" : "primary key", databaseWriter.getBatch().getNodeBatchId(), line, sql,
-                        ArrayUtils.toString(objectValues));
+                        LogData.text(ArrayUtils.toString(objectValues)));
             }
         } catch (SqlException ex) {
             if (sqlTemplate.isForeignKeyChildExistsViolation(ex)) {
@@ -730,7 +731,7 @@ public class DefaultDatabaseWriterConflictResolver extends AbstractDatabaseWrite
             if (visited.add(foreignTableRow)) {
                 Table foreignTable = foreignTableRow.getTable();
                 log.info("Remove foreign row from table '{}' fk name '{}' where sql '{}' to correct table '{}' for column '{}'",
-                        foreignTable.getFullyQualifiedName(), foreignTableRow.getFkName(), foreignTableRow.getWhereSql(),
+                        foreignTable.getFullyQualifiedName(), foreignTableRow.getFkName(), LogData.text(foreignTableRow.getWhereSql()),
                         targetTable.getName(), foreignTableRow.getReferenceColumnName());
                 DatabaseInfo info = platform.getDatabaseInfo();
                 String tableName = SchemaObject.getFullyQualifiedName(foreignTable.getCatalog(), foreignTable.getSchema(), foreignTable.getName(),
