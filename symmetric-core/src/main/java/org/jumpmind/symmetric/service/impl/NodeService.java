@@ -326,8 +326,8 @@ public class NodeService extends AbstractService implements INodeService {
         } catch (Exception ex) {
             log.warn("Failed to update node host heartbeat for current node, but will try again next time.", ex);
             if (transaction != null) {
-                transaction.rollback();
                 enableSyncTriggersAfterFailure(transaction, ex);
+                rollbackAfterFailure(transaction, ex);
             }
             throw ex;
         } finally {
@@ -335,10 +335,18 @@ public class NodeService extends AbstractService implements INodeService {
         }
     }
 
-    private void enableSyncTriggersAfterFailure(ISqlTransaction transaction, Exception failure) {
+    private void enableSyncTriggersAfterFailure(ISqlTransaction transaction, Throwable failure) {
         try {
-            // The setting outlives a rollback on some databases, and the connection returns to the pool
+            // Must precede the rollback, which returns this connection to the pool with its session settings and takes another one
             symmetricDialect.enableSyncTriggers(transaction);
+        } catch (RuntimeException ex) {
+            failure.addSuppressed(ex);
+        }
+    }
+
+    private void rollbackAfterFailure(ISqlTransaction transaction, Throwable failure) {
+        try {
+            transaction.rollback();
         } catch (RuntimeException ex) {
             failure.addSuppressed(ex);
         }
@@ -370,14 +378,17 @@ public class NodeService extends AbstractService implements INodeService {
                 transaction.prepareAndExecute(getSql("cancelTableReloadStatusSql"), new Date(), new Date(), nodeId, nodeId);
                 transaction.prepareAndExecute(getSql("setOutgoingBatchOkSql"), StringUtils.isNotBlank(targetNodeId) ? targetNodeId : nodeId);
                 transaction.prepareAndExecute(getSql("deleteIncomingBatchSql"), StringUtils.isNotBlank(targetNodeId) ? targetNodeId : nodeId);
+                enableDisableSync(syncChange, true, nodeId, transaction);
                 transaction.commit();
             } catch (Error | RuntimeException ex) {
                 if (transaction != null) {
-                    transaction.rollback();
+                    if (!syncChange) {
+                        enableSyncTriggersAfterFailure(transaction, ex);
+                    }
+                    rollbackAfterFailure(transaction, ex);
                 }
                 throw ex;
             } finally {
-                enableDisableSync(syncChange, true, nodeId, transaction);
                 close(transaction);
             }
         }

@@ -367,15 +367,15 @@ class NodeServiceTest {
     }
 
     @Test
-    void updateNodeHostForCurrentNode_bypassTriggerRollsBackEnablesTriggersAndRethrowsWhenWriteFails() {
+    void updateNodeHostForCurrentNode_bypassTriggerEnablesTriggersBeforeRollbackAndRethrowsWhenWriteFails() {
         SqlException writeFailure = new SqlException("write failed");
         doReturn(NODE_ID).when(nodeService).findIdentityNodeId();
         when(transaction.prepareAndExecute(eq(nodeService.getSql("updateNodeHostSql")), any(Object[].class))).thenThrow(writeFailure);
         SqlException thrown = assertThrows(SqlException.class, () -> nodeService.updateNodeHostForCurrentNode(true));
         assertSame(writeFailure, thrown);
         InOrder inOrder = inOrder(symmetricDialect, transaction);
-        inOrder.verify(transaction).rollback();
         inOrder.verify(symmetricDialect).enableSyncTriggers(transaction);
+        inOrder.verify(transaction).rollback();
         inOrder.verify(transaction).close();
         verify(transaction, never()).commit();
     }
@@ -390,6 +390,21 @@ class NodeServiceTest {
         SqlException thrown = assertThrows(SqlException.class, () -> nodeService.updateNodeHostForCurrentNode(true));
         assertSame(writeFailure, thrown);
         assertSame(enableFailure, thrown.getSuppressed()[0]);
+        verify(transaction).rollback();
+        verify(transaction).close();
+    }
+
+    @Test
+    void updateNodeHostForCurrentNode_bypassTriggerRethrowsWriteFailureWhenRollbackFails() {
+        SqlException writeFailure = new SqlException("write failed");
+        SqlException rollbackFailure = new SqlException("no connection available");
+        doReturn(NODE_ID).when(nodeService).findIdentityNodeId();
+        when(transaction.prepareAndExecute(eq(nodeService.getSql("updateNodeHostSql")), any(Object[].class))).thenThrow(writeFailure);
+        doThrow(rollbackFailure).when(transaction).rollback();
+        SqlException thrown = assertThrows(SqlException.class, () -> nodeService.updateNodeHostForCurrentNode(true));
+        assertSame(writeFailure, thrown);
+        assertSame(rollbackFailure, thrown.getSuppressed()[0]);
+        verify(symmetricDialect).enableSyncTriggers(transaction);
         verify(transaction).close();
     }
 
@@ -400,6 +415,44 @@ class NodeServiceTest {
         when(sqlTemplate.startSqlTransaction()).thenThrow(connectFailure);
         SqlException thrown = assertThrows(SqlException.class, () -> nodeService.updateNodeHostForCurrentNode(true));
         assertSame(connectFailure, thrown);
+    }
+
+    @Test
+    void deleteNode_withoutSyncChangeEnablesTriggersBeforeCommit() {
+        nodeService.deleteNode(DELETED_NODE_ID, false);
+        InOrder inOrder = inOrder(symmetricDialect, transaction);
+        inOrder.verify(symmetricDialect).disableSyncTriggers(transaction, DELETED_NODE_ID);
+        inOrder.verify(transaction).prepareAndExecute(nodeService.getSql("deleteNodeSql"), DELETED_NODE_ID);
+        inOrder.verify(symmetricDialect).enableSyncTriggers(transaction);
+        inOrder.verify(transaction).commit();
+        inOrder.verify(transaction).close();
+        verify(transaction, never()).rollback();
+    }
+
+    @Test
+    void deleteNode_withoutSyncChangeEnablesTriggersBeforeRollbackAndRethrowsWhenDeleteAndRollbackFail() {
+        SqlException deleteFailure = new SqlException("delete failed");
+        SqlException rollbackFailure = new SqlException("no connection available");
+        when(transaction.prepareAndExecute(nodeService.getSql("deleteNodeSql"), DELETED_NODE_ID)).thenThrow(deleteFailure);
+        doThrow(rollbackFailure).when(transaction).rollback();
+        SqlException thrown = assertThrows(SqlException.class, () -> nodeService.deleteNode(DELETED_NODE_ID, false));
+        assertSame(deleteFailure, thrown);
+        assertSame(rollbackFailure, thrown.getSuppressed()[0]);
+        InOrder inOrder = inOrder(symmetricDialect, transaction);
+        inOrder.verify(symmetricDialect).enableSyncTriggers(transaction);
+        inOrder.verify(transaction).rollback();
+        inOrder.verify(transaction).close();
+        verify(transaction, never()).commit();
+    }
+
+    @Test
+    void deleteNode_withSyncChangeLeavesTriggersUnchangedWhenDeleteFails() {
+        when(transaction.prepareAndExecute(nodeService.getSql("deleteNodeSql"), DELETED_NODE_ID)).thenThrow(new SqlException("delete failed"));
+        assertThrows(SqlException.class, () -> nodeService.deleteNode(DELETED_NODE_ID, true));
+        verify(symmetricDialect, never()).disableSyncTriggers(any(ISqlTransaction.class), anyString());
+        verify(symmetricDialect, never()).enableSyncTriggers(any(ISqlTransaction.class));
+        verify(transaction).rollback();
+        verify(transaction).close();
     }
 
     @Test
