@@ -125,7 +125,7 @@ An environment variable applies to every engine hosted by that server.
 |SYM_CLUSTER_PEER_STALE_MS
 |9000
 |No
-|A peer that sends no heartbeat for this long is treated as crashed, and its locks are released. Must be greater than `cluster.peer.heartbeat.ms`.
+|A peer that sends no heartbeat for this long is treated as crashed, and its locks are released. Must be at least twice `cluster.peer.heartbeat.ms`.
 
 |cluster.peer.obsolete.ms
 |SYM_CLUSTER_PEER_OBSOLETE_MS
