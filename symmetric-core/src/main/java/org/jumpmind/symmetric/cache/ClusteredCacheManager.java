@@ -674,7 +674,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
 
     private void logFatalHeartbeatError(Thread thread, Throwable error) {
         log.error("The cluster peer heartbeat thread ended because of a fatal error. Peers will treat this server as stopped and clear its locks. "
-                + "Restart this server. myServerId=" + myServerId, error);
+                + "Restart this server. myServerId={}", myServerId, error);
     }
 
     /** Prevents a lasting failure from repeating without a delay and filling the log files. */
