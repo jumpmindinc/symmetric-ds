@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
@@ -77,6 +79,7 @@ import ch.qos.logback.classic.Level;
 
 class ClusteredCacheManagerTest {
     private static final long STALE_THRESHOLD_MS = 9000L;
+    private static final Duration ACTIVE_PERIOD = Duration.ofMillis(400L);
     private static final String PEER_ADDRESS = "10.0.0.2";
     private static final String PEER_1 = "peer1";
     private static final String PEER_2 = "peer2";
@@ -1047,8 +1050,8 @@ class ClusteredCacheManagerTest {
     void activePeerWithoutClusterMessages_isReportedOnceAsNetworkProblem() throws Exception {
         try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
             Instant now = Instant.now();
-            sendActiveHeartbeats(now, null);
-            sendActiveHeartbeats(now.plusMillis(3), null);
+            sendActiveHeartbeats(now, Duration.ZERO, false);
+            sendActiveHeartbeats(now.plus(ACTIVE_PERIOD), Duration.ZERO, false);
             assertEquals(1, logs.count(Level.WARN, "its cluster messages do not arrive"));
             verify(mockClusterService, never()).clearLocksForServer(anyString());
         }
@@ -1057,8 +1060,7 @@ class ClusteredCacheManagerTest {
     @Test
     void activePeerWithDifferentClock_isReportedAsClockProblem() throws Exception {
         try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
-            Instant peerTime = Instant.now().minusSeconds(60);
-            sendActiveHeartbeats(peerTime, peerMessage(peerTime));
+            sendActiveHeartbeats(Instant.now(), Duration.ofSeconds(60L), true);
             assertEquals(1, logs.count(Level.WARN, "The clock of cluster peer peer1 differs"));
             assertEquals(0, logs.count(Level.WARN, "its cluster messages do not arrive"));
         }
@@ -1068,9 +1070,9 @@ class ClusteredCacheManagerTest {
     void activePeerWithClusterMessages_reportsRecoveryOnce() throws Exception {
         try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
             Instant now = Instant.now();
-            sendActiveHeartbeats(now, null);
-            sendActiveHeartbeats(now.plusMillis(3), peerMessage(now));
-            sendActiveHeartbeats(now.plusMillis(6), peerMessage(now));
+            sendActiveHeartbeats(now, Duration.ZERO, false);
+            sendActiveHeartbeats(now.plus(ACTIVE_PERIOD), Duration.ZERO, true);
+            sendActiveHeartbeats(now.plus(ACTIVE_PERIOD.multipliedBy(2)), Duration.ZERO, true);
             assertEquals(1, logs.count(Level.INFO, "arrive on time again"));
         }
     }
@@ -1108,13 +1110,31 @@ class ClusteredCacheManagerTest {
         setMyClusterPartitionId(PARTITION_ID);
         doThrow(new IllegalStateException("failure")).when(mockCoordinator).getObservedPeers();
         try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            long startTime = System.nanoTime();
             manager.startClusterHeartbeatThread();
             Thread thread = (Thread) getField("heartbeatThread");
-            Thread.sleep(500L);
+            verify(mockCoordinator, timeout(10_000L).atLeast(3)).getObservedPeers();
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
             setField("isHeartbeatLoopRunning", false);
             thread.join(2000L);
-            long errorCount = logs.count(Level.ERROR, "Error in cluster peer heartbeat");
-            assertTrue(errorCount >= 1 && errorCount <= 4, "errors logged: " + errorCount);
+            assertTrue(elapsedMs >= 400L, "three attempts took only " + elapsedMs + " ms");
+            assertTrue(logs.count(Level.ERROR, "Error in cluster peer heartbeat") >= 3);
+        }
+    }
+
+    @Test
+    void fatalHeartbeatError_isLoggedOnceAndEndsThread() throws Exception {
+        setField("isClusterPeerListenerStarted", true);
+        setField("heartbeatThread", null);
+        setMyClusterPartitionId(PARTITION_ID);
+        doThrow(new NoClassDefFoundError("failure")).when(mockCoordinator).getObservedPeers();
+        try (LogCapture logs = new LogCapture(ClusteredCacheManager.class)) {
+            manager.startClusterHeartbeatThread();
+            Thread thread = (Thread) getField("heartbeatThread");
+            thread.join(10_000L);
+            assertFalse(thread.isAlive());
+            assertEquals(1, logs.count(Level.ERROR, "heartbeat thread ended because of a fatal error"));
+            assertEquals(0, logs.count(Level.ERROR, "Error in cluster peer heartbeat"));
         }
     }
 
@@ -1131,19 +1151,14 @@ class ClusteredCacheManagerTest {
         }
     }
 
-    private void sendActiveHeartbeats(Instant heartbeatTime, ClusterServerStatusMessage message) throws Exception {
-        long staleThresholdMs = 200L;
-        prepareSilentPeerDetection(staleThresholdMs);
-        when(mockCoordinator.getPeerStatusMessage(PEER_1)).thenReturn(message);
-        long endTime = System.currentTimeMillis() + 2 * staleThresholdMs;
+    private void sendActiveHeartbeats(Instant startTime, Duration clockDifference, boolean isSendingMessages) throws Exception {
+        prepareSilentPeerDetection(ACTIVE_PERIOD.toMillis() / 2);
         NodeHost peer = peerHost(PARTITION_ID);
-        for (long index = 0; System.currentTimeMillis() < endTime; index++) {
-            peer.setHeartbeatTime(new Date(heartbeatTime.toEpochMilli() + index % 2));
-            if (message != null && Math.abs(message.getAgeMs(System.currentTimeMillis())) < 10_000L) {
-                when(mockCoordinator.getPeerStatusMessage(PEER_1)).thenReturn(peerMessage(Instant.now()));
-            }
-            manager.releaseLocksOfSilentPeer(ENGINE_1, peer, false);
-            Thread.sleep(20L);
+        for (Instant now = startTime; now.isBefore(startTime.plus(ACTIVE_PERIOD)); now = now.plusMillis(20L)) {
+            Instant peerTime = now.minus(clockDifference);
+            peer.setHeartbeatTime(Date.from(peerTime));
+            when(mockCoordinator.getPeerStatusMessage(PEER_1)).thenReturn(isSendingMessages ? peerMessage(peerTime) : null);
+            manager.releaseLocksOfSilentPeer(ENGINE_1, peer, false, now);
         }
     }
 

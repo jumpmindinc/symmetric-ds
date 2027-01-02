@@ -209,6 +209,10 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
 
     @Override
     public void releaseLocksOfSilentPeer(String engineName, NodeHost peer, boolean isAddressReused) {
+        releaseLocksOfSilentPeer(engineName, peer, isAddressReused, Instant.now());
+    }
+
+    void releaseLocksOfSilentPeer(String engineName, NodeHost peer, boolean isAddressReused, Instant now) {
         String serverId = peer.getHostName();
         if (!isPeerCommunicationStarted() || serverId == null || isOwnServerId(serverId)) {
             return;
@@ -219,7 +223,6 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
                     myClusterPartitionId);
             return;
         }
-        Instant now = Instant.now();
         Instant heartbeatTime = Instant.ofEpochMilli(peer.getHeartbeatTime().getTime());
         Duration staleThreshold = Duration.ofMillis(this.currentStaleThresholdMs);
         Duration unchangedTime = silentPeerTracker.observe(engineName, serverId, heartbeatTime, now, staleThreshold);
@@ -560,6 +563,7 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
         this.isHeartbeatLoopRunning = true;
         heartbeatThread = new Thread(() -> runClusterHeartbeatLoop(), THREAD_ID_CLUSTER_HEARTBEAT);
         heartbeatThread.setDaemon(true);
+        heartbeatThread.setUncaughtExceptionHandler(this::logFatalHeartbeatError);
         log.debug("Starting cluster peer heartbeat thread = {}", THREAD_ID_CLUSTER_HEARTBEAT);
         heartbeatThread.start();
     }
@@ -663,13 +667,14 @@ public class ClusteredCacheManager implements IClusteredCacheManager {
             } catch (Exception e) {
                 log.error("Error in cluster peer heartbeat", e);
                 pauseAfterFailedHeartbeat();
-            } catch (Error e) {
-                log.error("The cluster peer heartbeat thread ended because of a fatal error. Peers will treat this server as stopped and clear its locks. "
-                        + "Restart this server. myServerId=" + myServerId, e);
-                throw e;
             }
         }
         log.debug("Ended cluster peer heartbeat thread={}", THREAD_ID_CLUSTER_HEARTBEAT);
+    }
+
+    private void logFatalHeartbeatError(Thread thread, Throwable error) {
+        log.error("The cluster peer heartbeat thread ended because of a fatal error. Peers will treat this server as stopped and clear its locks. "
+                + "Restart this server. myServerId=" + myServerId, error);
     }
 
     /** Prevents a lasting failure from repeating without a delay and filling the log files. */
