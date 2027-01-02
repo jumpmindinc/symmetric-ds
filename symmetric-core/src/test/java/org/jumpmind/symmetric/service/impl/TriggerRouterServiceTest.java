@@ -22,24 +22,30 @@ import static org.mockito.Mockito.when;
 
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.jumpmind.db.model.Column;
+import org.jumpmind.db.model.Database;
 import org.jumpmind.db.model.IIndex;
 import org.jumpmind.db.model.IndexColumn;
 import org.jumpmind.db.model.Table;
 import org.jumpmind.db.model.UniqueIndex;
 import org.jumpmind.db.platform.IDatabasePlatform;
+import org.jumpmind.db.platform.IDdlReader;
 import org.jumpmind.db.sql.ISqlTemplate;
 import org.jumpmind.db.sql.ISqlTransaction;
 import org.jumpmind.properties.TypedProperties;
 import org.jumpmind.symmetric.ISymmetricEngine;
 import org.jumpmind.symmetric.cache.ICacheManager;
+import org.jumpmind.symmetric.cache.TriggerRouterRoutersCache;
 import org.jumpmind.symmetric.common.ParameterConstants;
 import org.jumpmind.symmetric.config.TriggerFailureListener;
 import org.jumpmind.symmetric.db.ISymmetricDialect;
@@ -597,6 +603,182 @@ public class TriggerRouterServiceTest {
         assertArrayEquals(expectedList.toArray(), actualList.toArray());
         actualList = spyTriggerRouterService.findTriggerHistories("", "schem", "table");
         assertArrayEquals(expectedList.toArray(), actualList.toArray());
+    }
+
+    @Test
+    void testFindTriggerHistories_catalogAndSchemaIgnoreCaseWhenEnabled() {
+        TriggerHistory hist = newTriggerHistory("SALES", "DBO", "ORDERS");
+        TriggerRouterService service = buildServiceWithActiveTriggerHistories(true, hist);
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("sales", "dbo", "orders"));
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("SALES", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("Sales", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("SALES", "Dbo", "ORDERS"));
+    }
+
+    @Test
+    void testFindTriggerHistories_catalogAndSchemaAreCaseSensitiveWhenIgnoreCaseDisabled() {
+        TriggerHistory hist = newTriggerHistory("SALES", "DBO", "ORDERS");
+        TriggerRouterService service = buildServiceWithActiveTriggerHistories(false, hist);
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("SALES", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("sales", "DBO", "ORDERS"));
+        assertEquals(Collections.emptyList(), service.findTriggerHistories("SALES", "dbo", "ORDERS"));
+    }
+
+    @Test
+    void testFindTriggerHistories_defaultSchemaIgnoresCaseWhenEnabled() {
+        TriggerHistory hist = newTriggerHistory(null, null, "ORDERS");
+        TriggerRouterService service = buildServiceWithActiveTriggerHistories(true, hist);
+        assertEquals(Arrays.asList(hist), service.findTriggerHistories("CAT", "SCHEM", "orders"));
+    }
+
+    @Test
+    void testGetTablesForTrigger_wildcardTableResolvesSchemaCaseWhenIgnoreCaseEnabled() {
+        Table table = new Table(null, "symds", "t710_item");
+        TriggerRouterService service = buildServiceWithSchemaTables(true, "symds", table);
+        Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
+        Set<Table> tables = service.getTablesForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.singleton(table), tables);
+    }
+
+    @Test
+    void testGetTablesForTrigger_wildcardTableKeepsSchemaCaseWhenIgnoreCaseDisabled() {
+        Table table = new Table(null, "symds", "t710_item");
+        TriggerRouterService service = buildServiceWithSchemaTables(false, "symds", table);
+        Trigger trigger = newWildcardTableTrigger("SYMDS", "t710_*");
+        Set<Table> tables = service.getTablesForTriggerWithException(trigger, Arrays.asList(trigger), false, new TriggerRouterContext());
+        assertEquals(Collections.emptySet(), tables);
+    }
+
+    @Test
+    void testFindNameIgnoringCase_prefersExactMatch() {
+        assertEquals("Sales", TriggerRouterService.findNameIgnoringCase(Arrays.asList("SALES", "Sales"), "Sales"));
+    }
+
+    @Test
+    void testFindNameIgnoringCase_returnsExistingNameWithDifferentCase() {
+        assertEquals("symds", TriggerRouterService.findNameIgnoringCase(Arrays.asList("public", "symds"), "SYMDS"));
+    }
+
+    @Test
+    void testFindNameIgnoringCase_returnsNameWhenNotFound() {
+        assertEquals("SYMDS", TriggerRouterService.findNameIgnoringCase(Arrays.asList("public"), "SYMDS"));
+        assertEquals("SYMDS", TriggerRouterService.findNameIgnoringCase(null, "SYMDS"));
+    }
+
+    @Test
+    void testGetNewestTriggerHistory_findsHistoryWithDifferentSchemaCaseWhenIgnoreCaseEnabled() {
+        TriggerRouterService service = buildService();
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(true);
+        TriggerHistory configuredCaseHist = newTriggerHistory("SALES", "DBO", "orders");
+        configuredCaseHist.setTriggerId("orders");
+        List<TriggerHistory> histories = Arrays.asList(configuredCaseHist);
+        assertEquals(configuredCaseHist, service.getNewestTriggerHistoryForTrigger(histories, "orders", "sales", "dbo", "orders"));
+        assertNull(service.getNewestTriggerHistoryForTrigger(histories, "orders", "sales", "audit", "orders"));
+        assertNull(service.getNewestTriggerHistoryForTrigger(histories, "orders", "sales", "dbo", "ORDERS"));
+        assertNull(service.getNewestTriggerHistoryForTrigger(histories, "other", "sales", "dbo", "orders"));
+    }
+
+    @Test
+    void testGetNewestTriggerHistory_prefersExactSchemaCase() {
+        TriggerRouterService service = buildService();
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(true);
+        TriggerHistory upperCaseHist = newTriggerHistory(null, "DBO", "orders");
+        upperCaseHist.setTriggerId("orders");
+        TriggerHistory lowerCaseHist = newTriggerHistory(null, "dbo", "orders");
+        lowerCaseHist.setTriggerId("orders");
+        assertSame(lowerCaseHist, service.getNewestTriggerHistoryForTrigger(Arrays.asList(upperCaseHist, lowerCaseHist), "orders", null, "dbo", "orders"));
+    }
+
+    @Test
+    void testGetNewestTriggerHistory_isCaseSensitiveWhenIgnoreCaseDisabled() {
+        TriggerRouterService service = buildService();
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(false);
+        TriggerHistory hist = newTriggerHistory(null, "DBO", "orders");
+        hist.setTriggerId("orders");
+        assertNull(service.getNewestTriggerHistoryForTrigger(Arrays.asList(hist), "orders", null, "dbo", "orders"));
+    }
+
+    @Test
+    void testIsMatch_ignoresCaseOnlyWhenEnabled() {
+        TriggerRouterService service = buildService();
+        Trigger trigger = newTrigger("orders", "ORDERS");
+        trigger.setSourceCatalogName("SALES");
+        trigger.setSourceSchemaName("DBO");
+        assertTrue(service.isMatch("sales", "dbo", "orders", trigger, true));
+        assertFalse(service.isMatch("sales", "audit", "orders", trigger, true));
+        assertFalse(service.isMatch("sales", "dbo", "items", trigger, true));
+        assertFalse(service.isMatch("SALES", "DBO", "orders", trigger, false));
+        assertTrue(service.isMatch("SALES", "DBO", "ORDERS", trigger, false));
+    }
+
+    @Test
+    void testGetTriggerRouterForTable_findsTableNameIgnoringCase() {
+        TriggerRouter upperCase = new TriggerRouter(newTrigger("upper", "T_ITEM"), new Router());
+        assertEquals(Set.of(upperCase), findTriggerRoutersForTable(true, "t_item", upperCase));
+    }
+
+    @Test
+    void testGetTriggerRouterForTable_prefersExactTableName() {
+        TriggerRouter mixedCase = new TriggerRouter(newTrigger("mixed", "Item"), new Router());
+        TriggerRouter lowerCase = new TriggerRouter(newTrigger("lower", "item"), new Router());
+        assertEquals(Set.of(lowerCase), findTriggerRoutersForTable(true, "item", mixedCase, lowerCase));
+    }
+
+    @Test
+    void testGetTriggerRouterForTable_isCaseSensitiveWhenIgnoreCaseDisabled() {
+        TriggerRouter upperCase = new TriggerRouter(newTrigger("upper", "T_ITEM"), new Router());
+        assertTrue(findTriggerRoutersForTable(false, "t_item", upperCase).isEmpty());
+    }
+
+    private Set<TriggerRouter> findTriggerRoutersForTable(boolean isIgnoreCaseEnabled, String tableName, TriggerRouter... triggerRouters) {
+        TriggerRouterService service = buildService();
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
+        Map<String, List<TriggerRouter>> triggerRoutersByTriggerId = new HashMap<>();
+        for (TriggerRouter triggerRouter : triggerRouters) {
+            triggerRoutersByTriggerId.put(triggerRouter.getTrigger().getTriggerId(), List.of(triggerRouter));
+        }
+        doReturn(new TriggerRouterRoutersCache(triggerRoutersByTriggerId, new HashMap<>())).when(service)
+                .getTriggerRoutersCacheForCurrentNode(false);
+        return service.getTriggerRouterForTableForCurrentNode(null, null, tableName, false);
+    }
+
+    private Trigger newWildcardTableTrigger(String schemaName, String tableName) {
+        Trigger trigger = new Trigger();
+        trigger.setTriggerId("wildcard");
+        trigger.setSourceSchemaName(schemaName);
+        trigger.setSourceTableName(tableName);
+        return trigger;
+    }
+
+    private TriggerRouterService buildServiceWithSchemaTables(boolean isIgnoreCaseEnabled, String schemaName, Table... tables) {
+        TriggerRouterService service = buildService();
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
+        when(symmetricDialect.getTargetDialect()).thenReturn(symmetricDialect);
+        IDdlReader ddlReader = mock(IDdlReader.class);
+        when(platform.getDdlReader()).thenReturn(ddlReader);
+        when(ddlReader.getSchemaNames(null)).thenReturn(Arrays.asList("public", schemaName));
+        when(platform.readDatabase(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any())).thenReturn(new Database());
+        Database database = new Database();
+        database.addTables(Arrays.asList(tables));
+        when(platform.readDatabase(null, schemaName, new String[] { "TABLE" })).thenReturn(database);
+        return service;
+    }
+
+    private TriggerHistory newTriggerHistory(String catalogName, String schemaName, String tableName) {
+        TriggerHistory hist = new TriggerHistory();
+        hist.setSourceCatalogName(catalogName);
+        hist.setSourceSchemaName(schemaName);
+        hist.setSourceTableName(tableName);
+        return hist;
+    }
+
+    private TriggerRouterService buildServiceWithActiveTriggerHistories(boolean isIgnoreCaseEnabled, TriggerHistory... histories) {
+        TriggerRouterService service = buildService();
+        when(platform.getDefaultCatalog()).thenReturn("cat");
+        when(platform.getDefaultSchema()).thenReturn("schem");
+        when(parameterService.is(ParameterConstants.DB_METADATA_IGNORE_CASE)).thenReturn(isIgnoreCaseEnabled);
+        doReturn(Arrays.asList(histories)).when(service).getActiveTriggerHistories();
+        return service;
     }
 
     @Test

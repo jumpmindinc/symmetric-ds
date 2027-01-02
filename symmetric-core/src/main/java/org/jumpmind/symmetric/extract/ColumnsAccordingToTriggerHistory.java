@@ -217,8 +217,8 @@ public class ColumnsAccordingToTriggerHistory {
                 targetNode.getNodeGroupId(), table.getName(), table.getSchema(), table.getCatalog());
         if (transforms != null) {
             for (TransformTableNodeGroupLink transform : transforms) {
-                if (Strings.CS.equals(transform.getSourceCatalogName(), table.getCatalog())
-                        && Strings.CS.equals(transform.getSourceSchemaName(), table.getSchema())
+                if (Strings.CI.equals(transform.getSourceCatalogName(), table.getCatalog())
+                        && Strings.CI.equals(transform.getSourceSchemaName(), table.getSchema())
                         && transform.getTransformPoint().equals(transformPoint) && transform.getTransformOrder() >= order) {
                     return transform;
                 }

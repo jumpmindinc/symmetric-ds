@@ -95,6 +95,11 @@ public class TriggerHistory implements Serializable {
     }
 
     public TriggerHistory(Table table, Trigger trigger, AbstractTriggerTemplate triggerTemplate, TriggerReBuildReason reason) {
+        this(table, trigger, triggerTemplate, reason, false);
+    }
+
+    public TriggerHistory(Table table, Trigger trigger, AbstractTriggerTemplate triggerTemplate, TriggerReBuildReason reason,
+            boolean isIgnoreCaseEnabled) {
         this();
         if (triggerTemplate == null) {
             throw new SymmetricException("triggerTemplate cannot be null. Does the current dialect have a TriggerTemplate?");
@@ -103,8 +108,8 @@ public class TriggerHistory implements Serializable {
         this.sourceTableName = (trigger.isSourceTableNameWildCarded() || trigger.isSourceTableNameExpanded()) ? table.getName()
                 : trigger.getSourceTableNameUnescaped();
         this.columnNames = Table.getCommaDeliminatedColumns(trigger.orderColumnsForTable(table));
-        this.sourceSchemaName = trigger.isSourceSchemaNameWildCarded() ? table.getSchema() : trigger.getSourceSchemaNameUnescaped();
-        this.sourceCatalogName = trigger.isSourceCatalogNameWildCarded() ? table.getCatalog() : trigger.getSourceCatalogNameUnescaped();
+        this.sourceSchemaName = trigger.resolveSourceSchemaName(table, isIgnoreCaseEnabled);
+        this.sourceCatalogName = trigger.resolveSourceCatalogName(table, isIgnoreCaseEnabled);
         this.triggerId = trigger.getTriggerId();
         this.pkColumnNames = Table.getCommaDeliminatedColumns(trigger.filterExcludedAndIncludedColumns(trigger
                 .getSyncKeysColumnsForTable(table)));
