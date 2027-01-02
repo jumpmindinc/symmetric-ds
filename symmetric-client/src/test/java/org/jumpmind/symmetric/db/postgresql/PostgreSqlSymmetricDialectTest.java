@@ -20,7 +20,13 @@
  */
 package org.jumpmind.symmetric.db.postgresql;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -41,12 +47,14 @@ import org.junit.jupiter.api.Test;
 
 class PostgreSqlSymmetricDialectTest {
     private PostgreSqlSymmetricDialect dialect;
+    private IDatabasePlatform platform;
+    private ISqlTemplate sqlTemplate;
 
     @BeforeEach
     void setup() {
         IParameterService parameterService = mock(ParameterService.class);
-        IDatabasePlatform platform = mock(IDatabasePlatform.class);
-        ISqlTemplate sqlTemplate = mock(ISqlTemplate.class);
+        platform = mock(IDatabasePlatform.class);
+        sqlTemplate = mock(ISqlTemplate.class);
         when(platform.getSqlTemplate()).thenReturn(sqlTemplate);
         when(sqlTemplate.getDatabaseMajorVersion()).thenReturn(14);
         when(parameterService.getTablePrefix()).thenReturn("sym");
@@ -80,5 +88,36 @@ class PostgreSqlSymmetricDialectTest {
         verify(statement).execute("select set_config('symmetric.triggers_disabled', '1', false)");
         verify(nodeStatement).setString(1, "a'b");
         verify(nodeStatement).execute();
+    }
+
+    @Test
+    void createSharedTruncateCaptureFunctions_skipsInstallWhenSourceIsCurrent() {
+        when(sqlTemplate.queryForInt(eq(PostgreSqlSymmetricDialect.SQL_FUNCTION_INSTALLED_WITH_SOURCE), any(Object[].class))).thenReturn(1);
+        dialect.createSharedTruncateCaptureFunctions(null);
+        verify(sqlTemplate, never()).update(contains("CREATE OR REPLACE FUNCTION"));
+    }
+
+    @Test
+    void createSharedTruncateCaptureFunctions_replacesFunctionWhenSourceIsOutdated() {
+        when(sqlTemplate.queryForInt(eq(PostgreSqlSymmetricDialect.SQL_FUNCTION_INSTALLED_WITH_SOURCE), any(Object[].class))).thenReturn(0);
+        dialect.createSharedTruncateCaptureFunctions(null);
+        verify(sqlTemplate).update(contains("CREATE OR REPLACE FUNCTION"));
+    }
+
+    @Test
+    void createSharedTruncateCaptureFunctions_treatsBlankHistorySchemaAsDefaultSchema() {
+        when(platform.getDefaultSchema()).thenReturn("o'brien");
+        dialect.createSharedTruncateCaptureFunctions(null);
+        verify(sqlTemplate).update(contains("lower(coalesce(nullif(th.source_schema_name, ''), 'o''brien')) = lower(tableSchema)"));
+    }
+
+    @Test
+    void truncateCaptureFunction_matchesTableByTriggerHistory() {
+        PostgreSqlTriggerTemplate template = (PostgreSqlTriggerTemplate) dialect.getTriggerTemplate();
+        String functionSql = template.getEntry(template.getTruncateSharedFunctionName());
+        assertTrue(functionSql.contains("lower(th.source_table_name) = lower(tableName)"));
+        assertTrue(functionSql.contains("lower(coalesce(nullif(th.source_schema_name, ''), '$(defaultSchemaName)')) = lower(tableSchema)"));
+        assertFalse(functionSql.contains("tr.source_"));
+        assertFalse(functionSql.contains("USING MESSAGE"));
     }
 }
