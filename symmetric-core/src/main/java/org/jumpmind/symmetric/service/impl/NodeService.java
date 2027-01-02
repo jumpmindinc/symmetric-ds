@@ -230,6 +230,12 @@ public class NodeService extends AbstractService implements INodeService {
 
     @Override
     public void updateNodeHost(ISqlTransaction transaction, NodeHost nodeHost) {
+        if (!updateExistingNodeHost(transaction, nodeHost)) {
+            insertNodeHost(transaction, nodeHost);
+        }
+    }
+
+    private boolean updateExistingNodeHost(ISqlTransaction transaction, NodeHost nodeHost) {
         String hostName = StringUtils.left(nodeHost.getHostName(), 60);
         int updateCount = transaction.prepareAndExecute(getSql("updateNodeHostSql"),
                 nodeHost.getIpAddress(), nodeHost.getInstanceId(), nodeHost.getClusterPartitionId(), nodeHost.getOsUser(),
@@ -242,20 +248,25 @@ public class NodeService extends AbstractService implements INodeService {
         if (updateCount <= 0) {
             log.debug("NodeHost update returned {} rows, inserting new record. nodeId={}, hostname={}, ip={}",
                     updateCount, nodeHost.getNodeId(), hostName, nodeHost.getIpAddress());
-            transaction.prepareAndExecute(getSql("insertNodeHostSql"),
-                    nodeHost.getIpAddress(), nodeHost.getInstanceId(), nodeHost.getClusterPartitionId(), nodeHost.getOsUser(),
-                    nodeHost.getOsName(), nodeHost.getOsArch(), nodeHost.getOsVersion(),
-                    nodeHost.getAvailableProcessors(), nodeHost.getFreeMemoryBytes(),
-                    nodeHost.getTotalMemoryBytes(), nodeHost.getMaxMemoryBytes(), nodeHost.getJavaVersion(),
-                    nodeHost.getJavaVendor(), nodeHost.getSecurityMode(), nodeHost.getJdbcVersion(), nodeHost.getSymmetricVersion(),
-                    nodeHost.getTimezoneOffset(), nodeHost.getHeartbeatTime(), nodeHost.getLastRestartTime(),
-                    new Date(), nodeHost.getNodeId(), hostName);
-            log.info("Inserted new NodeHost record. nodeId={}, hostname={}, ip={}, heartbeat={}",
-                    nodeHost.getNodeId(), hostName, nodeHost.getIpAddress(), nodeHost.getHeartbeatTime());
-        } else {
-            log.debug("Updated existing NodeHost record. nodeId={}, hostname={}, ip={}, heartbeat={}",
-                    nodeHost.getNodeId(), hostName, nodeHost.getIpAddress(), nodeHost.getHeartbeatTime());
+            return false;
         }
+        log.debug("Updated existing NodeHost record. nodeId={}, hostname={}, ip={}, heartbeat={}",
+                nodeHost.getNodeId(), hostName, nodeHost.getIpAddress(), nodeHost.getHeartbeatTime());
+        return true;
+    }
+
+    private void insertNodeHost(ISqlTransaction transaction, NodeHost nodeHost) {
+        String hostName = StringUtils.left(nodeHost.getHostName(), 60);
+        transaction.prepareAndExecute(getSql("insertNodeHostSql"),
+                nodeHost.getIpAddress(), nodeHost.getInstanceId(), nodeHost.getClusterPartitionId(), nodeHost.getOsUser(),
+                nodeHost.getOsName(), nodeHost.getOsArch(), nodeHost.getOsVersion(),
+                nodeHost.getAvailableProcessors(), nodeHost.getFreeMemoryBytes(),
+                nodeHost.getTotalMemoryBytes(), nodeHost.getMaxMemoryBytes(), nodeHost.getJavaVersion(),
+                nodeHost.getJavaVendor(), nodeHost.getSecurityMode(), nodeHost.getJdbcVersion(), nodeHost.getSymmetricVersion(),
+                nodeHost.getTimezoneOffset(), nodeHost.getHeartbeatTime(), nodeHost.getLastRestartTime(),
+                new Date(), nodeHost.getNodeId(), hostName);
+        log.info("Inserted new NodeHost record. nodeId={}, hostname={}, ip={}, heartbeat={}",
+                nodeHost.getNodeId(), hostName, nodeHost.getIpAddress(), nodeHost.getHeartbeatTime());
     }
 
     @Override
@@ -297,25 +308,47 @@ public class NodeService extends AbstractService implements INodeService {
             updateNodeHostForCurrentNode();
             return;
         }
-        String nodeId = findIdentityNodeId();
-        if (nodeId == null) {
+        NodeHost nodeHost = refreshNodeHostForCurrentNode();
+        if (nodeHost == null) {
             return;
         }
         ISqlTransaction transaction = null;
         try {
             transaction = sqlTemplate.startSqlTransaction();
-            symmetricDialect.disableSyncTriggers(transaction, nodeId);
-            updateNodeHostForCurrentNode(transaction);
+            symmetricDialect.disableAllSyncTriggers(transaction, nodeHost.getNodeId());
+            boolean isUpdated = updateExistingNodeHost(transaction, nodeHost);
             symmetricDialect.enableSyncTriggers(transaction);
+            if (!isUpdated) {
+                // Captured, so that other nodes learn about a new host right away
+                insertNodeHost(transaction, nodeHost);
+            }
             transaction.commit();
         } catch (Exception ex) {
             log.warn("Failed to update node host heartbeat for current node, but will try again next time.", ex);
             if (transaction != null) {
-                transaction.rollback();
+                enableSyncTriggersAfterFailure(transaction, ex);
+                rollbackAfterFailure(transaction, ex);
             }
             throw ex;
         } finally {
             close(transaction);
+        }
+    }
+
+    private void enableSyncTriggersAfterFailure(ISqlTransaction transaction, Throwable failure) {
+        try {
+            // Must precede the rollback, which returns this connection to the pool with its session settings and takes another one
+            symmetricDialect.enableSyncTriggers(transaction);
+        } catch (RuntimeException ex) {
+            failure.addSuppressed(ex);
+        }
+    }
+
+    private void rollbackAfterFailure(ISqlTransaction transaction, Throwable failure) {
+        try {
+            transaction.rollback();
+        } catch (RuntimeException ex) {
+            failure.addSuppressed(ex);
         }
     }
 
@@ -345,14 +378,17 @@ public class NodeService extends AbstractService implements INodeService {
                 transaction.prepareAndExecute(getSql("cancelTableReloadStatusSql"), new Date(), new Date(), nodeId, nodeId);
                 transaction.prepareAndExecute(getSql("setOutgoingBatchOkSql"), StringUtils.isNotBlank(targetNodeId) ? targetNodeId : nodeId);
                 transaction.prepareAndExecute(getSql("deleteIncomingBatchSql"), StringUtils.isNotBlank(targetNodeId) ? targetNodeId : nodeId);
+                enableDisableSync(syncChange, true, nodeId, transaction);
                 transaction.commit();
             } catch (Error | RuntimeException ex) {
                 if (transaction != null) {
-                    transaction.rollback();
+                    if (!syncChange) {
+                        enableSyncTriggersAfterFailure(transaction, ex);
+                    }
+                    rollbackAfterFailure(transaction, ex);
                 }
                 throw ex;
             } finally {
-                enableDisableSync(syncChange, true, nodeId, transaction);
                 close(transaction);
             }
         }

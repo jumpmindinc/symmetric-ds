@@ -317,9 +317,9 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
         }
     }
 
-    private String getDisableSyncTriggersSql() {
+    private String getDisableSyncTriggersSql(int disableLevel) {
         triggersDisabledCount++;
-        return "select set_config('" + SYNC_TRIGGERS_DISABLED_VARIABLE + "', '1', false)";
+        return "select set_config('" + SYNC_TRIGGERS_DISABLED_VARIABLE + "', '" + disableLevel + "', false)";
     }
 
     private String getDisableSyncNodeSql() {
@@ -339,7 +339,16 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
 
     @Override
     public void disableSyncTriggers(ISqlTransaction transaction, String nodeId) {
-        transaction.prepareAndExecute(getDisableSyncTriggersSql());
+        disableSyncTriggers(transaction, nodeId, DISABLE_SYNC_TRIGGERS_EXCEPT_INCOMING);
+    }
+
+    @Override
+    public void disableAllSyncTriggers(ISqlTransaction transaction, String nodeId) {
+        disableSyncTriggers(transaction, nodeId, DISABLE_ALL_SYNC_TRIGGERS);
+    }
+
+    private void disableSyncTriggers(ISqlTransaction transaction, String nodeId, int disableLevel) {
+        transaction.prepareAndExecute(getDisableSyncTriggersSql(disableLevel));
         transaction.prepareAndExecute(getDisableSyncNodeSql(), Objects.toString(nodeId, ""));
     }
 
@@ -352,7 +361,7 @@ public class PostgreSqlSymmetricDialect extends AbstractSymmetricDialect impleme
     @Override
     public void disableSyncTriggers(Connection connection, String nodeId) {
         try (Statement stmt = connection.createStatement(); PreparedStatement nodeStmt = connection.prepareStatement(getDisableSyncNodeSql())) {
-            stmt.execute(getDisableSyncTriggersSql());
+            stmt.execute(getDisableSyncTriggersSql(DISABLE_SYNC_TRIGGERS_EXCEPT_INCOMING));
             nodeStmt.setString(1, Objects.toString(nodeId, ""));
             nodeStmt.execute();
         } catch (SQLException e) {

@@ -78,6 +78,8 @@ import org.slf4j.LoggerFactory;
  * The abstract class for database dialects.
  */
 abstract public class AbstractSymmetricDialect implements ISymmetricDialect {
+    protected static final int DISABLE_SYNC_TRIGGERS_EXCEPT_INCOMING = 1;
+    protected static final int DISABLE_ALL_SYNC_TRIGGERS = 2;
     protected final Logger log = LoggerFactory.getLogger(getClass());
     public static final int MAX_SYMMETRIC_SUPPORTED_TRIGGER_SIZE = 50;
     protected IDatabasePlatform platform;

@@ -170,6 +170,13 @@ public interface ISymmetricDialect {
 
     public void disableSyncTriggers(ISqlTransaction transaction, String nodeId);
 
+    /**
+     * Also disables the triggers that sync on incoming batches, where the database supports it. Call {@link #enableSyncTriggers(ISqlTransaction)} to undo.
+     */
+    default void disableAllSyncTriggers(ISqlTransaction transaction, String nodeId) {
+        disableSyncTriggers(transaction, nodeId);
+    }
+
     public void enableSyncTriggers(ISqlTransaction transaction);
 
     public void disableSyncTriggers(Connection connection, String nodeId);
